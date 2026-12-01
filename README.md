@@ -143,6 +143,7 @@ The full set of overridable env vars (all `NEXT_PUBLIC_*`):
 | `NEXT_PUBLIC_GNOSIS_RPC_URL` / `NEXT_PUBLIC_GNOSIS_SUBGRAPH_URL` | Override Gnosis endpoints |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` / `NEXT_PUBLIC_SEPOLIA_SUBGRAPH_URL` | Override Sepolia endpoints |
 | `NEXT_PUBLIC_BASE_SEPOLIA_RPC_URL` / `NEXT_PUBLIC_BASE_SEPOLIA_SUBGRAPH_URL` | Override Base Sepolia endpoints |
+| `NEXT_PUBLIC_PEER_CASHOUTRELAY_BASE_SUBGRAPH_URL` | Override the separate Base mainnet account cashout discovery endpoint. See the [verification runbook](docs/base-cashout-discovery.md). |
 | `NEXT_PUBLIC_PIMLICO_API_KEY` | Required for passkey UserOp submission |
 
 ## Deployment
