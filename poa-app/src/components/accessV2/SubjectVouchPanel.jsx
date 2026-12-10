@@ -25,6 +25,7 @@ import {
   Badge,
   Tooltip,
 } from '@chakra-ui/react';
+import { useAuth } from '@/context/authState';
 import UserIdentity from '@/components/common/UserIdentity';
 import { lightCardStyle } from '@/components/shared/glassStyles';
 import { useSubjectVouches, useAuthorityActions } from '@/hooks/accessV2';
@@ -33,11 +34,15 @@ export default function SubjectVouchPanel({ subjectId, user }) {
   const { config, records, progress, progressCopy, vouchGate, viewerHasVouched, enabled, subject } =
     useSubjectVouches(subjectId, user);
   const { vouch, revokeVouch, isBusy } = useAuthorityActions();
+  const { accountAddress, isAuthHydrated, isAuthenticated } = useAuth();
+  const isSelf = Boolean(isAuthHydrated && isAuthenticated && accountAddress && user
+    && accountAddress.toLowerCase() === user.toLowerCase());
   const [error, setError] = useState(null);
 
   if (!enabled || !config?.enabled) return null;
 
   const run = async (fn) => {
+    if (isSelf) return;
     setError(null);
     const res = await fn(subjectId, user);
     // The action's notification refreshes shared evidence after indexing. An
@@ -101,7 +106,9 @@ export default function SubjectVouchPanel({ subjectId, user }) {
           )}
         </VStack>
 
-        {viewerHasVouched ? (
+        {isSelf ? (
+          <Text fontSize="sm" color="warmGray.600">Share your vouch link with a member who can support you.</Text>
+        ) : viewerHasVouched ? (
           <Button
             size="sm"
             variant="outline"
@@ -127,7 +134,7 @@ export default function SubjectVouchPanel({ subjectId, user }) {
           </Tooltip>
         )}
 
-        {!vouchGate.can && vouchGate.reason && (
+        {!isSelf && !vouchGate.can && vouchGate.reason && (
           <Text fontSize="xs" color="warmGray.500">{vouchGate.reason}</Text>
         )}
       </VStack>

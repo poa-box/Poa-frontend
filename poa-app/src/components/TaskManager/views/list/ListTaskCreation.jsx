@@ -1,10 +1,11 @@
-import { createContext, useContext, useMemo, useState } from 'react';
+import { useRouter } from 'next/router';
+import { creationProject } from '@/components/TaskManager/taskCreationPolicy';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AddIcon } from '@chakra-ui/icons';
-import { Button, Flex, IconButton, Tooltip, useToast } from '@chakra-ui/react';
+import { Button, Flex, IconButton, Tooltip } from '@chakra-ui/react';
 import { useTaskBoard } from '@/context/TaskBoardContext';
 import { useProjectContext } from '@/context/ProjectContext';
 import { useTaskDrafts } from '@/hooks/useTaskDrafts';
-import { PERMISSION_MESSAGES } from '@/util/permissions';
 import { AddTaskModal } from '@/components/TaskManager/deferredTaskDialogs';
 
 // Owns the "create a task" concern for the List view. Mirrors the create/draft
@@ -20,8 +21,8 @@ const TaskCreationContext = createContext(null);
 
 export const useTaskCreationCtx = () => useContext(TaskCreationContext);
 
-export function TaskCreationProvider({ projectName, children }) {
-  const toast = useToast();
+export function TaskCreationProvider({ projectName, creationHandoff, children }) {
+  const router = useRouter();
   const { addTask, addTaskBatch } = useTaskBoard();
   const { projectsData, getTaskActions } = useProjectContext();
   const {
@@ -33,13 +34,14 @@ export function TaskCreationProvider({ projectName, children }) {
   } = useTaskDrafts();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [handoffScope, setHandoffScope] = useState(null);
   const [mode, setMode] = useState('quick');
   const [isSubmittingDrafts, setIsSubmittingDrafts] = useState(false);
 
 
   const currentProject = useMemo(
-    () => projectsData?.find((p) => p.name === projectName || p.title === projectName),
-    [projectsData, projectName],
+    () => creationProject(projectsData, router.query.projectId, projectName),
+    [projectsData, projectName, router.query.projectId],
   );
   // Same resolution as TaskColumn's gate: the contract's `_checkPerm` — the
   // per-hat mask (project shadows global) OR being one of this project's managers.
@@ -53,27 +55,44 @@ export function TaskCreationProvider({ projectName, children }) {
     [currentProjectId, draftsForProject],
   );
 
-  const canCreate = perms.create.state === 'allowed';
-
-  const close = () => setIsOpen(false);
-
-  const open = () => {
-    if (!canCreate) {
-      toast({
-        title: 'Permission Required',
-        description: PERMISSION_MESSAGES.REQUIRE_CREATE,
-        status: 'warning',
-        duration: 4000,
-        isClosable: true,
-        position: 'top',
-      });
-      return;
-    }
+  const canCreate = !!currentProject && perms.create.state === 'allowed';
+  const open = useCallback(() => {
+    if (!canCreate) return;
     setMode('quick');
     setIsOpen(true);
+  }, [canCreate]);
+
+  const toolbarTrigger = useRef(null);
+  const { consume, scopeKey } = creationHandoff || {};
+  useEffect(() => {
+    if (currentProjectId && consume?.(currentProjectId)) {
+      // The workspace trigger has unmounted. Give the modal a focus return
+      // point in the destination List before opening it.
+      toolbarTrigger.current?.focus({ preventScroll: true });
+      setHandoffScope(scopeKey);
+      open();
+    }
+  }, [consume, scopeKey, currentProjectId, open]);
+
+  // A board refresh can temporarily make the evidence unknown. Preserve the
+  // open form in the same scope while its submission controls are disabled.
+  const handoffIsCurrent = !handoffScope || (handoffScope === scopeKey && perms.create.state !== 'denied');
+  useEffect(() => {
+    if (!handoffIsCurrent) {
+      setIsOpen(false);
+      setHandoffScope(null);
+    }
+  }, [handoffIsCurrent]);
+
+  const close = () => {
+    setIsOpen(false);
+    setHandoffScope(null);
   };
 
+  const canUseForm = isOpen && handoffIsCurrent;
+
   const handleAddTask = (updatedTask) => {
+    if (!canUseForm || !canCreate) return;
     // Close immediately for optimistic UX; addTask handles payout calc,
     // optimistic update, the on-chain tx and notifications. Fire-and-forget —
     // new tasks always land in the project's Open column.
@@ -84,7 +103,7 @@ export function TaskCreationProvider({ projectName, children }) {
   };
 
   const handleSaveDraft = (taskData, editingDraftId) => {
-    if (!currentProjectId) return;
+    if (!canUseForm || !currentProjectId) return;
     if (editingDraftId) {
       replaceDraft(editingDraftId, taskData);
     } else {
@@ -93,13 +112,13 @@ export function TaskCreationProvider({ projectName, children }) {
   };
 
   const handleSubmitDrafts = async () => {
-    if (!currentProjectId || projectDrafts.length === 0) return;
+    if (!canUseForm || !canCreate || !currentProjectId || projectDrafts.length === 0) return;
     setIsSubmittingDrafts(true);
     try {
       const result = await addTaskBatch(projectDrafts, currentProjectId, 'open');
       if (result?.success) {
         clearProjectDrafts(currentProjectId);
-        setIsOpen(false);
+        close();
         setMode('quick');
       }
     } finally {
@@ -107,27 +126,30 @@ export function TaskCreationProvider({ projectName, children }) {
     }
   };
 
-  // canCreate is the only value that changes the consumers' behaviour; `open`
-  // closes over stable setters + toast, so re-memoizing on canCreate is enough.
-  const ctxValue = useMemo(() => ({ canCreate, open }), [canCreate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ctxValue = useMemo(() => ({ canCreate, open, toolbarTrigger, creationState: perms.create.state }), [canCreate, open, perms.create.state]);
 
   return (
     <TaskCreationContext.Provider value={ctxValue}>
       {children}
-      <AddTaskModal
-        // createAndAssignTask needs CREATE **and** ASSIGN together (see TaskColumn).
-        canAssign={perms.createAndAssign.state === 'allowed'}
-        isOpen={isOpen}
-        onClose={close}
-        onAddTask={handleAddTask}
-        mode={mode}
-        onModeChange={setMode}
-        drafts={projectDrafts}
-        onSaveDraft={currentProjectId ? handleSaveDraft : undefined}
-        onDeleteDraft={removeDraft}
-        onSubmitDrafts={handleSubmitDrafts}
-        isSubmittingDrafts={isSubmittingDrafts}
-      />
+      {handoffIsCurrent && (
+        <AddTaskModal
+          // createAndAssignTask needs CREATE and ASSIGN together (see TaskColumn).
+          projectName={currentProject?.name || currentProject?.title}
+          canAssign={perms.createAndAssign.state === 'allowed'}
+          submissionBlockedMessage={canCreate ? undefined : perms.create.state === 'unknown'
+            ? 'Checking permissions…' : 'Task creation is unavailable.'}
+          isOpen={isOpen}
+          onClose={close}
+          onAddTask={handleAddTask}
+          mode={mode}
+          onModeChange={setMode}
+          drafts={projectDrafts}
+          onSaveDraft={currentProjectId ? handleSaveDraft : undefined}
+          onDeleteDraft={canUseForm ? removeDraft : undefined}
+          onSubmitDrafts={handleSubmitDrafts}
+          isSubmittingDrafts={isSubmittingDrafts}
+        />
+      )}
     </TaskCreationContext.Provider>
   );
 }
@@ -139,17 +161,17 @@ const purpleBtnSx = {
   _active: { bg: 'purple.700' },
 };
 
-// Primary "New Task" action for the List toolbar. Matches the Board's add
-// behaviour: always visible, and a permission toast fires on click when the
-// user can't create. Compact icon on mobile, labelled button on desktop.
+// The scoped List shows a compact icon on mobile and a labelled button on desktop.
 export function NewTaskButton({ isMobile = false }) {
   const ctx = useTaskCreationCtx();
-  if (!ctx) return null;
+  if (ctx?.creationState === 'unknown') return <Flex role="status" fontSize="xs">Checking permissions…</Flex>;
+  if (!ctx || !ctx.canCreate) return null;
 
   if (isMobile) {
     return (
       <Tooltip label="Add task" placement="top">
         <IconButton
+          ref={ctx.toolbarTrigger}
           size="xs"
           aria-label="Add task"
           icon={<AddIcon boxSize={3} />}
@@ -164,6 +186,7 @@ export function NewTaskButton({ isMobile = false }) {
 
   return (
     <Button
+      ref={ctx.toolbarTrigger}
       size="sm"
       leftIcon={<AddIcon boxSize={3} />}
       onClick={ctx.open}

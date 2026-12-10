@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({ enrollment: {}, summary: {}, auth: {},
   check: vi.fn(), restart: vi.fn(), claim: vi.fn(), finish: vi.fn(), create: vi.fn(), discard: vi.fn(),
-  activate: vi.fn(), query: vi.fn(), prefetch: vi.fn(), emit: vi.fn(), join: vi.fn() }));
+  activate: vi.fn(), query: vi.fn(), prefetch: vi.fn(), emit: vi.fn(), join: vi.fn(), replace: vi.fn(), member: {} }));
 
 // Keep React, the actual flow, and the actual recovery notice mounted. Replace only
 // UI primitives and external data/transport boundaries; no fake notice or hook dispatcher.
@@ -38,10 +38,10 @@ vi.mock('@/hooks/useClaimZkEmailRole', () => ({ useClaimZkEmailRole: () => fixtu
 vi.mock('@/hooks/useZkEmailInviteSummary', () => ({ useZkEmailInviteSummary: () => fixture.summary, hatKey: value => value }));
 vi.mock('@/context/authState', () => ({ useAuth: () => fixture.auth }));
 vi.mock('@/context/WalletContext', () => ({ useWalletUI: () => ({}) }));
-vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ orgId: 'test-org', subgraphUrl: 'https://indexed.test', roleNames: {} }) }));
-vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ optimisticJoin: fixture.join }) }));
+vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ orgId: 'test-org', orgName: 'Test organization', orgStatus: 'ready', subgraphUrl: 'https://indexed.test', roleNames: {} }) }));
+vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ optimisticJoin: fixture.join, address: fixture.auth.accountAddress, ...fixture.member }) }));
 vi.mock('@/context/RefreshContext', () => ({ useRefreshEmit: () => ({ emit: fixture.emit }), RefreshEvent: { ROLE_CLAIMED: 'role:claimed' } }));
-vi.mock('next/router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/router', () => ({ useRouter: () => ({ push: vi.fn(), replace: fixture.replace, isReady: true }) }));
 vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Test organization' }));
 vi.mock('@/util/apolloClient', () => ({ getClient: () => ({ query: fixture.query }) }));
 vi.mock('@/lib/zkemail/prover', () => ({ buildCommand: address => `Claim role for ${address}`, buildMailto: () => 'mailto:member@example.test', prefetchCircuitArtifacts: fixture.prefetch }));
@@ -91,6 +91,8 @@ function expectNoEnrollmentSideEffects() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.replace.mockResolvedValue(true);
+  fixture.member = {};
   fixture.auth = { isAuthenticated: true, isAuthHydrated: true, accountAddress: ACCOUNT, activatePasskey: fixture.activate };
   fixture.enrollment = { claim: fixture.claim, finishClaim: fixture.finish, prepareNewPasskey: fixture.create,
     discardPendingPasskey: fixture.discard, reset: vi.fn(), step: 'idle', ready: false, newAccountReady: true,
@@ -162,5 +164,37 @@ describe('actual email claim flow mounts recovery controls', () => {
     expect(button('Check account setup')).toBeUndefined();
     expect(fixture.check).not.toHaveBeenCalled(); expect(fixture.restart).not.toHaveBeenCalled();
     expectNoEnrollmentSideEffects();
+  });
+});
+
+describe('existing account sign-in on a claim link', () => {
+  it.each([true, false])('waits for the selected organization membership before showing claim steps, member=%s', async member => {
+    fixture.auth = { isAuthenticated: false, isAuthHydrated: true };
+    fixture.enrollment = { ...fixture.enrollment, pendingAccount: null, hasPendingEnrollment: false, claimerAddress: null };
+    await render();
+    expect(container.textContent).toContain('Claim a role with your email');
+    fixture.auth = { isAuthenticated: true, isAuthHydrated: true, accountAddress: ACCOUNT };
+    fixture.enrollment.claimerAddress = ACCOUNT;
+    fixture.member = { userDataLoading: true };
+    await render();
+    expect(container.textContent).toContain('Checking your membership');
+    expect(container.textContent).not.toContain('Claim a role with your email');
+    expect(fixture.replace).not.toHaveBeenCalled();
+    fixture.member = { userDataLoading: false, hasMemberRole: member };
+    await render();
+    if (member) {
+      expect(fixture.replace).toHaveBeenCalledExactlyOnceWith('/profile/?org=Test+organization');
+      expect(container.textContent).not.toContain('Claim a role with your email');
+    } else {
+      expect(fixture.replace).not.toHaveBeenCalled();
+      expect(container.textContent).toContain('Claim a role with your email');
+    }
+  });
+
+  it('keeps a deliberately opened claim link available to a signed-in member', async () => {
+    fixture.member = { userDataLoading: false, hasMemberRole: true };
+    await render();
+    expect(container.textContent).toContain('Claim a role with your email');
+    expect(fixture.replace).not.toHaveBeenCalled();
   });
 });

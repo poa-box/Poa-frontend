@@ -48,7 +48,7 @@ const deadlineKey = (t) => {
   return due !== null ? due : Infinity;
 };
 
-const MyWorkView = ({ isDesktop = true, sidebarVisible, toggleSidebar }) => {
+const MyWorkView = ({ isDesktop = true, sidebarVisible, toggleSidebar, newTaskAction }) => {
   const router = useRouter();
   const rowIsMobile = useBreakpointValue({ base: true, md: false }, { ssr: false });
   const org = useOrgName();
@@ -128,8 +128,8 @@ const MyWorkView = ({ isDesktop = true, sidebarVisible, toggleSidebar }) => {
           the MainLayout-mounted MobileTopBar (variant="myWork"). */}
       {isDesktop && (
         <Box bg="purple.300" w="100%" p={2} height="auto">
-          <Flex align="center" justify="space-between" h="100%">
-            <Flex align="center" h="100%">
+          <Flex align="center" justify="space-between" gap={2} h="100%">
+            <Flex align="center" h="100%" minW={0}>
               {!sidebarVisible && (
                 <Tooltip label="Show projects sidebar" placement="right" hasArrow>
                   <IconButton
@@ -139,21 +139,23 @@ const MyWorkView = ({ isDesktop = true, sidebarVisible, toggleSidebar }) => {
                     variant="ghost"
                     colorScheme="blackAlpha"
                     mr={2}
+                    flexShrink={0}
                     onClick={toggleSidebar}
                     _hover={{ bg: 'blackAlpha.200', transform: 'scale(1.1)' }}
                     transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
                   />
                 </Tooltip>
               )}
-              <HStack spacing={3} align="baseline">
-                <Text fontSize="2xl" fontWeight="bold" color="black" lineHeight="normal">
+              <HStack spacing={3} align="baseline" minW={0}>
+                <Text fontSize="2xl" fontWeight="bold" color="black" lineHeight="normal" flexShrink={0}>
                   My Work
                 </Text>
-                <Text fontSize="sm" color="blackAlpha.700" fontWeight="500">
+                <Text fontSize="sm" color="blackAlpha.800" fontWeight="500" isTruncated>
                   {subtitle}
                 </Text>
               </HStack>
             </Flex>
+            {newTaskAction}
           </Flex>
         </Box>
       )}

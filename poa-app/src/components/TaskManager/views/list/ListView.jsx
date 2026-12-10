@@ -115,7 +115,7 @@ const useLocalState = (key, defaultValue) => {
   return [value, setAndStore];
 };
 
-const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allowCreate = false }) => {
+const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allowCreate = false, creationHandoff }) => {
   const ownTasks = useFlatTasks();
   const allTasks = tasksOverride ?? ownTasks;
   // Shared search + quick-filter predicate — applied before sort/group.
@@ -378,7 +378,7 @@ const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allo
   // New Task / Create Task buttons (which read the context) render nothing.
   if (!allowCreate) return content;
 
-  return <TaskCreationProvider projectName={projectName}>{content}</TaskCreationProvider>;
+  return <TaskCreationProvider projectName={projectName} creationHandoff={creationHandoff}>{content}</TaskCreationProvider>;
 };
 
 export default ListView;

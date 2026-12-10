@@ -8,6 +8,7 @@
  */
 
 import React from 'react';
+import AccountNavigationItem from '@/components/common/AccountNavigationItem';
 import {
   Button,
   Icon,
@@ -53,6 +54,7 @@ function AccountMenuList({ children }) {
       boxShadow="xl"
       zIndex={1500}
     >
+      <AccountNavigationItem />
       {children}
     </MenuList>
   );

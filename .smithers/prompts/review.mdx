@@ -7,6 +7,13 @@ Do not include prose, markdown, headings, commentary, or code fences.
 The first character of your response must be `{` and the last character must be `}`.
 Be a very thorough reviewer who only accepts production ready tested code.
 
+Repository test runtime: use `bash .smithers/scripts/run-poa.sh test <test paths>`
+and `bash .smithers/scripts/run-poa.sh lint` from the repository root. This wrapper
+selects the required Node 22.23.2; a login shell may otherwise use Node 20. If a
+plain Yarn command fails its engine check, retry with this wrapper before issuing
+a verdict. In a workflow with separate browser and design gates, evaluate code
+correctness and test evidence here; those parallel gates own visual acceptance.
+
 REQUEST:
 {props.prompt}
 

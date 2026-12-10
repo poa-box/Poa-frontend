@@ -36,7 +36,7 @@ describe('actual education library completeness and retry presentation', () => {
   });
   it('keeps known cards/rewards and quiz access while progress is unknown on a partial learner refresh', () => {
     fixture.po.educationModules = [{ id: 'raw-module-id', moduleId: '9007199254740993', name: 'Historic lesson',
-      payoutRaw: '1', payout: '0', description: 'Shared knowledge', answers: [] }];
+      payoutRaw: '1', payout: '0', description: 'Shared knowledge', question: 'Why?', answers: [{ index: 0, answer: 'Together' }, { index: 1, answer: 'Alone' }] }];
     fixture.user.completedModulesRead = { ...fixture.user.completedModulesRead, complete: false, error: 'Incomplete' };
     const html = render();
     expect(html).toContain('Historic lesson'); expect(html).toContain('0.000000000000000001');
@@ -47,7 +47,7 @@ describe('actual education library completeness and retry presentation', () => {
     expect(fixture.actions.findLast(action => action.children === 'Try again').isDisabled).toBe(true);
   });
   it('keeps signed-out quiz reading available and explains why personal progress is unavailable', () => {
-    fixture.po.educationModules = [{ id: 'module', moduleId: '1', name: 'A shared lesson', payoutRaw: '1' }];
+    fixture.po.educationModules = [{ id: 'module', moduleId: '1', name: 'A shared lesson', payoutRaw: '1', question: 'Why?', answers: [{ index: 0, answer: 'Together' }, { index: 1, answer: 'Alone' }] }];
     fixture.user.address = null; fixture.user.completedModulesRead.complete = false;
     const html = render();
     expect(html).toContain('Sign in to see progress'); expect(html).toContain('Take quiz'); expect(html).not.toContain('of 1 completed');
@@ -60,4 +60,27 @@ describe('actual education library completeness and retry presentation', () => {
     expect(html).toContain('9007199254740993.123456789012345678');
     expect(html).not.toContain('Progress pending');
   });
+});
+
+it('keeps completion authoritative through failed/loading material, and retries failed quizzes', () => {
+  fixture.po.educationModules = [{ id: 'module', moduleId: '1', name: 'Lesson', contentUnavailable: true }];
+  fixture.user.completedModules = [{ moduleId: '1' }];
+  expect(render()).not.toContain('Quiz unavailable');
+  expect(render()).not.toContain('Preparing quiz');
+  expect(render()).not.toContain('Take quiz');
+  fixture.po.educationModules[0].contentLoading = true;
+  expect(render()).not.toContain('Preparing quiz');
+  fixture.user.completedModules = [];
+  expect(render()).toContain('Quiz unavailable');
+  fixture.actions.findLast(action => action.children === 'Retry learning material').onClick();
+  expect(fixture.po.educationModulesRead.refetch).toHaveBeenCalledOnce();
+});
+
+it('retains complete quiz access when a library refresh fails', () => {
+  fixture.po.educationModules = [{ id: 'module', moduleId: '1', name: 'Retained lesson', question: 'Why?', answers: [{ index: 0, answer: 'Together' }, { index: 1, answer: 'Alone' }] }];
+  fixture.po.educationModulesRead.error = 'Refresh failed';
+  const html = render();
+  expect(html).toContain('Some learning data is unavailable');
+  expect(html).toContain('Take quiz');
+  expect(html).not.toContain('Quiz unavailable');
 });

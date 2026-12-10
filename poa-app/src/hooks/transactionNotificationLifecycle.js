@@ -27,6 +27,11 @@ export function captureNotificationScope(captured, readCurrent) {
   return { guard, isCurrent: () => { try { guard(); return true; } catch { return false; } }, snapshot: current };
 }
 
+/** Both the wallet parser and the passkey manager report their own category casing. */
+export function isTransactionCancellation(error) {
+  return String(error?.category).toLowerCase() === 'user_rejected';
+}
+
 /** Presentation boundary for pre-manager core validation. Parsed contract reasons take priority. */
 export function transactionMemberMessage(error, fallback) {
   if (error?.userMessage) return error.userMessage;

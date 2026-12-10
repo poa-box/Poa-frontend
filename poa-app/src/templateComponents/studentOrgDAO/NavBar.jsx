@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, startTransition } from "react";
 import dynamic from 'next/dynamic';
-import { Badge, Box, Flex, HStack, Link, IconButton, useDisclosure, Drawer, DrawerOverlay, DrawerContent, DrawerCloseButton, DrawerHeader, DrawerBody, VStack, Text, Button, Tooltip } from "@chakra-ui/react";
+import { Badge, Box, Select, Flex, HStack, Link, IconButton, useDisclosure, Drawer, DrawerOverlay, DrawerContent, DrawerCloseButton, DrawerHeader, DrawerBody, VStack, Text, Button, Tooltip } from "@chakra-ui/react";
 import NextImage from "next/image";
 import { HamburgerIcon, SettingsIcon } from '@chakra-ui/icons';
 import { FaHome, FaRegFileAlt } from 'react-icons/fa';
@@ -17,8 +17,8 @@ import { useOrgName } from "@/hooks/useOrgName";
 import { useVoteLanes } from "@/hooks/useVoteLanes";
 import { useTaskDrafts } from "@/hooks/useTaskDrafts";
 import { orgUrl } from "@/util/orgUrl";
-import MobileSectionWheel from "./MobileSectionWheel";
-import { NAVBAR_MOBILE_HEIGHT } from "./navbarLayout";
+import { accountEntryUrl } from "@/lib/navigation/accountReturn";
+import { NAVBAR_MOBILE_HEIGHT } from "@/templateComponents/studentOrgDAO/navbarLayout";
 const DraftsReviewModal = dynamic(() => import('@/components/TaskManager/DraftsReviewModal'), { ssr: false });
 
 const Navbar = React.memo(() => {
@@ -79,13 +79,14 @@ const Navbar = React.memo(() => {
     ...(isAdmin ? [{ name: 'Settings', path: orgUrl(org, 'settings') }] : []),
   ], [org, hideTreasury, educationHubEnabled, zkEmailInvitesEnabled, isAdmin]);
 
-  // Sections shown in the mobile swipe-wheel: the content sections only.
-  // Settings stays as the gear (desktop) / drawer row — it's a config surface,
-  // not a peer content section, so it's excluded from the wheel.
-  const wheelSections = useMemo(
-    () => navItems.filter((item) => item.name !== 'Settings'),
-    [navItems]
-  );
+  const primaryItems = navItems.filter((item) => !['Settings', 'Claim by Email'].includes(item.name));
+  const secondaryItems = [
+    { name: 'Account', path: accountEntryUrl(org, router.asPath) },
+    { name: 'Profile Hub', path: orgUrl(org, 'profile') },
+    { name: 'Membership', path: orgUrl(org, 'join', { view: 'roles' }) },
+    { name: 'Team', path: orgUrl(org, 'team') },
+    ...navItems.filter((item) => ['Settings', 'Claim by Email'].includes(item.name)),
+  ];
 
   // Function to check active route
   const isActive = useCallback((path) => {
@@ -141,10 +142,19 @@ const Navbar = React.memo(() => {
           </Link>
         </Flex>
         
-        {/* Mobile section wheel — current page centered, neighbouring sections
-            peeking left/right; swipe or tap to move between them. Replaces the
-            old center logo. Mobile-only; desktop uses the inline nav below. */}
-        <MobileSectionWheel sections={wheelSections} />
+        <Box display={{ base: 'block', md: 'none' }} flex="1" minW={0} mx={2}>
+        <Text color="whiteAlpha.800" fontSize="xs" lineHeight="12px" noOfLines={1}>{org}</Text>
+        <Select
+          aria-label="Organization section"
+          display={{ base: 'block', md: 'none' }}
+          color="white" bg="black" size="xs" w="100%"
+          value={[...primaryItems, ...secondaryItems].find((item) => isActive(item.path))?.path || ''}
+          onChange={(event) => router.push(event.target.value)}
+        >
+          <option value="" disabled>Home</option>
+          {[...primaryItems, ...secondaryItems].map((item) => <option key={item.name} value={item.path} style={{ background: 'black' }}>{item.name}</option>)}
+        </Select>
+        </Box>
 
         {/* Desktop Navigation */}
         <Flex
@@ -263,6 +273,7 @@ const Navbar = React.memo(() => {
               </Button>
             </Tooltip>
           )}
+          <Link as={NextLink} href={accountEntryUrl(org, router.asPath)} color="white" mx={2}>Account</Link>
           {accountPending ? (
             <WalletActionButton action={ensureRuntime} minW="150px" borderRadius="full" bg="whiteAlpha.200" color="white">Account</WalletActionButton>
           ) : mounted && (isPasskeyUser || isAuthenticated) ? (
@@ -325,11 +336,11 @@ const Navbar = React.memo(() => {
           </DrawerHeader>
           <DrawerBody p={0}>
             <VStack spacing={0} align="stretch" w="100%">
-              {navItems.map((item) => (
+              {secondaryItems.map((item) => (
                 // prefetch={false}: drawer links only mount on open, so default
                 // prefetching fires N HTTP requests on click — adds seconds to INP.
                 // The user is one tap from picking — cheap to load on the actual click.
-                <Link as={NextLink} key={item.name} href={item.path} prefetch={false} passHref>
+                <Link as={NextLink} key={item.name} href={item.path} aria-current={isActive(item.path) ? 'page' : undefined} prefetch={false} passHref>
                   <Flex
                     p={4}
                     align="center"

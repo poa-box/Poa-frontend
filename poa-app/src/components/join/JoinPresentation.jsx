@@ -9,7 +9,7 @@ import WalletActionButton from '@/components/common/WalletActionButton';
 import { FiArrowRight, FiCheck, FiChevronDown, FiUsers, FiMessageCircle, FiArrowUpRight, FiMail } from 'react-icons/fi';
 import { FaFingerprint, FaWallet } from 'react-icons/fa';
 
-export function JoinLayout({ orgName, orgLogoSrc, isVouching, isAuthenticated, children, invite, account, cardLabel }) {
+export function JoinLayout({ orgName, orgLogoSrc, isVouching, isAuthenticated, children, invite, account, cardLabel, roles }) {
   const colors = useOnboardingColors();
   const { page: bg, ink, muted, line, surface, soft: accent } = colors;
   const benefits = [
@@ -95,6 +95,8 @@ export function JoinLayout({ orgName, orgLogoSrc, isVouching, isAuthenticated, c
               {children}
             </Box>
           </Box>
+
+          {roles && <Box gridColumn="1 / -1" bg={surface} border="1px solid" borderColor={line} borderRadius="2xl" p={{ base: 5, md: 8 }}>{roles}</Box>}
 
           {!isVouching && (
             <Box display={{ base: 'block', lg: 'none' }} borderTop="1px solid" borderColor={line} pt={7}>

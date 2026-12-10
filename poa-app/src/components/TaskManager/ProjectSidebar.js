@@ -14,6 +14,7 @@ import {
   Tooltip,
   IconButton,
   useToast,
+  Select, Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalFooter,
 } from '@chakra-ui/react';
 import { useWeb3 } from '@/hooks/useWeb3Services';
 import { useDataBaseContext } from '@/context/dataBaseContext';
@@ -69,6 +70,9 @@ const ProjectSidebar = ({
   }, [projects]);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [manageMode, setManageMode] = useState(false);
+  const [deleteSelection, setDeleteSelection] = useState('');
+  const [pendingDelete, setPendingDelete] = useState(null);
   const { userData, graphUsername, userDataLoading } = useUserContext();
   const { projectsData, getTaskActions, projectCreator, assertProjectCreator } = useProjectContext();
   const { accountAddress } = useAuth() || {};
@@ -111,6 +115,12 @@ const ProjectSidebar = ({
       : 'Nothing assigned yet';
 
   const canManageProjects = projectCreator?.state === 'known' && projectCreator.value;
+  const projectLabel = project => project.name || project.title || projects.find(item => item.id === project.id)?.name || 'Unnamed project';
+  const requestDelete = projectId => {
+    const project = projectsData.find(item => item.id === projectId);
+    if (manageMode && project) setPendingDelete({ ...project, name: projectLabel(project), scopeKey: actionRef.current.key });
+  };
+
 
   const handleCreateProject = () => {
     if (canManageProjects) {
@@ -131,6 +141,7 @@ const ProjectSidebar = ({
   // Delete project using the new service
   const onDeleteProject = useCallback(async (projectId) => {
     const project = projectsData.find(project => project.id === projectId);
+    if (!project) return;
     const capturedKey = actionRef.current.key;
     const deletion = actionRef.current.getTaskActions(null, project).deleteProject;
     if (deletion.state !== 'allowed') {
@@ -452,7 +463,7 @@ const ProjectSidebar = ({
             filteredProjects={filteredProjects}
             selectedProject={selectedProject}
             onSelectProject={onSelectProject}
-            onDeleteProject={onDeleteProject}
+            onDeleteProject={requestDelete}
             searchTerm={searchTerm}
           />
         ) : (
@@ -465,7 +476,7 @@ const ProjectSidebar = ({
                   project={project}
                   isSelected={isSelected}
                   onSelectProject={onSelectProject}
-                  onDeleteProject={onDeleteProject}
+                  onDeleteProject={requestDelete}
                 />
               );
             })}
@@ -475,11 +486,42 @@ const ProjectSidebar = ({
       
       <Divider borderColor="whiteAlpha.200" mt={2} />
       
-      {/* Trash bin section */}
-      <Box mt={2} mb={2}>
-        <TrashBin onDeleteProject={onDeleteProject} />
-      </Box>
-      
+      {canManageProjects && <Box p={3}>
+        <Button size="sm" variant="outline" width="100%" aria-pressed={manageMode}
+          color="white" borderColor="whiteAlpha.500"
+          _hover={{ bg: 'whiteAlpha.200' }}
+          _focusVisible={{ outline: '2px solid', outlineColor: 'amethyst.200', outlineOffset: '2px' }}
+          onClick={() => { setManageMode(value => !value); setDeleteSelection(''); }}>
+          {manageMode ? 'Done managing' : 'Manage projects'}
+        </Button>
+        {manageMode && <VStack align="stretch" mt={3} spacing={2}>
+          <Text fontSize="xs" color="whiteAlpha.900">Delete a project</Text>
+          <Select size="sm" aria-label="Project to delete" value={deleteSelection} placeholder="Choose a project"
+            color="white" bg="whiteAlpha.100" borderColor="whiteAlpha.500"
+            _hover={{ borderColor: 'whiteAlpha.800' }}
+            _focusVisible={{ borderColor: 'amethyst.200', boxShadow: '0 0 0 1px var(--chakra-colors-amethyst-200)' }}
+            sx={{ option: { color: 'warmGray.900', background: 'white' } }}
+            onChange={event => setDeleteSelection(event.target.value)}>
+            {projectsData.filter(project => getTaskActions(null, project).deleteProject.state === 'allowed').map(project =>
+              <option key={project.id} value={project.id}>{projectLabel(project)}</option>)}
+          </Select>
+          <Button size="sm" colorScheme="red" isDisabled={!deleteSelection}
+            onClick={() => requestDelete(deleteSelection)}>Delete selected project</Button>
+          <TrashBin />
+        </VStack>}
+      </Box>}
+      <Modal isOpen={!!pendingDelete} onClose={() => setPendingDelete(null)} isCentered>
+        <ModalOverlay />
+        <ModalContent>
+          <ModalHeader>Delete project?</ModalHeader>
+          <ModalBody>Delete “{pendingDelete?.name}”? This action cannot be undone.</ModalBody>
+          <ModalFooter gap={3}>
+            <Button onClick={() => setPendingDelete(null)}>Cancel</Button>
+            <Button colorScheme="red" onClick={() => { const pending = pendingDelete; setPendingDelete(null); if (pending?.scopeKey !== actionRef.current.key) return; return onDeleteProject(pending.id); }}>Delete project</Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+
       {/* Create project section */}
       <Flex direction="column" p={3} bg="whiteAlpha.050">
         <Button

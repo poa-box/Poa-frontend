@@ -948,7 +948,7 @@ export function ReviewStep({
     if (!isValid) {
       toast({
         title: 'Validation Error',
-        description: 'Please fix all errors before deploying',
+        description: 'Please fix all errors before launching',
         status: 'error',
         duration: 5000,
         isClosable: true,
@@ -1455,7 +1455,7 @@ export function ReviewStep({
           >
             <VStack align="stretch" spacing={3}>
               <Text fontSize="xs" color="warmGray.500">
-                Org-wide TaskManager rights granted at deploy. Every role can create tasks by default.
+                Organization-wide task permissions granted at launch. Every role can create tasks by default.
               </Text>
               {Object.entries(state.taskManagerPerms).map(([roleIdx, mask]) => {
                 const role = state.roles[Number(roleIdx)];
@@ -1492,7 +1492,7 @@ export function ReviewStep({
             <VStack align="stretch" spacing={2}>
               <Text fontSize="sm" color="warmGray.600">
                 {(state.bootstrap.projects || []).length} project{(state.bootstrap.projects || []).length !== 1 ? 's' : ''} and{' '}
-                {(state.bootstrap.tasks || []).length} task{(state.bootstrap.tasks || []).length !== 1 ? 's' : ''} created at deploy.
+                {(state.bootstrap.tasks || []).length} task{(state.bootstrap.tasks || []).length !== 1 ? 's' : ''} created at launch.
               </Text>
               {(state.bootstrap.projects || []).map((p, i) => (
                 <Text key={`p-${i}`} fontSize="xs" color="warmGray.500">
@@ -1653,7 +1653,7 @@ export function ReviewStep({
                     Create an Account or Sign In
                   </Text>
                   <Text color="warmGray.500" fontSize="sm" mb={5}>
-                    You need an account to deploy your organization
+                    You need an account to launch your organization
                   </Text>
                   <Button
                     onClick={onCreateOpen}
@@ -1731,7 +1731,7 @@ export function ReviewStep({
             )}
 
             <Text fontSize="xs" color="warmGray.400" textAlign="center" maxW="350px">
-              This will deploy your organization to the blockchain.
+              This will launch your organization on the selected network.
               Make sure you've reviewed all settings above.
             </Text>
           </VStack>

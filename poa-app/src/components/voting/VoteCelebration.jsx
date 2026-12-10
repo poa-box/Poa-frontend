@@ -1,10 +1,7 @@
 /**
  * VoteCelebration — the centerpiece.
  *
- * Rendered inside PollDetail as a takeover the instant a member casts a vote.
- * Casting NEVER blocks on a spinner: the celebration is optimistic and the
- * corner toast carries tx status. The visual language is identical for
- * 'pending' and 'confirmed' — only 'failed' swaps to a calm inline error.
+ * Rendered inside PollDetail after the vote is confirmed.
  *
  * Sequence (every step gated on usePrefersReducedMotion; Chakra keyframes only;
  * no backdrop-filter):
@@ -22,10 +19,8 @@
  *   poll          transformed proposal (post-optimistic-merge so bars include the vote)
  *   userVote      { optionIndexes:number[], optionWeights:number[] }
  *   totalSharePct number|null — useVotingPower headline share ("counted as X%")
- *   status        'pending' | 'confirmed' | 'failed'
  *   poMembers     number — turnout denominator fallback
  *   onDone        () => void — close PollDetail
- *   onRetry       () => void — restore the ballot after a failure
  */
 
 import React, { useMemo } from 'react';
@@ -38,18 +33,13 @@ import {
   Text,
   Button,
   Badge,
-  Icon,
   usePrefersReducedMotion,
 } from '@chakra-ui/react';
-import { WarningTwoIcon } from '@chakra-ui/icons';
 import {
   CELEBRATION_HEADLINE,
   celebrationShare,
   CELEBRATION_YOUR_CHOICE,
   CELEBRATION_DONE,
-  CELEBRATION_ERROR_TITLE,
-  CELEBRATION_ERROR_BODY,
-  CELEBRATION_RETRY,
 } from '@/config/votingVocabularyCore';
 import { TurnoutMeter } from './meters/TurnoutMeter';
 import { ResultBars } from './ResultBars';
@@ -206,10 +196,8 @@ export function VoteCelebration({
   poll,
   userVote,
   totalSharePct = null,
-  status = 'pending',
   poMembers = 0,
   onDone,
-  onRetry,
 }) {
   const reduceMotion = usePrefersReducedMotion();
 
@@ -225,46 +213,6 @@ export function VoteCelebration({
     return best;
   }, [poll]);
 
-  // ── Failure state ──────────────────────────────────────────────────────────
-  if (status === 'failed') {
-    return (
-      <Box position="relative" p={{ base: 2, md: 3 }} w="100%">
-        <VStack spacing={4} textAlign="center">
-          <Flex
-            w="64px"
-            h="64px"
-            borderRadius="full"
-            align="center"
-            justify="center"
-            bg="rgba(245, 101, 101, 0.14)"
-            border="1px solid rgba(245, 101, 101, 0.4)"
-          >
-            <Icon as={WarningTwoIcon} boxSize={7} color="rose.300" />
-          </Flex>
-          <VStack spacing={1}>
-            <Text fontSize="lg" fontWeight="700" color="white">
-              {CELEBRATION_ERROR_TITLE}
-            </Text>
-            <Text fontSize="sm" color="gray.200">
-              {CELEBRATION_ERROR_BODY}
-            </Text>
-          </VStack>
-          <Button
-            colorScheme="purple"
-            onClick={onRetry}
-            minH="48px"
-            px={8}
-            bg={amethyst}
-            _hover={{ bg: amethystBright }}
-          >
-            {CELEBRATION_RETRY}
-          </Button>
-        </VStack>
-      </Box>
-    );
-  }
-
-  // ── Celebrating (pending/confirmed share one visual) ─────────────────────────
   const shareLine = celebrationShare(totalSharePct);
 
   return (

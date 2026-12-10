@@ -88,7 +88,7 @@ const GradientAvatar = ({ name, orgGradient }) => (
 );
 
 const Home = () => {
-  const { logoUrl, poDescription, poLinks, poMembers, activeTaskAmount, completedTaskAmount } = usePOContext();
+  const { logoUrl, poDescription, poLinks, poMembers, activeTaskAmount, completedTaskAmount, taskCountsRead, poContextLoading } = usePOContext();
   const { pageBackground, backgroundMode, onBackground, onBackgroundMuted, onBackgroundSubtle } = useOrgTheme();
   const router = useRouter();
   const userDAO = useOrgName();
@@ -124,6 +124,10 @@ const Home = () => {
   const orgGradient = userDAO ? getOrgGradient(userDAO) : "linear-gradient(135deg, #9055E8, #E85D85)";
   const showImage = image && !imageError;
   const hasLinks = Array.isArray(poLinks) && poLinks.length > 0;
+  const hasTaskCounts = activeTaskAmount != null && completedTaskAmount != null;
+  const taskCountsLoading = taskCountsRead?.loading || (poContextLoading && !taskCountsRead?.error);
+  const taskCountValue = (value) => value ?? (taskCountsLoading ? "Loading…" : "Unavailable");
+  const tasksHref = `/tasks/?org=${encodeURIComponent(userDAO)}`;
 
   // Adapt ghost-button colors to the org background so the link row stays
   // legible on both light and dark custom colors. 'unknown' (no org bg set)
@@ -231,13 +235,13 @@ const Home = () => {
               <SimpleGrid columns={3} spacing={{ base: 2, md: 4 }}>
                 {[
                   { icon: FiUsers, value: poMembers ?? "—", label: "Members", color: "purple.300" },
-                  { icon: FiActivity, value: activeTaskAmount ?? "—", label: "Active Tasks", color: "blue.300" },
-                  { icon: FiCheckCircle, value: completedTaskAmount ?? "—", label: "Completed", color: "green.300" },
+                  { icon: FiActivity, value: taskCountValue(activeTaskAmount), label: "Active Tasks", color: "blue.300", compact: activeTaskAmount == null },
+                  { icon: FiCheckCircle, value: taskCountValue(completedTaskAmount), label: "Completed", color: "green.300", compact: completedTaskAmount == null },
                 ].map((stat) => (
                   <VStack key={stat.label} spacing={1}>
                     <Icon as={stat.icon} color={stat.color} boxSize={{ base: 4, md: 5 }} />
                     <Text
-                      fontSize={{ base: "xl", md: "2xl" }}
+                      fontSize={stat.compact ? { base: "sm", md: "lg" } : { base: "xl", md: "2xl" }}
                       fontWeight="700"
                       color="white"
                     >
@@ -253,6 +257,25 @@ const Home = () => {
                   </VStack>
                 ))}
               </SimpleGrid>
+              {!hasTaskCounts && (
+                <VStack mt={4} spacing={2}>
+                  <Text fontSize="xs" color="whiteAlpha.700">
+                    {taskCountsLoading ? "Task totals are loading." : "Task totals are unavailable."}
+                  </Text>
+                  <HStack spacing={3}>
+                    {taskCountsRead?.error && taskCountsRead?.canRetry && (
+                      <Button size="xs" variant="ghost" color="white" onClick={() => taskCountsRead.refetch()}>
+                        Try again
+                      </Button>
+                    )}
+                    <Link href={tasksHref} passHref legacyBehavior>
+                      <Button as="a" size="xs" variant="link" color="blue.200">
+                        Open Tasks
+                      </Button>
+                    </Link>
+                  </HStack>
+                </VStack>
+              )}
             </Box>
           </motion.div>
 
@@ -311,7 +334,7 @@ const Home = () => {
                     icon: FiCheckSquare,
                     label: "Tasks",
                     description: "Browse and claim tasks",
-                    path: `/tasks/?org=${encodeURIComponent(userDAO)}`,
+                    path: tasksHref,
                     color: "blue.300",
                   },
                   {

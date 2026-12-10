@@ -14,14 +14,14 @@ const DraggableProject = ({ project, isSelected, onSelectProject, onDeleteProjec
     item: { id: project.id, name: project.name },
     end: (item, monitor) => {
       const dropResult = monitor.getDropResult();
-      if (item && dropResult) {
+      if (item && dropResult?.name === 'TrashBin') {
         onDeleteProject(item.id);
       }
     },
     collect: (monitor) => ({
       isDragging: monitor.isDragging(),
     }),
-  }));
+  }), [project.id, project.name, onDeleteProject]);
 
   const opacity = isDragging ? 0.4 : 1;
   

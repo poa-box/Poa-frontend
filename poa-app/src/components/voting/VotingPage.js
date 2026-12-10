@@ -8,9 +8,7 @@
  *
  * Container responsibilities (kept out of the presentation components):
  *   - CreateVoteModal wiring + handleProposalSubmit (forwarding actionSummaries)
- *   - the cast + finalize handlers (useVoteActions — shared with /votes, and
- *     returning the executeWithNotification result so PollDetail can roll back
- *     its optimistic celebration on failure)
+ *   - the cast + finalize handlers (useVoteActions, shared with /votes)
  *   - tour auto-open of CreateVoteModal at the create-vote-preview step
  */
 
@@ -187,12 +185,7 @@ const VotingPage = () => {
   useEffect(() => { if (showCreatePoll) setCreateMounted(true); }, [showCreatePoll]);
   useEffect(() => { if (isDetailOpen) setDetailMounted(true); }, [isDetailOpen]);
 
-  // Cast + finalize handlers, shared with the /votes archive so the two
-  // PollDetail surfaces can't drift (they did: the archive shipped without a
-  // cast handler and celebrated votes it never sent). Both RETURN the
-  // executeWithNotification result so PollDetail can roll its optimistic
-  // celebration back and show the calm error on failure.
-  //
+  // Cast + finalize handlers shared with the /votes archive.
   // `voting`/`executeWithNotification` come from here too — proposal creation
   // below needs them, and a second useWeb3Services() would give this page two
   // independent txManagers (see the hook for why that bites on EIP-7702).

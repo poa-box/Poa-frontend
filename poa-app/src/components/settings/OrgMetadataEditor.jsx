@@ -4,7 +4,7 @@ import { useAccount, useSwitchChain } from '@/context/WalletContext';
  * Allows admins to update name, description, logo, and links
  */
 
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Box,
   VStack,
@@ -253,7 +253,7 @@ function LinksEditor({ links, onChange }) {
 /**
  * Main OrgMetadataEditor Component
  */
-export default function OrgMetadataEditor({
+function OrgMetadataForm({
   orgId,
   orgChainId,
   currentName,
@@ -290,6 +290,8 @@ export default function OrgMetadataEditor({
 
   // Extract OrgRegistry address from infrastructure data
   const orgRegistryAddress = infraData?.poaManagerContracts?.[0]?.orgRegistryProxy || null;
+
+  const draftEdited = useRef(false);
 
   // Form state
   const [name, setName] = useState(currentName || '');
@@ -337,6 +339,7 @@ export default function OrgMetadataEditor({
   // Do NOT reset logoURL here — it's set by user actions (upload/remove) only.
   // Resetting it would clobber an in-progress upload with the old CID.
   useEffect(() => {
+    if (draftEdited.current) return;
     setName(currentName || '');
     setDescription(currentDescription || '');
     setLinks(
@@ -494,7 +497,17 @@ export default function OrgMetadataEditor({
   return (
     <Card variant="elevated" borderRadius="2xl" overflow="hidden">
       <CardBody px={{ base: 5, md: 8 }} py={8}>
-        <VStack spacing={7} align="stretch">
+        <VStack spacing={7} align="stretch" onChangeCapture={() => { draftEdited.current = true; }}>
+          <Box>
+            <Heading size="md">Organization details</Heading>
+            <Text fontSize="sm" color="warmGray.600" mt={2}>
+              Edit the sections below, then save all changes together. Admin saves update these
+              settings without a group vote once confirmed.
+            </Text>
+          </Box>
+          <Box as="details" open>
+          <Box as="summary" cursor="pointer" fontWeight="semibold" mb={4}>About your organization</Box>
+          <VStack spacing={5} align="stretch">
           {/* Name */}
           <FormControl isRequired>
             <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>
@@ -541,6 +554,16 @@ export default function OrgMetadataEditor({
             </FormHelperText>
           </FormControl>
 
+          {/* Links */}
+          <FormControl>
+            <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>Links</FormLabel>
+            <LinksEditor links={links} onChange={(value) => { draftEdited.current = true; setLinks(value); }} />
+          </FormControl>
+          </VStack>
+          </Box>
+          <Box as="details">
+          <Box as="summary" cursor="pointer" fontWeight="semibold" mb={4}>Appearance</Box>
+          <VStack spacing={5} align="stretch">
           {/* Logo */}
           <FormControl>
             <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>
@@ -552,11 +575,13 @@ export default function OrgMetadataEditor({
               logoURL={logoURL}
               localPreview={logoPreview}
               onUpload={(cid, blobUrl) => {
+                draftEdited.current = true;
                 setLogoURL(cid);
                 setLogoEdited(true);
                 setLogoPreview(blobUrl);
               }}
               onRemove={() => {
+                draftEdited.current = true;
                 setLogoURL('');
                 setLogoEdited(true);
                 setLogoPreview(null);
@@ -595,7 +620,7 @@ export default function OrgMetadataEditor({
                   size="sm"
                   variant="ghost"
                   colorScheme="red"
-                  onClick={() => setBgColor('')}
+                  onClick={() => { draftEdited.current = true; setBgColor(''); }}
                   aria-label="Clear background color"
                 />
               )}
@@ -613,16 +638,6 @@ export default function OrgMetadataEditor({
                 borderColor="warmGray.200"
               />
             )}
-          </FormControl>
-
-          <Divider borderColor="warmGray.100" />
-
-          {/* Links */}
-          <FormControl>
-            <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>
-              Links
-            </FormLabel>
-            <LinksEditor links={links} onChange={setLinks} />
           </FormControl>
 
           <Divider borderColor="warmGray.100" />
@@ -662,6 +677,12 @@ export default function OrgMetadataEditor({
             </HStack>
           </FormControl>
 
+          </VStack>
+          </Box>
+          <Box as="details">
+          <Box as="summary" cursor="pointer" fontWeight="semibold" mb={4}>Work and rewards</Box>
+          <VStack spacing={5} align="stretch">
+          <Text fontSize="sm" color="warmGray.600">Set how task rewards are calculated.</Text>
           {/* Pay by Hours Only Toggle */}
           <Box>
             <FormControl>
@@ -715,6 +736,8 @@ export default function OrgMetadataEditor({
 
           <Divider borderColor="warmGray.100" />
 
+          </VStack>
+          </Box>
           {/* Submit */}
           <Box
             bg="amethyst.50"
@@ -725,7 +748,7 @@ export default function OrgMetadataEditor({
             borderColor="amethyst.100"
           >
             <Text fontSize="sm" color="amethyst.700">
-              Confirm your changes to save them. They may take a moment to appear.
+              Save all changes in About, Appearance, and Work and rewards. Your edits take effect after the save is confirmed and may take a moment to appear.
             </Text>
           </Box>
 
@@ -746,4 +769,8 @@ export default function OrgMetadataEditor({
       </CardBody>
     </Card>
   );
+}
+
+export default function OrgMetadataEditor(props) {
+  return <OrgMetadataForm key={`${props.orgId}:${props.orgChainId}`} {...props} />;
 }

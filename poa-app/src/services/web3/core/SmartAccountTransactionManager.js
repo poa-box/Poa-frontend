@@ -471,7 +471,8 @@ export class SmartAccountTransactionManager {
     const text = message || '';
 
     // 1. WebAuthn cancellation — highest priority (user intent, not a failure).
-    if (text.includes('NotAllowedError') || text.includes('The operation either timed out or was not allowed')) {
+    if (originalError?.name === 'NotAllowedError' || originalError?.name === 'AbortError'
+        || text.includes('NotAllowedError') || text.includes('The operation either timed out or was not allowed')) {
       return {
         category: 'user_rejected',
         userMessage: 'Authentication cancelled.',

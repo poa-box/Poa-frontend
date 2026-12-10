@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   query: {}, actions: [], vouch: null, revoke: null, viewerHasVouched: false, username: null,
   authenticated: true, hydrated: true, roles: [], authority: {}, states: {}, loading: false, error: null,
   claim: null, refetch: null, connect: null, share: null, push: null, quickJoin: null, ready: true,
-  snapshot: null, inviteStatus: 'absent', inviteRefresh: null, passkeyProps: null, solidarityProps: null,
+  snapshot: null, inviteInfo: false, inviteStatus: 'absent', inviteRefresh: null, passkeyProps: null, solidarityProps: null,
 }));
 vi.mock('@chakra-ui/react', async () => (await import('@/test/mockChakra')).mockChakra(state.actions));
 vi.mock('next/router', () => ({ useRouter: () => ({ query: state.query, push: state.push }) }));
@@ -22,7 +22,7 @@ vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ graphUsername
 vi.mock('@/context/IdentityContext', () => ({ useIdentity: () => ({ username: state.username }) }));
 vi.mock('@/hooks/useIpfsImage', () => ({ default: () => null }));
 vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3: () => ({ organization: { quickJoinWithUser: state.quickJoin }, isReady: state.ready, executeWithNotification: fn => fn() }) }));
-vi.mock('@/hooks/useZkEmailInviteSummary', () => ({ useZkEmailInviteSummary: () => ({ status: state.inviteStatus, refresh: state.inviteRefresh }) }));
+vi.mock('@/hooks/useZkEmailInviteSummary', () => ({ useZkEmailInviteSummary: () => ({ status: state.inviteStatus, claimableInfoFor: () => ({ claimable: state.inviteInfo }), refresh: state.inviteRefresh }) }));
 vi.mock('@/util/shortLinks', () => ({ shareUrl: (...args) => state.share(...args) }));
 vi.mock('@/components/shared/useOnboardingColors', () => ({ default: () => ({ ink: 'black', muted: 'gray', line: 'gray', primary: 'purple', surface: 'white' }) }));
 vi.mock('@/hooks/useAuthorityJoinRoles', () => ({ useAuthorityJoinRoles: () => ({
@@ -60,13 +60,14 @@ describe('shared vouch links identify the authority action recipient', () => {
     state.username = null;
     state.authenticated = true;
     state.hydrated = true;
-    state.roles = [{ subjectId: '123', name: 'Delegates', vouchConfig: { quorum: 1, enabled: true } }];
+    state.roles = [{ subjectId: '123', name: 'Delegates', vouchConfig: { quorum: 1, enabled: true, voucherSubjectId: '9', epoch: '0' } }];
     state.authority = { enabled: true, paused: false, loading: false };
     state.states = { 123: { reason: 3 } };
     state.loading = false;
     state.error = null;
     state.ready = true;
     state.inviteStatus = 'absent';
+    state.inviteInfo = false;
     state.claim = vi.fn().mockResolvedValue({ success: true });
     state.refetch = vi.fn();
     state.connect = vi.fn().mockResolvedValue(undefined);
@@ -105,6 +106,30 @@ describe('shared vouch links identify the authority action recipient', () => {
     const html = renderToStaticMarkup(React.createElement(JoinPage));
     expect(html).toContain(state.viewer);
     expect(html).toContain('Vouching for');
+  });
+
+  it('never offers a self-vouch action, including differently cased addresses', () => {
+    state.query = { subjectId: '123', vouch: state.viewer.toUpperCase().replace('0X', '0x') };
+    const html = renderToStaticMarkup(React.createElement(JoinPage));
+    expect(html).toContain('0 of 1 vouches');
+    expect(html).toContain('Copy your vouch link');
+    expect(html).not.toContain('Vouch for them');
+    expect(html).not.toContain('Take back my vouch');
+    expect(state.vouch).not.toHaveBeenCalled();
+  });
+
+  it('keeps an email route visible alongside held roles without enabling a premature join', async () => {
+    state.inviteStatus = 'active'; state.inviteInfo = true;
+    state.roles.push({ subjectId: '456', name: 'Invited role' });
+    state.states[456] = { reason: 9 };
+    const html = renderToStaticMarkup(React.createElement(JoinPage));
+    expect(html).toContain('Roles you hold');
+    expect(html).toContain('Ways to join');
+    const join = state.actions.find(x => Array.isArray(x.children) && x.children.join('') === 'Join Invited role');
+    expect(join.isDisabled).toBe(true);
+    await button('Continue with email').onClick();
+    expect(state.push).toHaveBeenCalledWith('/claim/?org=Test6');
+    expect(state.claim).not.toHaveBeenCalled();
   });
 
   it('keeps recipient identity on the shared panel when revoking from another caller', async () => {

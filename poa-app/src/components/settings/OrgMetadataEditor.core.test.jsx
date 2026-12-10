@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ethers } from 'ethers';
 import { bytes32ToCidV0 } from '@poa-box/core/encoding/cid';
 import OrgMetadataEditor from '@/components/settings/OrgMetadataEditor';
-import EmailAllowlistEditor from '@/components/settings/EmailAllowlistEditor';
+import EmailAllowlistEditor, { StatusPlate } from '@/components/settings/EmailAllowlistEditor';
 
 const fixture = vi.hoisted(() => ({ actions: [], client: null, fetchMetadata: null, upload: null, execute: null, writable: null }));
 vi.mock('@chakra-ui/react', async () => (await import('@/test/mockChakra')).mockChakra(fixture.actions));
@@ -77,5 +77,26 @@ describe('settings editor core adapter integration', () => {
     expect(action.isDisabled).toBe(true);
     expect(fixture.upload).not.toHaveBeenCalled();
     expect(fixture.execute).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('invitation status copy', () => {
+  it('offers recovery without simultaneous loading or a proposal action on failure', () => {
+    const html = renderToStaticMarkup(<StatusPlate state="error" count={0} />);
+    expect(html).toContain('Current list unavailable');
+    expect(html).not.toContain('Loading');
+    expect(html).not.toContain('Ask the group');
+  });
+  it('does not present a saved list as a submitted proposal or an active invitation', () => {
+    const html = renderToStaticMarkup(<StatusPlate state="saved" count={3} hasLive onPropose={() => {}} />);
+    expect(html).toContain('Saved, ready for a proposal');
+    expect(html).toContain('current invitations remain in use');
+    expect(html).not.toContain('Waiting on the group');
+  });
+  it('explains that active invitations still respect role joining requirements', () => {
+    const html = renderToStaticMarkup(<StatusPlate state="active" count={3} />);
+    expect(html).toContain('joining requirements for their roles');
+    expect(html).not.toContain('Everyone here can join now');
   });
 });

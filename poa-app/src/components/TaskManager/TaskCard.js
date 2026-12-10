@@ -76,22 +76,6 @@ const TaskCard = ({ task, columnId, isMobile, isTakeoverGhost = false }) => {
     }),
   }));
 
-  const truncateDescription = (desc, maxLength) => {
-    if (!desc) return '';
-    if (desc.length > maxLength) {
-      return desc.substring(0, maxLength) + '...';
-    }
-    return desc;
-  };
-
-  // Define the color for the difficulty badge
-  const difficultyColorScheme = {
-    easy: 'green',
-    medium: 'yellow',
-    hard: 'orange',
-    veryhard: 'red'
-  };
-
   // Difficulty scores for better visualization
   const difficultyScore = {
     easy: 1,
@@ -122,7 +106,7 @@ const TaskCard = ({ task, columnId, isMobile, isTakeoverGhost = false }) => {
     background: 'ghostwhite',
     borderRadius: 'md',
     boxShadow: 'sm',
-    padding: '8px',
+    padding: '12px',
     marginBottom: '16px',
     cursor: 'grab',
     opacity: isDragging ? 0.7 : 1,
@@ -152,18 +136,21 @@ const TaskCard = ({ task, columnId, isMobile, isTakeoverGhost = false }) => {
         ref={drag}
         sx={isCardMobile ? mobileCardStyle : desktopCardStyle}
         onClick={openTask}
-        role="group"
+        role="button"
+        tabIndex={0}
+        aria-label={`Open task: ${name}`}
+        onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openTask(); } }}
         border={isTakeoverGhost ? '1.5px dashed' : (isMine ? '1.5px solid' : undefined)}
         borderColor={isTakeoverGhost ? 'orange.300' : (isMine ? 'teal.300' : undefined)}
       >
         {/* Task title with better typography */}
         <Text
           fontWeight="700"
-          fontSize={isCardMobile ? "0.95rem" : "0.85rem"}
+          fontSize={isCardMobile ? "0.95rem" : "0.95rem"}
           color={isCardMobile ? "whiteAlpha.900" : "#2D3748"}
           mb={isCardMobile ? 1.5 : 1.5}
           noOfLines={2}
-          lineHeight="tight"
+          lineHeight="1.4"
           letterSpacing="tight"
           _groupHover={{ color: isCardMobile ? "purple.200" : "purple.700" }}
         >
@@ -173,20 +160,20 @@ const TaskCard = ({ task, columnId, isMobile, isTakeoverGhost = false }) => {
         {/* Description: 1 line on mobile to save vertical real estate */}
         {description && (
           <Text
-            fontSize={isCardMobile ? "0.8rem" : "0.75rem"}
+            fontSize={isCardMobile ? "0.8rem" : "0.8125rem"}
             color={isCardMobile ? "whiteAlpha.700" : "#4A5568"}
             mb={isCardMobile ? 2.5 : 2}
             noOfLines={isCardMobile ? 1 : 2}
             lineHeight="1.4"
           >
-            {truncateDescription(description, isCardMobile ? 60 : 50)}
+            {description}
           </Text>
         )}
 
         {/* Info and tags with better layout */}
         <Flex direction="column" gap={isCardMobile ? 1.5 : 2}>
           {/* Difficulty and time indicators */}
-          <Flex align="center" justify="space-between">
+          <Flex align="center" justify="space-between" flexWrap="wrap" gap={2}>
             {difficulty && (
               <Flex align="center">
                 <HStack spacing={1}>
@@ -221,9 +208,9 @@ const TaskCard = ({ task, columnId, isMobile, isTakeoverGhost = false }) => {
           </Flex>
 
           {/* Reward and assigned user */}
-          <Flex justify="space-between" align="center" gap={2} mt={isCardMobile ? 0 : 1}>
+          <Flex justify="space-between" align="flex-start" flexWrap="wrap" gap={2} mt={isCardMobile ? 0 : 1}>
             <HStack spacing={1.5} flexWrap="wrap">
-              {Payout && (
+              {Payout != null && (
                 <Flex
                   align="center"
                   bg={isCardMobile ? "purple.900" : "purple.50"}
@@ -244,7 +231,7 @@ const TaskCard = ({ task, columnId, isMobile, isTakeoverGhost = false }) => {
               {checkHasBounty(bountyToken, bountyPayoutRaw) && (() => {
                 const tokenInfo = getTokenByAddress(bountyToken);
                 return (
-                  <Tooltip label={`Token bounty: ${tokenInfo.name}`} placement="top">
+                  <Tooltip label={`Extra reward: ${tokenInfo.name}`} placement="top">
                     <Flex
                       align="center"
                       bg={isCardMobile ? "green.900" : "green.50"}
@@ -276,7 +263,7 @@ const TaskCard = ({ task, columnId, isMobile, isTakeoverGhost = false }) => {
               })()}
             </HStack>
 
-            <HStack spacing={1.5}>
+            <HStack spacing={1.5} flexWrap="wrap" rowGap={2}>
               {/* Needs-my-review accent — only when this In Review task sits in a
                   project the current user can review (gated inside useTaskIndicators). */}
               {needsMyReview && (

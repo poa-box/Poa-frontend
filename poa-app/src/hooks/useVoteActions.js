@@ -2,8 +2,8 @@
  * useVoteActions — the cast + finalize transaction handlers PollDetail runs on.
  *
  * Every surface that mounts PollDetail needs the same two handlers, and both
- * must RETURN the `executeWithNotification` result so the modal can reconcile
- * its optimistic celebration when the transaction settles.
+ * return the `executeWithNotification` result so the modal can show the
+ * outcome once the transaction settles.
  *
  * The /voting board and the /votes archive each used to define their own copy.
  * The archive only copied the finalize half and passed `onVote={undefined}`, so
@@ -40,8 +40,7 @@ export function useVoteActions(votingTypeSelected) {
   // Both actions are reachable before the service layer finishes wiring up —
   // their UI gates are membership/lifecycle, not readiness — so `voting` can
   // still be null on click. Route that through executeWithNotification instead
-  // of returning a bare failure: PollDetail's error screens have fixed copy, so
-  // the toast is the only place the real reason ("still getting set up") lands.
+  // of returning a bare failure so the reason can also reach the notification.
   const notReady = useCallback(() => ({
     success: false,
     error: { userMessage: getNotReadyMessage?.() || 'Still getting set up — try again in a moment.' },
@@ -49,13 +48,14 @@ export function useVoteActions(votingTypeSelected) {
 
   // PollDetail's `onVote`. Must resolve `{ success }` — a resolve that can't
   // prove the cast landed is read as a failure (see lib/voting/txOutcome).
-  const handleVote = useCallback(async (contractAddress, proposalId, optionIndices, weights) => {
+  const handleVote = useCallback(async (contractAddress, proposalId, optionIndices, weights, onStateChange) => {
     return executeWithNotification(
       () => (voting
-        ? voting.castVote(type, contractAddress, proposalId, optionIndices, weights)
+        ? voting.castVote(type, contractAddress, proposalId, optionIndices, weights, { onStateChange })
         : notReady()),
       {
-        pendingMessage: 'Casting vote...',
+        errorMessage: 'Your vote could not be confirmed.',
+        notifyOnCancellation: false,
         successMessage: 'Vote cast successfully!',
         refreshEvent: RefreshEvent.PROPOSAL_VOTED,
       }

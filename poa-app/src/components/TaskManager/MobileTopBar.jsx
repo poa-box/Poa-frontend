@@ -1,5 +1,4 @@
-// Sticky 44px header for the mobile Task Manager: tap-target on the
-// left opens the project drawer; ViewSwitcher sits inline on the right.
+// Sticky mobile header with the project drawer and inline view actions.
 
 import { Box, Flex, HStack, Text, Icon } from '@chakra-ui/react';
 import { ChevronDownIcon } from '@chakra-ui/icons';
@@ -7,7 +6,7 @@ import { FiLayers, FiBriefcase } from 'react-icons/fi';
 import ViewSwitcher from './ViewSwitcher';
 import { mobileNavGlassStyle } from './styles/taskBoardStyles';
 
-const MobileTopBar = ({ variant, projectName, onOpen, allowBoard }) => {
+const MobileTopBar = ({ variant, projectName, onOpen, allowBoard, newTaskAction }) => {
   const isAllTasks = variant === 'allTasks';
   const isMyWork = variant === 'myWork';
   const isSystemView = isAllTasks || isMyWork;
@@ -27,8 +26,8 @@ const MobileTopBar = ({ variant, projectName, onOpen, allowBoard }) => {
         justify="space-between"
         gap={2}
         px={2}
-        py={1.5}
-        h="44px"
+        py={isSystemView ? 1 : 1.5}
+        h={isSystemView ? "52px" : "44px"}
         w="100%"
       >
         {/* Left: context tap-target — opens the project switcher drawer */}
@@ -56,18 +55,20 @@ const MobileTopBar = ({ variant, projectName, onOpen, allowBoard }) => {
           {isSystemView ? (
             <HStack
               spacing={1.5}
+              minW={0}
               px={2}
               py={0.5}
               borderRadius="full"
               bgGradient="linear(135deg, rgba(159,122,234,0.35) 0%, rgba(66,153,225,0.25) 100%)"
               border="1px solid rgba(159,122,234,0.45)"
             >
-              <Icon as={isMyWork ? FiBriefcase : FiLayers} color="whiteAlpha.900" boxSize="12px" />
+              <Icon as={isMyWork ? FiBriefcase : FiLayers} color="whiteAlpha.900" boxSize="12px" flexShrink={0} />
               <Text
                 fontSize="sm"
                 fontWeight="700"
                 color="white"
                 lineHeight="1"
+                isTruncated
               >
                 {isMyWork ? 'My Work' : 'All Tasks'}
               </Text>
@@ -87,13 +88,14 @@ const MobileTopBar = ({ variant, projectName, onOpen, allowBoard }) => {
           <ChevronDownIcon color="whiteAlpha.800" boxSize="16px" flexShrink={0} />
         </Flex>
 
-        {/* Right: view switcher (Board / List on mobile; Gantt is hidden).
-            My Work is List-only, so it has no switcher. */}
+        {/* Only projects need visible tabs on mobile. Keep the All Tasks
+            switcher mounted so it still handles incoming Gantt links. */}
         {!isMyWork && (
-          <Box flexShrink={0}>
+          <Box flexShrink={0} display={isAllTasks ? 'none' : undefined}>
             <ViewSwitcher isMobile size="sm" allowBoard={allowBoard} />
           </Box>
         )}
+        {newTaskAction}
       </Flex>
     </Box>
   );

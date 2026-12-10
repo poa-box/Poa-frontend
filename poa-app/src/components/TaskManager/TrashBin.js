@@ -4,12 +4,13 @@ import { useDrop } from 'react-dnd';
 import { FaTrashAlt } from 'react-icons/fa';
 
 const TrashBin = ({onDeleteProject}) => {
-  const [{ canDrop, isOver }, drop] = useDrop(() => ({
+  const [{ canDrop, isOver, projectName }, drop] = useDrop(() => ({
     accept: 'project',
     drop: () => ({ name: 'TrashBin' }),
     collect: (monitor) => ({
       isOver: monitor.isOver(),
       canDrop: monitor.canDrop(),
+      projectName: monitor.getItem()?.name,
     }),
   }));
 
@@ -57,10 +58,10 @@ const TrashBin = ({onDeleteProject}) => {
           fontWeight={isActive ? "medium" : "normal"}
         >
           {isActive 
-            ? 'Release to delete' 
+            ? `Release to review deletion of ${projectName}`
             : canDrop 
-              ? 'Drop to delete' 
-              : 'Drag here to delete'}
+              ? `Drop to review deletion of ${projectName}`
+              : 'Drag a project here to review deletion'}
         </Text>
       </Flex>
     </Box>

@@ -6,6 +6,7 @@ import Navbar from '@/templateComponents/studentOrgDAO/NavBar';
 import AccountControl from '@/components/common/AccountControl';
 import AccountLoadingState from '@/components/common/AccountLoadingState';
 import { JoinLayout, JoinAccountStart, JoinInvitationStart } from '@/components/join/JoinPresentation';
+import { OrgProfileReturnStatus, useOrgProfileReturn } from '@/components/join/OrgProfileReturn';
 import useOnboardingColors from '@/components/shared/useOnboardingColors';
 import SignInModal from '@/components/passkey/SignInModal';
 import SolidarityOnboardingModal from '@/components/passkey/SolidarityOnboardingModal';
@@ -23,7 +24,7 @@ import { usePOContext } from '@/context/POContext';
 import { useUserContext } from '@/context/UserContext';
 import { useAuthorityActions } from '@/hooks/accessV2';
 import { useAuthorityJoinRoles } from '@/hooks/useAuthorityJoinRoles';
-import { joinRoleState } from '@/lib/accessV2/joinRoles';
+import { joinRoleState, groupJoinRoles, hasJoinVouchRoute } from '@/lib/accessV2/joinRoles';
 import { orgUrl } from '@/util/orgUrl';
 import { shareUrl } from '@/util/shortLinks';
 import useIpfsImage from '@/hooks/useIpfsImage';
@@ -58,7 +59,9 @@ export default function JoinPage() {
     && autoJoinConfigs.every(config => config?.defaultAllow === true || knownVouchGate(config));
   const signupUnavailable = autoJoinConfigs.length > 0 && !atomicAccountJoin && !accountBeforeVouch;
   const canAutoJoin = autoJoinRoles.length > 0 && autoJoinRoles.every(role => joinRoleState(states[role.subjectId]).canClaim);
-  const hasVouchGatedRoles = roles.some(role => role.vouchConfig?.quorum > 0);
+  const autoJoinStates = autoJoinRoles.map(role => ({ role, state: joinRoleState(states[role.subjectId]) }));
+  const holdsAutoJoinRoles = autoJoinStates.length > 0 && autoJoinStates.every(({ state }) => state.isMember);
+  const hasVouchGatedRoles = roles.some(role => hasJoinVouchRoute(role.vouchConfig));
   const requiresInvitation = autoJoinRoles.length === 0 && !hasVouchGatedRoles && !roles.some(role => role.defaultAllow === true);
   const inviteSummary = useZkEmailInviteSummary();
   const canClaimWithEmail = inviteSummary.status === 'active' || inviteSummary.status === 'degraded';
@@ -73,6 +76,9 @@ export default function JoinPage() {
   const invitedSubject = String(router.query.subjectId || router.query.hatId || '');
   const inviteUser = typeof router.query.vouch === 'string' && /^0x[0-9a-f]{40}$/i.test(router.query.vouch)
     ? router.query.vouch : null;
+  const profileReturn = useOrgProfileReturn({
+    enabled: router.query.view !== 'roles' && !invitedSubject && !inviteUser,
+  });
 
   const join = async role => {
     if (!canChangeMembership || !joinRoleState(states[role.subjectId]).canClaim) return;
@@ -102,21 +108,65 @@ export default function JoinPage() {
     }
   };
 
+  const roleGroups = groupJoinRoles(roles, states, { isAuthenticated, inviteSummary, invitedSubject });
+  const roleContent = !profileReturn && isAuthHydrated && !membershipLoading && !membershipError && authority.enabled ? (
+    <Box borderTop="1px solid" borderColor={colors.line} pt={5}>
+      <HStack justify="space-between" mb={4} flexWrap="wrap">
+        <Heading as="h2" size="sm">Choose a role</Heading>
+        {isAuthenticated && <Button size="sm" variant="outline" onClick={refetch}>Refresh eligibility</Button>}
+      </HStack>
+      <VStack align="stretch" spacing={4}>
+        {!roles.length && <Text color={colors.muted}>No roles are available yet.</Text>}
+        {Object.entries(roleGroups).filter(([, entries]) => entries.length).map(([group, entries]) => (
+          <Box as={group === 'other' || group === 'held' ? 'details' : 'section'} key={group} open={(group === 'held' || group === 'other') && entries.some(({ role }) => role.subjectId === invitedSubject) ? true : undefined}>
+            <Box as={group === 'other' || group === 'held' ? 'summary' : 'h3'} fontWeight="600" py={3} cursor={group === 'other' || group === 'held' ? 'pointer' : undefined} _focusVisible={{ boxShadow: colors.focusRing }}>
+              {({ held: 'Roles you hold', available: 'Ways to join', checking: 'Eligibility to check', other: 'Other roles' })[group]} ({entries.length})
+            </Box>
+            <VStack align="stretch" spacing={4}>
+              {entries.map(({ role, state, emailRoute }) => {
+                const showVouches = hasJoinVouchRoute(role.vouchConfig);
+                const target = invitedSubject === role.subjectId && inviteUser ? inviteUser : accountAddress;
+                return (
+                  <Box key={role.subjectId} border="1px solid" borderColor={colors.line} borderRadius="lg" p={4}>
+                    <VStack align="stretch" spacing={3}>
+                      <HStack justify="space-between">
+                        <Text fontWeight="600">{role.name}</Text>
+                        {state.isMember && <Badge colorScheme="green">Member</Badge>}
+                      </HStack>
+                      {isAuthenticated ? <>
+                        <Text fontSize="sm" color={colors.muted}>{!state.canClaim && !state.isMember && states[role.subjectId]?.reason === 9 && (emailRoute || showVouches) ? 'Complete an available joining route, then refresh eligibility.' : state.message}</Text>
+                        {!state.isMember && <Button colorScheme="amethyst" isDisabled={!state.canClaim || !canChangeMembership} isLoading={isBusy(`claim:${role.subjectId}`)} onClick={() => join(role)}>Join {role.name}</Button>}
+                        {showVouches && <Button variant="outline" onClick={() => share(role)}>Copy your vouch link</Button>}
+                      </> : <Text fontSize="sm" color={colors.muted}>Sign in to check whether you can join this role.</Text>}
+                      {emailRoute && !state.isMember && !state.canClaim && <Button variant="outline" onClick={() => router.push(orgUrl(orgName, 'claim'))}>Continue with email</Button>}
+                      {showVouches && target && <SubjectVouchPanel subjectId={role.subjectId} user={target} />}
+                    </VStack>
+                  </Box>
+                );
+              })}
+            </VStack>
+          </Box>
+        ))}
+      </VStack>
+    </Box>
+  ) : null;
+
   if (orgGate) return orgGate;
   return (
     <>
       <SEOHead title={`Join ${orgName}`} description={poDescription} path="/join" />
       <Navbar />
       <JoinLayout
+        roles={roleContent}
         orgName={orgName}
         orgLogoSrc={orgLogoSrc}
         isVouching={Boolean(inviteUser && invitedSubject)}
         isAuthenticated={isAuthenticated}
         account={isAuthHydrated && isAuthenticated ? <Box bg="gray.800" borderRadius="lg"><AccountControl label="Account" /></Box> : null}
         cardLabel={requiresInvitation ? 'Membership' : undefined}
-        invite={isAuthHydrated && authority.enabled && !requiresInvitation && canClaimWithEmail && <EmailInviteCard variant="join" summary={inviteSummary} />}
+        invite={!profileReturn && isAuthHydrated && authority.enabled && !requiresInvitation && canClaimWithEmail && <EmailInviteCard variant="join" summary={inviteSummary} />}
       >
-        {!isAuthHydrated ? <AccountLoadingState /> : membershipLoading ? (
+        {profileReturn ? <OrgProfileReturnStatus result={profileReturn} /> : !isAuthHydrated ? <AccountLoadingState /> : membershipLoading ? (
           <VStack spacing={4}><PulseLoader /><Text color={colors.muted}>Loading membership options…</Text></VStack>
         ) : membershipError || !authority.enabled ? (
           <JoinInvitationStart orgName={orgName} status="unknown" hasError onRetry={refetch} isAuthenticated={isAuthenticated} onSignIn={signIn.onOpen} />
@@ -127,7 +177,17 @@ export default function JoinPage() {
             {isAuthenticated ? (
               <VStack align="stretch" spacing={3}>
                 <Heading as="h2" fontSize="2xl">Your membership</Heading>
-                {graphUsername && autoJoinRoles.length > 0 && <Button colorScheme="amethyst" isDisabled={!canAutoJoin || !canChangeMembership || !quickJoinContractAddress || !isReady} isLoading={joining} onClick={joinOrganization}>Join organization</Button>}
+                <Text fontSize="sm" color={colors.muted} role="status">
+                  {holdsAutoJoinRoles
+                    ? 'Your organization membership is held. You can explore additional roles below.'
+                    : 'Each role has its own membership and joining requirements. Check your roles below.'}
+                </Text>
+                {!holdsAutoJoinRoles && autoJoinStates.filter(({ state }) => !state.isMember && !state.canClaim).map(({ role, state }) => (
+                  <Text key={role.subjectId} fontSize="sm" color={colors.muted}>{role.name}: {state.message}</Text>
+                ))}
+                {!holdsAutoJoinRoles && canAutoJoin && !canChangeMembership && !authority.paused && <Text fontSize="sm" color={colors.muted}>Checking your account and membership options before joining.</Text>}
+                {!holdsAutoJoinRoles && canAutoJoin && canChangeMembership && (!quickJoinContractAddress || !isReady) && <Text fontSize="sm" color={colors.muted}>Joining is not ready yet. You can refresh eligibility or join an available role below.</Text>}
+                {graphUsername && autoJoinRoles.length > 0 && !holdsAutoJoinRoles && <Button colorScheme="amethyst" isDisabled={!canAutoJoin || !canChangeMembership || !quickJoinContractAddress || !isReady} isLoading={joining} onClick={joinOrganization}>Join organization</Button>}
                 {!graphUsername && <Button variant="outline" onClick={username.onOpen}>Choose a username</Button>}
                 <Button variant="outline" onClick={() => router.push(orgUrl(orgName, 'profile'))}>View your profile</Button>
               </VStack>
@@ -147,36 +207,7 @@ export default function JoinPage() {
                 <EmailInviteCard variant="join-details" summary={inviteSummary} />
               </JoinInvitationStart>
             )}
-            <Box borderTop="1px solid" borderColor={colors.line} pt={5}>
-              <HStack justify="space-between" mb={4} flexWrap="wrap">
-                <Heading as="h2" size="sm">Choose a role</Heading>
-                {isAuthenticated && <Button size="sm" variant="outline" onClick={refetch}>Refresh eligibility</Button>}
-              </HStack>
-              <VStack align="stretch" spacing={4}>
-                {!roles.length && <Text color={colors.muted}>No roles are available yet.</Text>}
-                {roles.map(role => {
-                  const state = joinRoleState(states[role.subjectId]);
-                  const showVouches = role.vouchConfig?.quorum > 0;
-                  const target = invitedSubject === role.subjectId && inviteUser ? inviteUser : accountAddress;
-                  return (
-                    <Box key={role.subjectId} border="1px solid" borderColor={colors.line} borderRadius="lg" p={4}>
-                      <VStack align="stretch" spacing={3}>
-                        <HStack justify="space-between">
-                          <Text fontWeight="600">{role.name}</Text>
-                          {state.isMember && <Badge colorScheme="green">Member</Badge>}
-                        </HStack>
-                        {isAuthenticated ? <>
-                          <Text fontSize="sm" color={colors.muted}>{state.message}</Text>
-                          {!state.isMember && <Button colorScheme="amethyst" isDisabled={!state.canClaim || !canChangeMembership} isLoading={isBusy(`claim:${role.subjectId}`)} onClick={() => join(role)}>Join {role.name}</Button>}
-                          {showVouches && <Button variant="outline" onClick={() => share(role)}>Copy your vouch link</Button>}
-                        </> : <Text fontSize="sm" color={colors.muted}>Sign in to check whether you can join this role.</Text>}
-                        {showVouches && target && <SubjectVouchPanel subjectId={role.subjectId} user={target} />}
-                      </VStack>
-                    </Box>
-                  );
-                })}
-              </VStack>
-            </Box>
+
           </VStack>
         )}
       </JoinLayout>

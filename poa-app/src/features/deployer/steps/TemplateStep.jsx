@@ -558,7 +558,7 @@ function TemplateDetailPanel({ template, onContinue, onBack, onOpenGrowthPath })
           boxShadow="md"
           transition="transform 0.2s ease, background 0.2s ease"
         >
-          Customize This Model
+          Use this template
         </Button>
       </Box>
 

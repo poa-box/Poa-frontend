@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test tests/test6-lib.test.ts tests/test6-scripts.test.ts tests/test6-verify.graph.test.ts tests/ensure-dev.test.ts",
+    "test": "bun test tests/test6-lib.test.ts tests/test6-scripts.test.ts tests/test6-verify.graph.test.ts tests/ensure-dev.test.ts tests/ui-simplify-parallel.test.tsx",
     "gateway": "bun ./gateway.ts",
     "workflow:list": "smithers workflow list",
     "workflow:run": "smithers workflow run",

@@ -62,6 +62,7 @@ import { verifyAllowlistDocument } from '@poa-box/core/email/allowlist';
 import { RefreshEvent } from '@/context/RefreshContext';
 import { describeWho, inviteKey, inviteRoleNames } from '@/lib/zkemail/inviteDisplay';
 import { getClient } from '@/util/apolloClient';
+import { inviteEditorState, normalizeInviteInput } from '@/lib/zkemail/inviteEditorState';
 import { getSubgraphUrl, getNetworkByChainId } from '@/config/networks';
 
 const EYEBROW = {
@@ -73,78 +74,33 @@ const EYEBROW = {
  * right now, and what do I do next". A count with a status sentence beats a badge,
  * because the two-step (save, then the group votes) is the thing admins get wrong.
  */
-function StatusPlate({ savedCount, awaitingVote, isActive, hasLive, draftCount, isDirty, onPropose, liveStatus }) {
-  const nothingYet = savedCount === null && !hasLive && !draftCount;
-
-  const tone = isDirty ? 'warmGray' : isActive ? 'green' : awaitingVote ? 'coral' : 'warmGray';
-  const accent = { green: 'green.400', coral: 'coral.400', warmGray: 'warmGray.300' }[tone];
-
-  const eyebrow = isDirty
-    ? 'Not saved yet'
-    : liveStatus === 'loading' ? 'Checking invitation status'
-    : liveStatus === 'unavailable' ? 'Invitation status unavailable'
-    : isActive ? 'In use' : awaitingVote ? 'Waiting on the group' : 'Not set up';
-
-  const sentence = isDirty
-    ? 'You’ve changed the list. Save it, then ask the group to approve it.'
-    : liveStatus === 'loading' ? 'Checking which invitations are in use.'
-    : liveStatus === 'unavailable' ? 'Reload to check which invitations are in use.'
-    : isActive
-      ? 'Live. Everyone here can join now.'
-      : awaitingVote
-        ? hasLive
-          ? 'Saved. The group votes on this before it replaces the live list.'
-          : 'Saved. The group hasn’t voted yet, so no one can join until they do.'
-        : 'No invite list yet. Build one below and save it.';
-
-  // While editing, the numeral tracks what's on screen; otherwise what's saved.
-  const bigNumber = isDirty ? draftCount : (savedCount ?? draftCount);
-  const wasCount = isDirty && savedCount !== null && savedCount !== draftCount ? savedCount : null;
-
-  return (
-    <Box
-      borderRadius="xl"
-      bg="warmGray.50"
-      borderWidth="1px"
-      borderColor="warmGray.200"
-      borderLeftWidth="4px"
-      borderLeftColor={accent}
-      px={4}
-      py={4}
-    >
-      <Stack direction={{ base: 'column', sm: 'row' }} justify="space-between" align={{ sm: 'center' }} spacing={3}>
-        <HStack spacing={4} align="center">
-          {!nothingYet && (
-            <Text
-              fontSize="44px" fontWeight="700" lineHeight="1" color="warmGray.900"
-              sx={{ fontVariantNumeric: 'tabular-nums' }}
-            >
-              {bigNumber}
-            </Text>
-          )}
-          <Box>
-            <Text {...EYEBROW} color="warmGray.500">{eyebrow}</Text>
-            {wasCount !== null && (
-              <Text fontSize="xs" color="warmGray.500">was {wasCount}</Text>
-            )}
-            <Text fontSize="sm" color="warmGray.700" mt="2px">{sentence}</Text>
-          </Box>
-        </HStack>
-
-        {/* No button when it is live and unchanged, or while there are unsaved edits —
-            a CTA that skips the save step would propose the wrong list. */}
-        {awaitingVote && !isDirty && onPropose && (
-          <Button size="sm" colorScheme="coral" borderRadius="lg" onClick={onPropose} flexShrink={0}>
-            Ask the group to approve
-          </Button>
-        )}
-      </Stack>
-    </Box>
-  );
+export function StatusPlate({ state, count, hasLive, onPropose }) {
+  const messages = {
+    loading: ['Checking invitation status', 'Loading the current invite list before you can edit it.'],
+    error: ['Current list unavailable', 'Your saved list and edits are kept. Retry loading before making changes.'],
+    draft: ['1 · Unsaved changes', 'Save this replacement list, then ask the group to approve it.'],
+    saved: ['2 · Saved, ready for a proposal', hasLive
+      ? 'This saved list is not in use. The current invitations remain in use until a replacement is approved and carried out.'
+      : 'This saved list is not in use. Create a proposal, then the group must approve it and carry out the change.'],
+    active: ['3 · In use', 'The published list is in use. People still need to meet the joining requirements for their roles.'],
+    'status-unavailable': ['Invitation status unavailable', 'The list is loaded, but we cannot confirm which invitations are in use. Retry to check before proposing.'],
+    empty: ['1 · Build your list', 'No invitations are in use. Add people or domains, save the list, then ask the group to approve it.'],
+  };
+  const [title, description] = messages[state];
+  return <Box role="status" borderRadius="xl" bg="warmGray.50" borderWidth="1px" borderColor="warmGray.200" p={4}>
+    <Stack spacing={3}>
+      <Box>
+        <Text {...EYEBROW} color="warmGray.600">{title}</Text>
+        <Text fontSize="sm" color="warmGray.700" mt={1}>{description}</Text>
+        {!['error', 'loading'].includes(state) && <Text fontSize="sm" mt={2}>{count} people and domains on this list</Text>}
+      </Box>
+      {onPropose && <Button size="sm" colorScheme="coral" alignSelf="start" onClick={onPropose}>Ask the group to approve</Button>}
+    </Stack>
+  </Box>;
 }
 
 /** One line of the list. Hairline-ruled, not a card — the list reads as a document. */
-function InviteRow({ entry, roleCtx, onRemove }) {
+function InviteRow({ entry, roleCtx, onRemove, isDisabled }) {
   // Shared with the voting surface. Matches hat ids numerically, because a saved
   // document stores them as 0x-hex while POContext hands back decimal strings —
   // a string compare silently rendered every row with no role at all.
@@ -180,10 +136,11 @@ function InviteRow({ entry, roleCtx, onRemove }) {
         size="xs"
         variant="ghost"
         color="warmGray.400"
-        opacity={0}
+        opacity={1}
         _groupHover={{ opacity: 1 }}
         _focusVisible={{ opacity: 1 }}
         onClick={onRemove}
+        isDisabled={isDisabled}
       />
     </HStack>
   );
@@ -204,14 +161,9 @@ const signature = (list) => JSON.stringify(
     .sort(),
 );
 
-const DOMAIN_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
-// ASCII-only local + domain — matches what the circuit (ASCII From-address regex) and contract can
-// actually match. A non-ASCII address would build a permanently-unclaimable leaf, so reject it here
-// at entry time (the allowlist builder also fail-closes on non-ASCII as a backstop for other callers).
-const EMAIL_RE = /^[\x21-\x7E]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const ZERO_ROOT = '0x0000000000000000000000000000000000000000000000000000000000000000';
 
-export default function EmailAllowlistEditor({ orgId, orgChainId, currentName }) {
+function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
   const toast = useToast();
   const { addToIpfs, safeFetchFromIpfs, bytes32ToIpfsCid } = useIPFScontext();
   const router = useRouter();
@@ -253,19 +205,19 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
 
   // The org's current metadata hash — used to re-fetch + preserve all metadata when staging, and to
   // read the currently-staged allowlist for status display.
-  const { data: orgData, loading: orgLoading, error: orgError } = useQuery(ORG_METADATA_QUERY, {
+  const { data: orgData, loading: orgLoading, error: orgError, refetch: refetchMetadata } = useQuery(ORG_METADATA_QUERY, {
     client: orgClient,
     variables: { id: orgId },
     skip: !orgSubgraphUrl || !orgId,
   });
   const metadataHash = orgData?.organization?.metadataHash || null;
+  const [retryVersion, setRetryVersion] = useState(0);
   const [staged, setStaged] = useState(null);
   const [stagedLoading, setStagedLoading] = useState(true);
   const [listError, setListError] = useState(null);
   const [verifiedSource, setVerifiedSource] = useState(null);
   useEffect(() => {
     let alive = true;
-    setStaged(null);
     setStagedLoading(true);
     (async () => {
       if (orgLoading) return;
@@ -281,15 +233,19 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
           if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('Could not read your group’s saved details.');
         }
         if (alive) {
+          if (meta.zkEmailAllowlist && (typeof meta.zkEmailAllowlist.cid !== 'string'
+            || !meta.zkEmailAllowlist.cid || !/^0x[0-9a-f]{64}$/i.test(meta.zkEmailAllowlist.root || ''))) {
+            throw new Error('Could not read your group’s saved invite list.');
+          }
           setStaged(meta.zkEmailAllowlist || null);
           setStagedLoading(false);
         }
       } catch (error) {
-        if (alive) setListError(error.message);
+        if (alive) { setListError(error.message); setStagedLoading(false); }
       }
     })();
     return () => { alive = false; };
-  }, [orgId, orgChainId, metadataHash, orgLoading, orgError, orgData, safeFetchFromIpfs, bytes32ToIpfsCid]);
+  }, [orgId, orgChainId, metadataHash, orgLoading, orgError, orgData, safeFetchFromIpfs, bytes32ToIpfsCid, retryVersion]);
 
   // entries: [{ type:'domain'|'email', identifier:string, hatIds:string[] }]
   const [entries, setEntries] = useState([]);
@@ -302,8 +258,12 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
   const [liveStatus, setLiveStatus] = useState('loading');
   const [prefilledCount, setPrefilledCount] = useState(0);
   const prefilledRef = useRef(false);
+  const [verifiedKey, setVerifiedKey] = useState(null);
+  const sourceKey = staged?.cid ? `${staged.cid}:${staged.root}` : `live:${activeRoot}`;
+  const draftSnapshot = useRef(null);
   // Signature of the list as it was loaded, so we can tell "edited" from "saved".
   const [baseline, setBaseline] = useState(null);
+  draftSnapshot.current = { entries, baseline };
 
   useEffect(() => {
     prefilledRef.current = false;
@@ -328,27 +288,27 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
     setLiveStatus('loading');
     (async () => {
       if (!zkEmailInvitesAddress) {
-        if (alive) setLiveStatus('known');
+        if (alive) { setActiveRoot(ZERO_ROOT); setLiveStatus('known'); }
         return;
       }
       if (!zkEmailInvites) return;
       try {
         const { root } = await zkEmailInvites.getActiveAllowlist(zkEmailInvitesAddress);
-        if (typeof root !== 'string') throw new Error('Current invite status unavailable');
+        if (!/^0x[0-9a-f]{64}$/i.test(root || '')) throw new Error('Current invite status unavailable');
         if (alive) { setActiveRoot(root); setLiveStatus('known'); }
       } catch (_) {
         if (alive) setLiveStatus('unavailable');
       }
     })();
     return () => { alive = false; };
-  }, [zkEmailInvites, zkEmailInvitesAddress]);
+  }, [zkEmailInvites, zkEmailInvitesAddress, retryVersion]);
 
   // A positive saved/live list must be read and verified before a replacement
   // can be authored. A failed prefill never becomes an empty baseline.
   useEffect(() => {
     let alive = true;
     (async () => {
-      if (prefilledRef.current || stagedLoading || listError) return;
+      if ((prefilledRef.current && verifiedKey === sourceKey) || stagedLoading || listError) return;
       try {
         let source = staged?.cid ? { cid: staged.cid, root: staged.root } : null;
         if (!source && zkEmailInvitesAddress) {
@@ -361,11 +321,13 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
         }
         const verified = source
           ? verifyAllowlistDocument(await safeFetchFromIpfs(source.cid), { orgId, root: source.root }) : null;
-        if (!alive || prefilledRef.current) return;
+        if (!alive) return;
         const current = verified ? verifiedInviteRows(verified) : [];
         prefilledRef.current = true;
         setVerifiedSource(verified);
-        setEntries(current);
+        const snapshot = draftSnapshot.current;
+        if (snapshot.baseline === null || signature(snapshot.entries) === snapshot.baseline) setEntries(current);
+        setVerifiedKey(sourceKey);
         setPrefilledCount(current.length);
         setBaseline(signature(current));
       } catch (error) {
@@ -373,14 +335,15 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
       }
     })();
     return () => { alive = false; };
-  }, [orgId, orgChainId, staged, stagedLoading, listError, zkEmailInvites, zkEmailInvitesAddress, safeFetchFromIpfs, bytes32ToIpfsCid]);
+  }, [orgId, orgChainId, staged, stagedLoading, listError, zkEmailInvites, zkEmailInvitesAddress, safeFetchFromIpfs, bytes32ToIpfsCid, sourceKey, verifiedKey]);
 
   const addEntry = () => {
-    const id = draftId.trim().toLowerCase();
-    if (draftType === 'domain' && !DOMAIN_RE.test(id)) {
+    if (!editor.canEdit || submitting) return;
+    const id = normalizeInviteInput(draftType, draftId);
+    if (draftType === 'domain' && !id) {
       return toast({ title: 'Enter a valid domain, like acme.com', status: 'error', duration: 3000 });
     }
-    if (draftType === 'email' && !EMAIL_RE.test(id)) {
+    if (draftType === 'email' && !id) {
       return toast({ title: 'Enter a valid email address', status: 'error', duration: 3000 });
     }
     if (draftHats.some(id => !roles.find(role => role.hatId === id)?.joinKnown)) return toast({ title: 'Joining rules are still loading', status: 'info' });
@@ -393,11 +356,11 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
     setDraftHats([]);
   };
 
-  const removeEntry = (i) => setEntries((prev) => prev.filter((_, idx) => idx !== i));
+  const removeEntry = (i) => !submitting && editor.canEdit && setEntries((prev) => prev.filter((_, idx) => idx !== i));
 
   const stage = async () => {
     const scope = captureScope();
-    if (listError || baseline === null) return toast({ title: 'Please reload the current list before saving', status: 'error' });
+    if (!editor.canSave) return toast({ title: 'Please reload the current list before saving', status: 'error' });
     if (!entries.length) return toast({ title: 'Add at least one person or domain', status: 'error', duration: 3000 });
     if (!isReady || !factory) return toast({ title: 'Connect your wallet', status: 'error', duration: 3000 });
     if (!orgRegistryAddress) return toast({ title: 'Can’t reach your group’s registry on this network', status: 'error' });
@@ -454,6 +417,7 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
       // lags the tx by seconds, so without this the plate says "Not set up" and the
       // "Ask the group to approve" button never appears after a first save.
       setStaged({ cid: alRes.path, root, entryCount: entries.length });
+      setVerifiedKey(`${alRes.path}:${root}`);
       setVerifiedSource(nextVerified);
       setEntries(nextRows);
       setBaseline(signature(nextRows));
@@ -465,29 +429,26 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
     }
   };
 
-  const isActive =
-    staged && activeRoot && staged.root && activeRoot.toLowerCase() === String(staged.root).toLowerCase();
+  const isDirty = baseline !== null && signature(entries) !== baseline;
+  const editor = inviteEditorState({ baseline: stagedLoading || verifiedKey !== sourceKey ? null : baseline, error: listError, dirty: isDirty, staged,
+    activeRoot, liveStatus, canWrite: Boolean(isReady && accountAddress) });
+  const isActive = editor.state === 'active';
 
-  // The list is only "saved" in a way the group can act on once it differs from what
-  // is live. Everything the plate says keys off these three facts.
-  const savedCount = staged?.entryCount ?? null;
-  const hasLive = Boolean(activeRoot && activeRoot !== ZERO_ROOT);
-  const awaitingVote = Boolean(staged && liveStatus === 'known' && !isActive);
-  // Edited since it was loaded — the list on screen is no longer the saved one,
-  // so neither "waiting on the group" nor "in use" is honest about it any more.
-  const isDirty = baseline !== null
-    ? signature(entries) !== baseline
-    : entries.length > 0 && savedCount === null;
+  const retry = async () => {
+    setListError(null);
+    setStagedLoading(true);
+    setLiveStatus('loading');
+    try { await refetchMetadata(); } catch (_) { /* effect reports the read failure */ }
+    setRetryVersion(value => value + 1);
+  };
 
-  const goToVote = () =>
-    router.push(
-      `/voting/?${new URLSearchParams({
-        org: currentName || '',
-        propose: 'email-invites',
-        prefill_root: staged.root,
-        prefill_cid: ipfsCidToBytes32(staged.cid),
-      })}`,
-    );
+  const goToVote = () => {
+    if (!editor.canPropose) return;
+    return router.push(`/voting/?${new URLSearchParams({
+      org: currentName || '', propose: 'email-invites',
+      prefill_root: staged.root, prefill_cid: ipfsCidToBytes32(staged.cid),
+    })}`);
+  };
 
   const openRoles = [...draftHats, ...entries.flatMap((e) => e.hatIds || [])]
     .some((h) => openHatIds.has(normalizeHat(h)));
@@ -498,6 +459,7 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
         <VStack align="stretch" spacing={6}>
           {/* Header — quiet. The plate below carries the state. */}
           <Box>
+            <Text {...EYEBROW} color="warmGray.500" mb={2}>Joining · Group approval required</Text>
             <Heading size="md" fontWeight="600">Who can join by email</Heading>
             <Text mt={1} color="warmGray.600" fontSize="sm">
               People on this list can join your group by proving they own their email address.
@@ -505,18 +467,15 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
             </Text>
           </Box>
 
-          <StatusPlate
-            savedCount={savedCount}
-            awaitingVote={awaitingVote}
-            isActive={isActive}
-            hasLive={hasLive}
-            draftCount={entries.length}
-            isDirty={isDirty}
-            liveStatus={liveStatus}
-            onPropose={staged?.cid ? goToVote : null}
-          />
-
-          {listError && <Alert status="error" borderRadius="lg"><AlertIcon /><Text fontSize="sm">Could not load the current invite list. Reload before saving changes.</Text></Alert>}
+          <StatusPlate state={editor.state} count={entries.length} hasLive={editor.hasLive}
+            onPropose={editor.canPropose ? goToVote : null} />
+          {(['error', 'status-unavailable'].includes(editor.state)) && (
+            <Button size="sm" variant="outline" onClick={retry}>Retry loading invitations</Button>
+          )}
+          <Text fontSize="xs" color="warmGray.600">
+            Saving prepares a list for a proposal. Opening the proposal form does not submit it.
+            Track submitted proposals and approval in Voting; only a published change makes invitations usable.
+          </Text>
 
           {/* The list, as a ruled document. Adding someone writes the next line. */}
           <Box>
@@ -539,7 +498,7 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
             {entries.length === 0 ? (
               <Box py={6} textAlign="center" borderTop="1px solid" borderColor="warmGray.200">
                 <Text fontSize="sm" color="warmGray.500">
-                  {baseline === null ? 'Loading the current invite list…' : 'No one invited yet. Add a domain or an address below.'}
+                  {listError ? 'The current list could not be loaded.' : baseline === null ? 'Loading the current invite list…' : 'No one invited yet. Add a domain or an address below.'}
                 </Text>
               </Box>
             ) : (
@@ -549,6 +508,7 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
                     key={inviteKey(e)}
                     entry={e}
                     roleCtx={roleCtx}
+                    isDisabled={!editor.canEdit || submitting}
                     onRemove={() => removeEntry(i)}
                   />
                 ))}
@@ -556,7 +516,7 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
             )}
 
             {/* Composer, docked as the next row of the same document. */}
-            <Box borderTop="1px solid" borderColor="warmGray.200" pt={4} mt={0}>
+            <Box as="fieldset" disabled={!editor.canEdit || submitting} borderTop="1px solid" borderColor="warmGray.200" pt={4} mt={0} minW={0}>
               <Stack direction={{ base: 'column', md: 'row' }} spacing={2} align={{ md: 'center' }}>
                 <Select
                   size="sm" w={{ md: '13.5rem' }} borderRadius="lg" flexShrink={0}
@@ -627,7 +587,7 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
                 <Button
                   colorScheme="coral" borderRadius="lg"
                   onClick={stage}
-                  isDisabled={submitting || entries.length === 0 || baseline === null || Boolean(listError)}
+                  isDisabled={submitting || entries.length === 0 || !editor.canSave}
                 >
                   {submitting ? <Spinner size="sm" /> : 'Save the list'}
                 </Button>
@@ -665,4 +625,9 @@ export default function EmailAllowlistEditor({ orgId, orgChainId, currentName })
       </CardBody>
     </Card>
   );
+}
+
+export default function EmailAllowlistEditor(props) {
+  const { accountAddress } = useAuth();
+  return <EmailAllowlistForm key={`${props.orgId}:${props.orgChainId}:${accountAddress?.toLowerCase() || ''}`} {...props} />;
 }
