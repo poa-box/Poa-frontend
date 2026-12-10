@@ -20,6 +20,7 @@ import { fetchOrganizationSnapshot, seedOrganizationSnapshot } from '@/util/orgS
 import { indexedParticipationBalance } from '@/lib/voting/rawBalance';
 import { useEducationRead } from '@/hooks/useEducationRead';
 import { useOrganizationTotals } from '@/hooks/useOrganizationTotals';
+import { useOrganizationTaskCounts } from '@/hooks/useOrganizationTaskCounts';
 
 // Re-export for back-compat with callers that imported these from POContext.
 export { getDefaultOrgForHost, getVisitUrlForOrg, resolveOrgAlias };
@@ -70,10 +71,7 @@ const initialState = {
     metadataAdminHatId: null,
     metadataAdminHatIdKnown: false,
     leaderboardCoverage: { status: 'preview', limit: 200, currentHoldersComplete: false },
-    taskCountsCoverage: { status: 'preview' },
     poMembers: null,
-    activeTaskAmount: null,
-    completedTaskAmount: null,
     ptTokenBalance: 0,
 
     // Contract addresses
@@ -132,10 +130,18 @@ export const POProvider = ({ children, enabled = true }) => {
     const [storedState, dispatch] = useReducer(poReducer, initialState);
     const storedStateRef = React.useRef(storedState);
     storedStateRef.current = storedState;
-    // Mask old addresses and metadata during the render where the name changes,
+    const sources = useMemo(() => getAllSubgraphUrls(), []);
+    const pinnedOrgId = router.query.orgId;
+    const pinnedChainId = Number(router.query.chainId);
+    const pinnedOrg = useMemo(() => typeof pinnedOrgId === 'string' && /^0x[0-9a-f]{64}$/.test(pinnedOrgId)
+        && sources.some(source => source.chainId === pinnedChainId)
+        ? { id: pinnedOrgId, chainId: pinnedChainId } : null, [pinnedOrgId, pinnedChainId, sources]);
+    const pinChanged = !!(pinnedOrg && storedState.orgId
+        && (pinnedOrg.id !== storedState.orgId || pinnedOrg.chainId !== storedState.orgChainId));
+    // Mask old addresses and metadata during the render where the selection changes,
     // before the effect below resets state. No consumer may pair a new org name
     // with a previous org's contract addresses, even for a single commit.
-    const state = selectOrgState(storedState, poName, initialState);
+    const state = pinChanged ? initialState : selectOrgState(storedState, poName, initialState);
 
     // Filtered leaderboard for display (only users with registered usernames)
     const leaderboardDisplayData = useMemo(() => {
@@ -171,7 +177,7 @@ export const POProvider = ({ children, enabled = true }) => {
     // Step 1: Resolve the name with ordered chain precedence and verified hints.
     const [lookupLoading, setOrgLookupLoading] = useState(!!poName);
     const [lookupError, setOrgLookupError] = useState(null);
-    const scopeMatches = storedState.scopeName === poName;
+    const scopeMatches = !pinChanged && storedState.scopeName === poName;
     const orgLookupLoading = scopeMatches ? lookupLoading : !!poName;
     const orgLookupError = scopeMatches ? lookupError : null;
     // The name we searched everywhere for and did NOT find. A positive verdict,
@@ -184,14 +190,14 @@ export const POProvider = ({ children, enabled = true }) => {
     // Cleaning up ?newOrg after data arrives must not restart the org lookup.
     const newOrgRef = React.useRef(false);
     newOrgRef.current = router.query.newOrg === 'true';
-    const pinnedOrgId = router.query.orgId;
-    const pinnedChainId = Number(router.query.chainId);
     const snapshotTreasuryRef = React.useRef(false);
     snapshotTreasuryRef.current = router.pathname === '/treasury';
 
     useEffect(() => {
         // Keep loaded data when navigation carries or drops the same org's IDs.
-        if (storedStateRef.current.scopeName !== poName) {
+        const currentOrg = storedStateRef.current;
+        if (currentOrg.scopeName !== poName || (pinnedOrg && currentOrg.orgId
+            && (pinnedOrg.id !== currentOrg.orgId || pinnedOrg.chainId !== currentOrg.orgChainId))) {
             dispatch({ type: 'RESET_ORG', orgName: poName });
         }
         setOrgLookupError(null);
@@ -213,10 +219,6 @@ export const POProvider = ({ children, enabled = true }) => {
             setOrgLookupLoading(false);
             return;
         }
-        const sources = getAllSubgraphUrls();
-        const pinnedOrg = typeof pinnedOrgId === 'string' && /^0x[0-9a-f]{64}$/.test(pinnedOrgId)
-            && sources.some((source) => source.chainId === pinnedChainId)
-            ? { id: pinnedOrgId, chainId: pinnedChainId } : null;
         if (!pinnedOrg && storedStateRef.current.scopeName === poName && storedStateRef.current.orgId) {
             setOrgLookupLoading(false);
             return;
@@ -296,7 +298,7 @@ export const POProvider = ({ children, enabled = true }) => {
             clearTimeout(retryTimer);
             controller.abort();
         };
-    }, [poName, pinnedOrgId, pinnedChainId]);
+    }, [poName, pinnedOrg, sources]);
 
     // Step 2: Fetch full org data using bytes ID, routed to the correct chain's subgraph
     const subgraphUrl = getSubgraphUrl(state.orgChainId);
@@ -322,7 +324,11 @@ export const POProvider = ({ children, enabled = true }) => {
         orgId: state.orgId, authority: orgData?.organization?.membershipAuthority?.id,
         token: orgData?.organization?.participationToken?.id, hub: orgData?.organization?.educationHub?.id,
         enabled: !!orgData?.organization });
+    const taskCountsRead = useOrganizationTaskCounts({ chainId: state.orgChainId, endpoint: subgraphUrl,
+        orgId: state.orgId, taskManager: orgData?.organization?.taskManager?.id,
+        enabled: !!orgData?.organization });
     const refetchTotals = organizationTotals.refetch;
+    const refetchTaskCounts = taskCountsRead.refetch;
 
     // Ref-stabilize refetch so callbacks don't re-create when Apollo returns a new reference
     const refetchRef = React.useRef(refetchOrgData);
@@ -357,6 +363,15 @@ export const POProvider = ({ children, enabled = true }) => {
         ],
         handleRefresh,
         [handleRefresh]
+    );
+
+    const handleTaskCountsRefresh = useCallback(() => {
+        void refetchTaskCounts();
+    }, [refetchTaskCounts]);
+    useRefreshSubscription(
+        [RefreshEvent.PROJECT_DELETED, RefreshEvent.TASK_CREATED, RefreshEvent.TASK_COMPLETED, RefreshEvent.TASK_CANCELLED],
+        handleTaskCountsRefresh,
+        [handleTaskCountsRefresh]
     );
 
     // Process org data when available — single atomic dispatch
@@ -501,8 +516,6 @@ export const POProvider = ({ children, enabled = true }) => {
                     treasuryContractAddress: org.executorContract?.id || '',
                     ddTokenContractAddress: '',
                     nftMembershipContractAddress: '',
-                    activeTaskAmount: null,
-                    completedTaskAmount: null,
                     leaderboardData: transformLeaderboardData(org.users, { chainId: state.orgChainId, address: org.participationToken?.id, endpoint: subgraphUrl, orgId: org.id }),
                     rules: {
                         HybridVoting: org.hybridVoting ? {
@@ -652,10 +665,11 @@ export const POProvider = ({ children, enabled = true }) => {
             ? organizationTotals.snapshots.holders.data.balanceTotalRaw.value : null,
         organizationTotalsRead: organizationTotals,
         educationCompletionTotals: organizationTotals.snapshots?.education ?? null,
-        taskCountsCoverage: state.taskCountsCoverage,
+        taskCountsCoverage: taskCountsRead.coverage,
+        taskCountsRead,
         poMembers: organizationTotals.totals?.members ?? null,
-        activeTaskAmount: state.activeTaskAmount,
-        completedTaskAmount: state.completedTaskAmount,
+        activeTaskAmount: taskCountsRead.counts?.active ?? null,
+        completedTaskAmount: taskCountsRead.counts?.completed ?? null,
         ptTokenBalance: state.ptTokenBalance,
 
         // Contract addresses
@@ -710,7 +724,7 @@ export const POProvider = ({ children, enabled = true }) => {
         tokenLabel: state.tokenLabel,
         roleNames: state.roleNames,
         roleCanVoteMap: state.roleCanVoteMap,
-    }), [state, loading, errorMessage, leaderboardDisplayData, avatarCidMap, subgraphUrl, poName, orgStatus, educationRead, organizationTotals, scopeMatches, orgDataError]);
+    }), [state, loading, errorMessage, leaderboardDisplayData, avatarCidMap, subgraphUrl, poName, orgStatus, educationRead, organizationTotals, taskCountsRead, scopeMatches, orgDataError]);
 
     return React.createElement(POContext.Provider, { value: contextValue },
         errorMessage && React.createElement('div', null, 'Error: ', errorMessage),

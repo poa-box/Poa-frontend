@@ -1,3 +1,5 @@
+import { useRouter } from 'next/router';
+import { creationProject } from '@/components/TaskManager/taskCreationPolicy';
 import TaskDragProvider from '@/components/TaskManager/TaskDragProvider';
 // Mobile Task Board: one column at a time, navigated by the fixed
 // ColumnTabBar (primary) or horizontal swipe (shortcut). The board
@@ -28,6 +30,7 @@ const TaskBoardMobile = forwardRef(({
 }, ref) => {
   const taskColumnsRef = useRef([]);
 
+  const router = useRouter();
   const {
     activeIndex,
     setActiveIndex,
@@ -42,13 +45,13 @@ const TaskBoardMobile = forwardRef(({
 
 
   const currentProject = useMemo(() => {
-    return projectsData?.find(p => p.name === projectName || p.title === projectName);
-  }, [projectsData, projectName]);
+    return creationProject(projectsData, router.query.projectId, projectName);
+  }, [projectsData, projectName, router.query.projectId]);
 
   // CREATE on this project (or being one of its managers) — the same gate
   // `createTask` enforces on-chain.
   const canCreateTask = useMemo(
-    () => getTaskActions(null, currentProject).create.state === 'allowed',
+    () => !!currentProject && getTaskActions(null, currentProject).create.state === 'allowed',
     [currentProject, getTaskActions],
   );
 

@@ -21,9 +21,9 @@ describe('permission display preserves unknown facts on desktop and mobile', () 
       permissionsMatrix={{ 1: { ParticipationToken_Member: null, TaskManager_Create: true,
         TaskManager_Review: false, TaskManager_Budget: 'inherited' } }} />);
     expect(markup).toContain('Shares: Permission unavailable');
-    expect(markup).toContain('Task Create: Allowed');
-    expect(markup).toContain('Task Review: Not allowed');
-    expect(markup).toContain('Task Budget: Inherited from a group');
+    expect(markup).toContain('Create tasks: Allowed');
+    expect(markup).toContain('Review tasks: Not allowed');
+    expect(markup).toContain('Manage task budgets: Inherited from a group');
     expect(markup.match(/aria-label="Permission unavailable"/g)).toHaveLength(2);
     expect(markup.match(/aria-label="Not allowed"/g)).toHaveLength(2);
   });

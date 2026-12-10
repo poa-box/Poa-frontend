@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { txConfirmed } from './txOutcome';
 
-// The regression this file exists for: PollDetail celebrates optimistically and
-// only reconciles from the onVote resolve, so anything short of proof that the
-// transaction landed has to fail closed.
 describe('txConfirmed — only proof of a landed tx confirms', () => {
   it('confirms a successful TransactionResult', () => {
     expect(txConfirmed({ success: true, txHash: '0xabc' })).toBe(true);

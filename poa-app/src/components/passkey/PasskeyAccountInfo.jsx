@@ -15,6 +15,7 @@ import {
 } from '@chakra-ui/react';
 import { FaFingerprint, FaSignOutAlt, FaUserCircle } from 'react-icons/fa';
 import { ChevronDownIcon } from '@chakra-ui/icons';
+import AccountNavigationItem from '@/components/common/AccountNavigationItem';
 import { useAuth } from '@/context/authState';
 
 export default function PasskeyAccountInfo({ label }) {
@@ -58,6 +59,7 @@ export default function PasskeyAccountInfo({ label }) {
         bg="gray.900"
         borderColor="whiteAlpha.300"
       >
+        <AccountNavigationItem />
         <MenuItem
           onClick={forgetPasskey}
           icon={<Icon as={FaSignOutAlt} color="red.300" />}

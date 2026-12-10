@@ -5,6 +5,9 @@ import { AddIcon } from '@chakra-ui/icons';
 import ProjectSidebar from '@/components/TaskManager/DeferredProjectSidebar';
 import TaskBoard from './TaskBoard';
 import MobileTopBar from './MobileTopBar';
+import TaskProjectPicker from '@/components/TaskManager/TaskProjectPicker';
+import { creationOptions } from '@/components/TaskManager/taskCreationPolicy';
+import useTaskCreationHandoff from '@/components/TaskManager/useTaskCreationHandoff';
 import { ProjectSwitcherDrawer, ExampleTaskModal } from '@/components/TaskManager/deferredTaskDialogs';
 import { useFolderDoc } from '../folders/useFolderDoc';
 import { TaskBoardProvider } from '../../context/TaskBoardContext';
@@ -24,7 +27,7 @@ import { resolveTokenLabel } from '@/util/tokenLabel';
 import { useOrgName } from '@/hooks/useOrgName';
 import { useRouter } from 'next/router';
 import { buildProjectMetadata, serializeProjectMetadata } from '@poa-box/core/metadata/task';
-import { assertTaskHostScope } from '@/lib/tasks/hostScope';
+import { assertTaskHostScope, taskHostScopeKey } from '@/lib/tasks/hostScope';
 import { SimpleGrid, Avatar } from '@chakra-ui/react';
 import { TimeIcon } from '@chakra-ui/icons';
 import { useTour } from '@/features/tour/TourContext';
@@ -181,9 +184,9 @@ const MainLayout = () => {
     setSelectedProject,
     handleUpdateColumns,
   } = useDataBaseContext();
-  const { projectsData, assertProjectCreator } = useProjectContext();
+  const { projectsData, projectsLoading, projectsError, assertProjectCreator, getTaskActions } = useProjectContext();
 
-  const { accountAddress: account, isAuthHydrated } = useAuth();
+  const { accountAddress: account, isAuthHydrated, isAuthenticated } = useAuth();
   const { task: taskService, executeWithNotification, isReady, getNotReadyMessage } = useWeb3();
   const { orgId, orgChainId, subgraphUrl, taskManagerContractAddress, roleHatIds, roleNames, creatorHatIds, useTokenSymbol, participationTokenSymbol } = usePOContext();
   const creationScope = { orgId, chainId: orgChainId, endpoint: subgraphUrl, contract: taskManagerContractAddress,
@@ -298,8 +301,30 @@ const MainLayout = () => {
     router.push(`/tasks?projectId=${MY_WORK_ID}&org=${encodeURIComponent(userDAO)}`);
   };
 
-  const allTasksMode = router.query.projectId === ALL_TASKS_ID;
-  const myWorkMode = router.query.projectId === MY_WORK_ID;
+  const routeProjectId = router.query.projectId;
+  const allTasksMode = routeProjectId === ALL_TASKS_ID;
+  const myWorkMode = routeProjectId === MY_WORK_ID;
+  // The route updates before the board selection. During that gap, the old
+  // board must not host creation for the project named in the new URL.
+  const activeProject = routeProjectId === undefined || routeProjectId === selectedProject?.id
+    ? selectedProject : null;
+  const taskCreationScopeKey = isAuthHydrated === true && isAuthenticated === true && account &&
+    orgId && orgChainId && subgraphUrl && taskManagerContractAddress && userDAO
+    ? taskHostScopeKey(creationScope) : null;
+  const creationProjects = !projectsLoading && !projectsError ? projectsData : null;
+  const creationHandoff = useTaskCreationHandoff({
+    router, orgName: userDAO, scopeKey: taskCreationScopeKey, projects: creationProjects,
+    getTaskActions, selectedProjectId: activeProject?.id,
+  });
+  const creationChoices = (allTasksMode || myWorkMode) && taskCreationScopeKey && creationProjects
+    ? creationOptions(creationProjects, getTaskActions) : null;
+  const newTaskAction = creationChoices?.eligible.length ? (
+    <TaskProjectPicker
+      key={JSON.stringify([taskCreationScopeKey, routeProjectId])}
+      {...creationChoices}
+      onSelectProject={creationHandoff.openInProject}
+    />
+  ) : null;
 
   // Create project using the new service
   const handleCreateProject = useCallback(async (projectData) => {
@@ -406,9 +431,10 @@ const MainLayout = () => {
           {isMobile && projectsData?.length > 0 && (
             <MobileTopBar
               variant={myWorkMode ? 'myWork' : allTasksMode ? 'allTasks' : 'project'}
-              projectName={allTasksMode || myWorkMode ? undefined : selectedProject?.name}
+              projectName={activeProject?.name}
               onOpen={projectDrawer.onOpen}
               allowBoard={!allTasksMode && !myWorkMode}
+              newTaskAction={newTaskAction}
             />
           )}
 
@@ -416,6 +442,7 @@ const MainLayout = () => {
             <Box flex="1" minH={0} width="100%" overflow={isMobile ? 'hidden' : 'auto'}>
               <MyWorkView
                 isDesktop={!isMobile}
+                newTaskAction={newTaskAction}
                 sidebarVisible={sidebarVisible}
                 toggleSidebar={toggleSidebar}
               />
@@ -424,27 +451,28 @@ const MainLayout = () => {
             <Box flex="1" minH={0} width="100%" overflow={isMobile ? 'hidden' : 'auto'}>
               <AllTasksView
                 isDesktop={!isMobile}
+                newTaskAction={newTaskAction}
                 sidebarVisible={sidebarVisible}
                 toggleSidebar={toggleSidebar}
               />
             </Box>
-          ) : selectedProject ? (
+          ) : activeProject ? (
             <Box flex="1" minH={0} width="100%" overflow={isMobile ? "hidden" : "auto"}>
               <TaskBoardProvider
-                key={selectedProject.id}
-                projectId={selectedProject.id}
-                initialColumns={selectedProject.columns}
+                key={activeProject.id}
+                projectId={activeProject.id}
+                initialColumns={activeProject.columns}
                 onUpdateColumns={handleUpdateColumns}
                 account={account}
               >
                 <TaskBoard
-                  projectName={selectedProject.name}
+                  projectName={activeProject.name}
                   hideTitleBar={isMobile}
                   sidebarVisible={sidebarVisible}
                   toggleSidebar={toggleSidebar}
                   isDesktop={!isMobile}
-                >
-                </TaskBoard>
+                  creationHandoff={creationHandoff}
+                />
               </TaskBoardProvider>
             </Box>
           ) : projects.length > 0 ? (

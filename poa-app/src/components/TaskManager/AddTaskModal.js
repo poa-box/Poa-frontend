@@ -93,6 +93,7 @@ const DraftsPanel = ({
   onDeleteDraft,
   onSubmitDrafts,
   isSubmittingDrafts,
+  isSubmissionBlocked,
   tokenLabel,
 }) => {
   const { taskPayoutHoursOnly, taskPayoutHourlyRate } = usePOContext();
@@ -129,7 +130,7 @@ const DraftsPanel = ({
       <Box flex="1" overflowY="auto" maxH="60vh" minH="120px">
         {drafts.length === 0 ? (
           <Text color="gray.500" fontSize="xs" textAlign="center" mt={6} px={2}>
-            Drafts will appear here. Submit them all in one transaction when you&apos;re ready.
+            Drafts will appear here. Create them together when you&apos;re ready.
           </Text>
         ) : (
           <VStack align="stretch" spacing={2}>
@@ -150,7 +151,7 @@ const DraftsPanel = ({
       <Button
         colorScheme="purple"
         onClick={onSubmitDrafts}
-        isDisabled={drafts.length === 0 || isSubmittingDrafts}
+        isDisabled={isSubmissionBlocked || drafts.length === 0 || isSubmittingDrafts}
         isLoading={isSubmittingDrafts}
         loadingText="Submitting..."
       >
@@ -164,6 +165,8 @@ const AddTaskModal = ({
   isOpen,
   onClose,
   onAddTask,
+  projectName,
+  submissionBlockedMessage,
   mode = 'quick',
   onModeChange,
   drafts = [],
@@ -203,6 +206,7 @@ const AddTaskModal = ({
   const [keepFields, setKeepFields] = useKeepFieldsPref();
 
   const toast = useToast();
+  const advancedRef = useRef(null);
 
   const estimatedPayout = useMemo(
     () => calculatePayout(difficulty, estHours, { hoursOnly: taskPayoutHoursOnly, hourlyRate: taskPayoutHourlyRate }),
@@ -267,25 +271,6 @@ const AddTaskModal = ({
     }
   }, [initialEditingDraftId, drafts, populateFromDraft]);
 
-  // When mode changes, drop edit context and clear any picked assignee.
-  // Without this:
-  //   - Switching quick → draft mid-edit hides the "Editing draft" banner but
-  //     keeps editingDraftId set, so toggling back unexpectedly resurfaces it
-  //     even after the user has heavily edited the form.
-  //   - A user who picks an assignee in quick mode and then toggles to draft
-  //     would have that assignee silently dropped at submission (createTasksBatch
-  //     has no per-item assignee — see POP #152). Clearing here makes the loss
-  //     explicit instead of invisible.
-  const prevModeRef = useRef(mode);
-  useEffect(() => {
-    if (prevModeRef.current === mode) return;
-    prevModeRef.current = mode;
-    setEditingDraftId(null);
-    if (mode === 'draft') {
-      setSelectedUser(null);
-    }
-  }, [mode]);
-
   const resetForm = useCallback(() => {
     setName('');
     setDescription('');
@@ -340,6 +325,7 @@ const AddTaskModal = ({
   });
 
   const handleSubmitQuick = async () => {
+    if (submissionBlockedMessage) return;
     setLoading(true);
     try {
       const taskData = buildTaskData();
@@ -407,7 +393,7 @@ const AddTaskModal = ({
   };
 
   const handleSubmitDrafts = () => {
-    if (onSubmitDrafts) onSubmitDrafts();
+    if (!submissionBlockedMessage) onSubmitDrafts?.();
   };
 
   const truncateAddress = (address) => {
@@ -419,6 +405,8 @@ const AddTaskModal = ({
     !name.trim() ||
     (taskPayoutHoursOnly && !(Number(estHours) > 0)) ||
     (hasBounty && (!bountyToken || !bountyAmount || Number(bountyAmount) <= 0));
+
+  const invalidExtraReward = hasBounty && (!bountyToken || !bountyAmount || Number(bountyAmount) <= 0);
 
   const renderForm = () => (
     <VStack spacing={6} align="stretch">
@@ -494,7 +482,7 @@ const AddTaskModal = ({
           Effort & Payout
         </Text>
 
-        <SimpleGrid columns={2} spacing={4} mb={4}>
+        <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4} mb={4}>
           <FormControl id="task-difficulty">
             <FormLabel color="gray.200" fontSize="sm">
               Difficulty
@@ -548,7 +536,7 @@ const AddTaskModal = ({
           borderRadius="lg"
           border="1px solid rgba(148, 115, 220, 0.3)"
         >
-          <HStack justify="space-between" align="center">
+          <HStack justify="space-between" align="center" minW={0}>
             <VStack align="start" spacing={0}>
               <Text fontSize="sm" color="gray.400">
                 Estimated Payout
@@ -577,7 +565,26 @@ const AddTaskModal = ({
         </Box>
       </Box>
 
-      {/* Token Bounty Section */}
+      {invalidExtraReward && <Box role="status">
+        <Text color="orange.200" fontSize="sm">Choose an extra reward currency and enter an amount greater than zero.</Text>
+        <Button size="sm" variant="link" color="purple.200" onClick={() => {
+          if (advancedRef.current) {
+            advancedRef.current.open = true;
+            advancedRef.current.querySelector(bountyToken ? '#bounty-amount' : '#bounty-token')?.focus();
+          }
+        }}>Review extra reward</Button>
+      </Box>}
+      <Text fontSize="sm" color="gray.300">Completed work is submitted for review before rewards are paid.</Text>
+      <Text fontSize="xs" color="gray.300">
+        {requiresApplication ? 'Applications required' : 'Open claiming'}
+        {showAssign && selectedUser ? ` · Assigned to ${selectedUser.username || 'selected member'}` : ''}
+        {hasBounty ? ' · Extra reward included' : ''}
+        {hasDeadlines ? ' · Timing rules set' : ''}
+      </Text>
+      <Box as="details" ref={advancedRef}>
+        <Box as="summary" cursor="pointer" color="purple.200" py={2}>Assignment, extra rewards &amp; timing</Box>
+        <VStack align="stretch" spacing={6} pt={3}>
+      {/* Extra reward section */}
       <Box>
         <FormControl>
           <HStack justify="space-between" mb={hasBounty ? 3 : 0}>
@@ -589,10 +596,10 @@ const AddTaskModal = ({
                 textTransform="uppercase"
                 letterSpacing="wide"
               >
-                Token Bounty
+                Extra reward
               </Text>
               <Text fontSize="xs" color="gray.500">
-                {tokenOptions.length === 0 ? '(No tokens configured)' : '(Optional)'}
+                {tokenOptions.length === 0 ? '(No reward currencies configured)' : '(Optional)'}
               </Text>
             </HStack>
             <Switch
@@ -614,7 +621,7 @@ const AddTaskModal = ({
             <SimpleGrid columns={2} spacing={3}>
               <FormControl id="bounty-token">
                 <FormLabel color="gray.400" fontSize="xs">
-                  Token
+                  Currency
                 </FormLabel>
                 <HStack spacing={2}>
                   {(() => {
@@ -679,13 +686,13 @@ const AddTaskModal = ({
                   >
                     {tokenOptions.find(
                       (t) => t.address === bountyToken
-                    )?.symbol || 'TOKEN'}
+                    )?.symbol || 'Currency'}
                   </InputRightAddon>
                 </InputGroup>
               </FormControl>
             </SimpleGrid>
             <Text fontSize="xs" color="gray.500" mt={3}>
-              This bounty will be paid in addition to {tokenLabel}
+              This extra reward will be paid in addition to {tokenLabel}
             </Text>
           </Box>
         )}
@@ -719,7 +726,7 @@ const AddTaskModal = ({
 
         {isDraftMode && canAssign && (
           <Text fontSize="xs" color="gray.500" mb={3}>
-            Per-task assignment isn&apos;t available when batching yet. Use
+            Assignment is kept for immediate creation and is not included in drafts. Use
             &quot;Add immediately&quot; if you need to assign a specific user.
           </Text>
         )}
@@ -822,6 +829,8 @@ const AddTaskModal = ({
           )}
         </VStack>
       </Box>
+        </VStack>
+      </Box>
     </VStack>
   );
 
@@ -846,9 +855,15 @@ const AddTaskModal = ({
 
         <ModalHeader color="white" fontSize="xl" fontWeight="bold" pb={2}>
           <VStack align="stretch" spacing={3}>
-            <HStack justify="space-between" align="center">
+            <Box pr={8}>
               <Text>Create Task</Text>
-            </HStack>
+              {projectName && (
+                <Text fontSize="sm" fontWeight="medium" color="gray.300" noOfLines={2}
+                  overflowWrap="anywhere" title={projectName}>
+                  {projectName}
+                </Text>
+              )}
+            </Box>
             {onSaveDraft && (
               <ModeToggle mode={mode} onChange={onModeChange} />
             )}
@@ -857,6 +872,9 @@ const AddTaskModal = ({
         <ModalCloseButton color="white" />
 
         <ModalBody pb={6}>
+          {submissionBlockedMessage && (
+            <Text role="status" fontSize="sm" color="gray.300" mb={3}>{submissionBlockedMessage}</Text>
+          )}
           {isDraftMode && onSaveDraft ? (
             <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6} alignItems="start">
               <Box>{renderForm()}</Box>
@@ -868,6 +886,7 @@ const AddTaskModal = ({
                   onDeleteDraft={handleDeleteDraft}
                   onSubmitDrafts={handleSubmitDrafts}
                   isSubmittingDrafts={isSubmittingDrafts}
+                  isSubmissionBlocked={!!submissionBlockedMessage}
                   tokenLabel={tokenLabel}
                 />
               </Box>
@@ -923,7 +942,7 @@ const AddTaskModal = ({
                 onClick={handleSubmitQuick}
                 isLoading={loading}
                 loadingText="Creating..."
-                isDisabled={formInvalid}
+                isDisabled={!!submissionBlockedMessage || formInvalid}
               >
                 Create Task
               </Button>

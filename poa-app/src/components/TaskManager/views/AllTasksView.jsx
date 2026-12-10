@@ -24,7 +24,7 @@ import TaskFilterBar from './TaskFilterBar';
 // kanban shape doesn't compose across projects); clicking a row or bar
 // transitions the user into that task's home project via the task's own
 // projectId in the URL (the existing TaskRow / TaskBar openTask logic).
-const AllTasksView = ({ isDesktop = true, sidebarVisible, toggleSidebar }) => {
+const AllTasksView = ({ isDesktop = true, sidebarVisible, toggleSidebar, newTaskAction }) => {
   const isMobile = !isDesktop;
   const tasks = useAllProjectsFlatTasks();
   const { projectsData } = useProjectContext();
@@ -47,8 +47,8 @@ const AllTasksView = ({ isDesktop = true, sidebarVisible, toggleSidebar }) => {
             into the same visual rhythm, but with the all-tasks framing. */}
         {isDesktop && (
           <Box bg="purple.300" w="100%" p={2} height="auto">
-            <Flex align="center" justify="space-between" h="100%">
-              <Flex align="center" h="100%">
+            <Flex align="center" justify="space-between" gap={2} h="100%">
+              <Flex align="center" h="100%" minW={0}>
                 {!sidebarVisible && (
                   <Tooltip label="Show projects sidebar" placement="right" hasArrow>
                     <IconButton
@@ -58,22 +58,26 @@ const AllTasksView = ({ isDesktop = true, sidebarVisible, toggleSidebar }) => {
                       variant="ghost"
                       colorScheme="blackAlpha"
                       mr={2}
+                      flexShrink={0}
                       onClick={toggleSidebar}
                       _hover={{ bg: 'blackAlpha.200', transform: 'scale(1.1)' }}
                       transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
                     />
                   </Tooltip>
                 )}
-                <HStack spacing={3} align="baseline">
-                  <Text fontSize="2xl" fontWeight="bold" color="black" lineHeight="normal">
+                <HStack spacing={3} align="baseline" minW={0}>
+                  <Text fontSize="2xl" fontWeight="bold" color="black" lineHeight="normal" flexShrink={0}>
                     All Tasks
                   </Text>
-                  <Text fontSize="sm" color="blackAlpha.700" fontWeight="500">
+                  <Text fontSize="sm" color="blackAlpha.800" fontWeight="500" isTruncated>
                     {subtitle}
                   </Text>
                 </HStack>
               </Flex>
-              <ViewSwitcher isMobile={false} allowBoard={false} />
+              <HStack spacing={2} flexShrink={0}>
+                <ViewSwitcher isMobile={false} allowBoard={false} />
+                {newTaskAction}
+              </HStack>
             </Flex>
           </Box>
         )}

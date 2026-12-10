@@ -18,6 +18,7 @@ import { useEducationCreateGate } from '@/hooks/useEducationCreateGate';
 import { useTour } from '@/features/tour';
 import CreateModuleModal from '@/components/eduHub/CreateModuleModal';
 import QuizModal from '@/components/eduHub/QuizModal';
+import { quizReadiness } from '@/lib/education/quizReadiness';
 import { moduleRewardLabel } from '@/lib/tasks/educationForm';
 
 const eyebrow = {
@@ -27,7 +28,8 @@ const eyebrow = {
   textTransform: 'uppercase',
 };
 
-function ModuleCard({ module, number, isCompleted, tokenLabel }) {
+function ModuleCard({ module, number, isCompleted, tokenLabel, onRetry, retrying }) {
+  const readiness = quizReadiness(module, isCompleted);
   const resourceHref = module.link || (module.ipfsHash ? `https://ipfs.io/ipfs/${module.ipfsHash}` : null);
 
   return (
@@ -55,7 +57,7 @@ function ModuleCard({ module, number, isCompleted, tokenLabel }) {
             <Text as="span" fontSize="xs" color="whiteAlpha.800" fontWeight="normal">{tokenLabel}</Text>
           </Text>
         </Flex>
-        {module.isIndexing ? (
+        {module.isIndexing && !isCompleted ? (
           <Button size="sm" h="40px" variant="outline" color="whiteAlpha.800" borderColor="whiteAlpha.300" isDisabled w="full">Preparing module</Button>
         ) : (
           <Flex align="center" justify="space-between" gap={3} wrap="wrap">
@@ -72,8 +74,14 @@ function ModuleCard({ module, number, isCompleted, tokenLabel }) {
             >
               {isCompleted ? 'Read again' : 'Start reading'}
             </Button>
-            {module.contentUnavailable || module.contentLoading ? (
-              <Button size="sm" variant="outline" isDisabled>{module.contentUnavailable ? 'Quiz unavailable' : 'Preparing quiz'}</Button>
+            {readiness === 'completed' ? (
+              <Button size="sm" variant="outline" color="green.200" isDisabled>Completed</Button>
+            ) : readiness === 'unavailable' ? (
+              <Box><Text fontSize="xs" color="whiteAlpha.800" mb={2}>Quiz unavailable</Text>
+                {onRetry && <Button size="sm" variant="outline" onClick={onRetry} isLoading={retrying}>Retry learning material</Button>}
+              </Box>
+            ) : readiness === 'loading' ? (
+              <Button size="sm" variant="outline" isDisabled>Preparing quiz</Button>
             ) : <QuizModal module={module} isCompleted={isCompleted} />}
           </Flex>
         )}
@@ -173,7 +181,7 @@ export default function EducationHub() {
           </Flex>
           {(readError || educationModulesRead?.contentUnavailable) && (
             <Flex role="status" align="center" justify="space-between" gap={4} mb={5}>
-              <Text color={onBackgroundMuted} fontSize="sm">{readError ? 'Some learning data is unavailable. Your progress will appear when loading finishes.' : 'Some learning material is unavailable. Please try again.'}</Text>
+              <Text color={onBackgroundMuted} fontSize="sm">{readError ? 'Some learning data is unavailable. Try again to refresh your library and progress.' : 'Some learning material is unavailable. Please try again.'}</Text>
               <Button size="sm" isLoading={retrying} isDisabled={retrying} loadingText="Trying again" onClick={() => {
                 void educationModulesRead?.refetch();
                 void completedModulesRead?.refetch();
@@ -207,7 +215,7 @@ export default function EducationHub() {
                   <TabPanel key={filter.label} p={0}>
                     {filter.items.length ? (
                       <SimpleGrid columns={{ base: 1, md: 2, lg: 3 }} spacing={4}>
-                        {filter.items.map(({ module, number, isCompleted }) => <ModuleCard key={module.id} module={module} number={number} isCompleted={isCompleted} tokenLabel={tokenLabel} />)}
+                        {filter.items.map(({ module, number, isCompleted }) => <ModuleCard key={module.id} module={module} number={number} isCompleted={isCompleted} tokenLabel={tokenLabel} onRetry={educationModulesRead?.refetch} retrying={educationModulesRead?.loading} />)}
                       </SimpleGrid>
                     ) : (
                       <Box {...educationCardStyle} textAlign="center" px={6} py={12}>

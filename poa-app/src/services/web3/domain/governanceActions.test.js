@@ -19,13 +19,16 @@ const failure = proposalId => ({ address: contract, ...events.encodeEventLog(eve
 
 beforeEach(() => vi.clearAllMocks());
 describe('host voting notifications survive core migration', () => {
-  it('returns the opaque cast result and preserves the selected poll lane and refresh lifecycle', async () => {
+  it.each([['Direct Democracy', 'dd'], ['Hybrid', 'hybrid']])('returns the receipt result and preserves the %s lane and progress', async (lane, type) => {
     const result = { success: true, receipt: {}, hostOnly: true };
     host.voting.castVote.mockResolvedValue(result);
-    const actions = useVoteActions('Direct Democracy');
-    expect(await actions.handleVote(contract, id, [1], [100])).toBe(result);
-    expect(host.voting.castVote).toHaveBeenCalledWith('dd', contract, id, [1], [100]);
-    expect(host.executeWithNotification.mock.calls[0][1]).toMatchObject({ refreshEvent: 'proposal:voted' });
+    const actions = useVoteActions(lane);
+    const progress = vi.fn();
+    expect(await actions.handleVote(contract, id, [1], [100], progress)).toBe(result);
+    expect(host.voting.castVote).toHaveBeenCalledWith(type, contract, id, [1], [100], { onStateChange: progress });
+    const options = host.executeWithNotification.mock.calls[0][1];
+    expect(options.refreshEvent).toBe('proposal:voted');
+    expect(options.pendingMessage).toBeUndefined();
   });
   it('warns about exact inner failure while returning the successful count result unchanged', async () => {
     const result = { success: true, receipt: { logs: [failure(id)] }, hostOnly: true };

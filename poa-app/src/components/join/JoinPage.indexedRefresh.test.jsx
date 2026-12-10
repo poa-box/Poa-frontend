@@ -93,7 +93,7 @@ beforeEach(() => {
     quickJoinContractAddress: `0x${'11'.repeat(20)}` };
   f.authority = { enabled: true, address: `0x${'22'.repeat(20)}`, paused: false, loading: false, refetch: vi.fn() };
   f.client = {};
-  f.roles = [{ subjectId: '123', name: 'Delegates', vouchConfig: { quorum: 1 }, permEffective: () => 1n }];
+  f.roles = [{ subjectId: '123', name: 'Delegates', vouchConfig: { enabled: true, quorum: 1, voucherSubjectId: '9', epoch: '0' }, permEffective: () => 1n }];
   f.read.mockImplementation(async () => ({ coverage: { status: 'complete' },
     data: { count: f.indexedCount, subjects: [{ subjectId: '123', defaultAllow: true }] } }));
   f.send.mockResolvedValue({ success: true, blockNumber: 42, txHash: 'confirmed-hash' });
@@ -146,7 +146,8 @@ describe('confirmed Join actions refresh only after their indexed notification e
     if (action === 'claim' || action === 'quickJoin') {
       expect(host.container.textContent).toContain('You hold this role.');
       expect(host.button('Join Delegates')).toBeUndefined();
-      expect(host.props(host.button('Join organization')).disabled).toBe(true);
+      expect(host.button('Join organization')).toBeUndefined();
+      expect(host.container.textContent).toContain('Your organization membership is held');
     }
     expect(f.send).toHaveBeenCalledOnce();
   });

@@ -30,6 +30,7 @@ import {
 } from '@chakra-ui/react';
 import { SettingsIcon, CopyIcon, CheckIcon, ExternalLinkIcon } from '@chakra-ui/icons';
 import { useRouter } from 'next/router';
+import { accountReturnTarget } from '@/lib/navigation/accountReturn';
 import { useAuth } from '@/context/authState';
 import { useGlobalAccount } from '@/hooks/useGlobalAccount';
 import { useProfileMemberships, usePreservedProfileMetadata, knownNativeBalance } from '@/features/application/pages/publicProfileReads';
@@ -217,10 +218,10 @@ const AccountPage = () => {
           <Button
             variant="ghost"
             color="white"
-            onClick={() => router.push('/')}
+            onClick={() => router.push(accountReturnTarget(router.query))}
             _hover={{ bg: 'whiteAlpha.200' }}
           >
-            Back to Home
+            {accountReturnTarget(router.query) === '/' ? 'Back to Home' : 'Back to organization'}
           </Button>
           <AccountControl />
         </HStack>

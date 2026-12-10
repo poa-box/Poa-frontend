@@ -389,7 +389,7 @@ export const UserProvider = ({ children }) => {
         account,
         orgUserID,
         resolvedUserScope,
-        queryLoading: userDataLoading,
+        queryLoading: userDataLoading || (loading && !isCurrentUserData),
     });
 
     const contextValue = useMemo(() => ({

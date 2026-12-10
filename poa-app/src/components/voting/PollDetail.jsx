@@ -2,15 +2,9 @@
  * PollDetail — ONE lifecycle-aware detail surface.
  *
  * Replaces pollModal.jsx AND CompletedPollModal.jsx. A single modal/bottom-sheet
- * that adapts its body to the poll lifecycle (live+eligible ballot → optimistic
- * celebration → results; awaiting-count finalize; completed outcome).
+ * that adapts its body to the poll lifecycle. The ballot stays visible through
+ * signing and submission. Celebration and local results follow confirmation.
  *
- * Product direction (Hudson):
- *   - Casting a vote NEVER blocks on a spinner. On "Cast vote" we fire the
- *     optimistic vote + onVote in the background and immediately swap the body
- *     to VoteCelebration; the corner toast carries tx status. Unless onVote
- *     proves the cast landed ({ success:true }) we roll the optimistic vote
- *     back and show the calm error.
  *   - Per-option tallies are hidden until the viewer has voted or the poll
  *     closed. Turnout (TurnoutMeter) is always visible; SupportMeter is
  *     post-vote/closed only.
@@ -23,7 +17,7 @@
  *   poll               transformed proposal (from VotingContext)
  *   isOpen             bool
  *   onClose            () => void — caller strips ?poll via router.replace
- *   onVote             (contractAddress, proposalId, optionIndexes, weights) =>
+ *   onVote             (contractAddress, proposalId, optionIndexes, weights, onStateChange) =>
  *                      Promise<{ success:boolean }> — use useVoteActions().
  *                      REQUIRED to render the ballot: without a callable
  *                      handler the modal is read-only, because a cast with
@@ -44,7 +38,7 @@ import { nowMs } from '@/util/deadlineUtils';
 import { mountedProposalView } from '@/lib/voting/hostProjection';
 import { requireRawUint } from '@poa-box/core/amounts';
 import { useShareLink } from '@/hooks/useShareLink';
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
   Modal,
   ModalOverlay,
@@ -75,6 +69,7 @@ import {
   AlertDialogHeader,
   AlertDialogBody,
   AlertDialogFooter,
+  VisuallyHidden,
 } from '@chakra-ui/react';
 import { LinkIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon } from '@chakra-ui/icons';
 import { PiLockKey } from 'react-icons/pi';
@@ -108,6 +103,7 @@ import {
   outcomeHeadline,
 } from '@/config/votingVocabulary';
 import { txConfirmed } from '@/lib/voting/txOutcome';
+import { isTransactionCancellation, transactionMemberMessage } from '@/hooks/transactionNotificationLifecycle';
 import { VotePowerReceipt } from './VotePowerReceipt';
 import { TurnoutMeter } from './meters/TurnoutMeter';
 import { SupportMeter } from './meters/SupportMeter';
@@ -173,16 +169,16 @@ export function PollDetail({
   onFinalize,
   contractAddress,
 }) {
-  const { accountAddress, isAuthHydrated, isAuthenticated } = useAuth();
+  const { accountAddress, isAuthHydrated, isAuthenticated, isPasskeyUser, sessionGeneration } = useAuth();
   const mountedDetail = useMountedProposalDetail({ poll: feedPoll, isOpen, contractAddress });
   const poll = useMemo(() => mountedProposalView(feedPoll, mountedDetail,
     isAuthHydrated && isAuthenticated ? accountAddress : null),
   [feedPoll, mountedDetail, isAuthHydrated, isAuthenticated, accountAddress]);
   const { userData, graphUsername, hasMemberRole, userDataLoading } = useUserContext();
-  const { addOptimisticVote, removeOptimisticVote, ddVotingHats, votingClassesByVersion, proposalPowerEvidenceById, registerProposalPowerEvidence } = useVotingContext();
+  const { addOptimisticVote, ddVotingHats, votingClassesByVersion, proposalPowerEvidenceById, registerProposalPowerEvidence } = useVotingContext();
   const { classBreakdown, totalSharePct } = useVotingPower();
   const { getRoleNamesString } = useRoleNames();
-  const { poMembers, leaderboardData, participationTokenAddress, orgChainId, orgId } = usePOContext();
+  const { poMembers, leaderboardData, participationTokenAddress, orgChainId, orgId, subgraphUrl } = usePOContext();
 
   const { services: readServices, requestRuntime: requestReadRuntime } = useWeb3ServicesContext();
   const roleCreation = readServices?.roleCreation;
@@ -226,8 +222,22 @@ export function PollDetail({
   const [isWeighted, setIsWeighted] = useState(false);
   const [weights, setWeights] = useState({}); // { index: weight }
   const [descOpen, setDescOpen] = useState(false);
-  // { userVote, status } while the celebration takeover is showing; null otherwise.
-  const [celebration, setCelebration] = useState(null);
+  const ballotKey = JSON.stringify([orgChainId, orgId, subgraphUrl, contractAddress, poll?.id, accountAddress, sessionGeneration]);
+  const openBallot = useRef(null);
+  openBallot.current = isOpen && isAuthHydrated && isAuthenticated ? ballotKey : null;
+  const activeCasts = useRef(new Set());
+  const [castProgress, setCastProgress] = useState({});
+  const [castOutcome, setCastOutcome] = useState(null);
+  const [unconfirmedCasts, setUnconfirmedCasts] = useState({});
+  const progress = castProgress[ballotKey];
+  const unconfirmed = unconfirmedCasts[ballotKey];
+  const outcome = castOutcome?.key === ballotKey ? castOutcome : null;
+  const progressMessage = {
+    preparing: 'Preparing your vote…',
+    awaiting_signature: isPasskeyUser ? 'Confirm with your passkey…' : 'Confirm in your wallet…',
+    pending: 'Sending your vote…',
+    confirming: 'Waiting for your vote to be confirmed…',
+  }[progress];
 
   const finalizeConfirm = useDisclosure();
   const [finalizing, setFinalizing] = useState(false);
@@ -240,17 +250,9 @@ export function PollDetail({
       setIsWeighted(false);
       setWeights({});
       setDescOpen(false);
-      setCelebration(null);
+      setCastOutcome(null);
     }
-  }, [isOpen, poll?.id]);
-
-  // Which poll the body is currently showing. A cast settles in the BACKGROUND
-  // and this modal is never unmounted between polls — it just re-renders with a
-  // new `poll` — so without this a late resolve from poll A would paint its
-  // outcome (a full-screen "your vote didn't go through", naming A's option)
-  // over whichever poll the member has since opened.
-  const shownPollIdRef = React.useRef(null);
-  useEffect(() => { shownPollIdRef.current = poll?.id ?? null; }, [poll?.id]);
+  }, [isOpen, ballotKey]);
 
   // The feed's expiry flag is a snapshot. Wake this open detail at its deadline
   // using the app clock, without polling readers or ticking a hidden modal.
@@ -334,12 +336,11 @@ export function PollDetail({
   const showResults = hasVoted || windowClosed;
   // Visitors (no account) and non-members see everything but can't cast —
   // the read surface is public, the ballot is membership's.
-  const canAct = !!accountAddress && hasMemberRole;
+  const canAct = isAuthHydrated && isAuthenticated && !!accountAddress && hasMemberRole;
   // A ballot is only honest if there is somewhere for the cast to go. A surface
-  // that mounts PollDetail without wiring onVote gets the read-only view rather
-  // than a button that optimistically celebrates a vote it never sent.
+  // that mounts PollDetail without wiring onVote gets the read-only view.
   const canCast = typeof onVote === 'function';
-  const canVote = deadlineKnown && !windowClosed && eligible && !hasVoted && canAct && canCast && !activation.blocked;
+  const canVote = deadlineKnown && !windowClosed && eligible && !hasVoted && canAct && canCast && !!contractAddress && !activation.blocked;
 
   // A miswire otherwise degrades into a silent dead end: a member who is told
   // "You're eligible ✓" on a live poll, with no ballot and no reason given.
@@ -363,87 +364,61 @@ export function PollDetail({
   const weightedUsed = Object.values(weights).reduce((s, w) => s + (Number(w) || 0), 0);
   const voteValid = isWeighted ? weightedUsed === 100 : selectedOption !== '';
 
-  // ── Cast: optimistic celebration, no spinner ────────────────────────────────
-  const handleCast = useCallback(async () => {
-    // Same `canCast` that hides the button — the render gate and the write gate
-    // must agree, so they read ONE expression. Bailing here too means no path
-    // can leave an optimistic vote standing with no transaction behind it.
-    if (!voteValid || !poll || !canCast) return;
+  const handleCast = async () => {
+    if (!voteValid || !canVote || openBallot.current !== ballotKey || unconfirmed || activeCasts.current.has(ballotKey)) return;
 
-    let optionIndexes;
-    let optionWeights;
-    if (isWeighted) {
-      const pairs = weightedPairs(weights);
-      optionIndexes = pairs.optionIndexes;
-      optionWeights = pairs.optionWeights;
-    } else {
-      optionIndexes = [parseInt(selectedOption, 10)];
-      optionWeights = [100];
-    }
-
+    const { optionIndexes, optionWeights } = isWeighted ? weightedPairs(weights) : {
+      optionIndexes: [Number(selectedOption)],
+      optionWeights: [100],
+    };
     const userVote = { optionIndexes, optionWeights };
-
     const classRawPowers = poll.type === 'Hybrid' ? proposalRawPowerPreview(bindPowerEvidence(
       proposalPowerEvidenceById?.[poll.id], { chainId: orgChainId, orgId, account: accountAddress, contract: contractAddress },
     )) : undefined;
-
-    // Fire optimistic vote immediately so bars + userHasVoted reflect it.
-    addOptimisticVote(poll.id, {
-      voter: accountAddress,
-      voterUsername: graphUsername || '',
-      optionIndexes,
-      optionWeights,
-      ...(classRawPowers ? { classRawPowers } : {}),
-    });
-
-    // Show celebration instantly — do NOT await onVote first.
-    setCelebration({ userVote, status: 'pending' });
-
-    // Resolve the proposalId the contract expects (numeric part of composite id).
-    const castPollId = poll.id;
     const proposalId = poll.proposalId || String(poll.id).split('-')[1];
-    // Only touch the celebration while the body still shows the poll we cast
-    // on. The rollback is NOT gated on this — poll A's optimistic vote has to
-    // come off whether or not the member is still looking at A.
-    const stillShowing = () => shownPollIdRef.current === castPollId;
+    const setProgress = state => setCastProgress(previous => ({ ...previous, [ballotKey]: state }));
+    const stillShowing = () => openBallot.current === ballotKey;
+    const showError = error => {
+      const message = isTransactionCancellation(error)
+        ? 'Vote signing was cancelled. You can try again.'
+        : transactionMemberMessage(error, 'Your vote could not be confirmed.');
+      if (error?.category === 'submission_unknown') {
+        setUnconfirmedCasts(previous => ({ ...previous, [ballotKey]: message }));
+      } else if (stillShowing()) {
+        setCastOutcome({ key: ballotKey, error: message });
+      }
+    };
 
-    // Run the real cast in the background. onVote drives its own toast.
-    Promise.resolve()
-      .then(() => onVote(contractAddress, proposalId, optionIndexes, optionWeights))
-      .then((result) => {
-        if (txConfirmed(result)) {
-          if (stillShowing()) {
-            setCelebration((prev) => (prev ? { ...prev, status: 'confirmed' } : prev));
-          }
-        } else {
-          removeOptimisticVote(castPollId);
-          if (stillShowing()) setCelebration({ userVote, status: 'failed' });
-        }
-      })
-      .catch(() => {
-        removeOptimisticVote(castPollId);
-        if (stillShowing()) setCelebration({ userVote, status: 'failed' });
+    activeCasts.current.add(ballotKey);
+    setCastOutcome(null);
+    setProgress('preparing');
+    try {
+      const result = await onVote(contractAddress, proposalId, optionIndexes, optionWeights, state => {
+        if (state === 'awaiting_signature' || state === 'pending' || state === 'confirming') setProgress(state);
       });
-  }, [
-    voteValid,
-    isWeighted,
-    weights,
-    selectedOption,
-    proposalPowerEvidenceById, orgChainId, orgId,
-    addOptimisticVote,
-    removeOptimisticVote,
-    poll,
-    accountAddress,
-    graphUsername,
-    onVote,
-    canCast,
-    contractAddress,
-  ]);
-
-  const handleCelebrationRetry = useCallback(() => {
-    // Restore the ballot; optimistic vote was already rolled back on failure.
-    setCelebration(null);
-  }, []);
+      if (!txConfirmed(result)) {
+        showError(result?.error);
+        return;
+      }
+      // The manager has verified the receipt. Bridge only the indexing delay.
+      addOptimisticVote(poll.id, {
+        voter: accountAddress,
+        voterUsername: graphUsername || '',
+        ...userVote,
+        ...(classRawPowers ? { classRawPowers } : {}),
+      });
+      if (stillShowing()) setCastOutcome({ key: ballotKey, userVote });
+    } catch (error) {
+      showError(error);
+    } finally {
+      activeCasts.current.delete(ballotKey);
+      setCastProgress(previous => {
+        const next = { ...previous };
+        delete next[ballotKey];
+        return next;
+      });
+    }
+  };
 
   // ── Finalize (count the votes) ──────────────────────────────────────────────
   const handleFinalize = useCallback(async () => {
@@ -525,10 +500,10 @@ export function PollDetail({
         </HStack>
 
         <ModalBody px={{ base: 5, md: 6 }} py={{ base: 4, md: 6 }}>
-          {celebration ? (
+          {outcome?.userVote ? (
             <VoteCelebration
               poll={poll}
-              userVote={celebration.userVote}
+              userVote={outcome.userVote}
               // Blended polls: the truthful class-weighted share. Direct-democracy
               // polls: 1-person-1-vote, so the honest number is 1/members — the
               // blended share would overstate/understate an equal vote.
@@ -537,10 +512,8 @@ export function PollDetail({
                   ? totalSharePct
                   : (poMembers > 0 ? 100 / poMembers : null)
               }
-              status={celebration.status}
               poMembers={poMembers}
               onDone={onClose}
-              onRetry={handleCelebrationRetry}
             />
           ) : (
             <VStack align="stretch" spacing={5}>
@@ -756,7 +729,7 @@ export function PollDetail({
               {canVote && (
                 <VStack align="stretch" spacing={4}>
                   {(poll.options || []).length >= 2 && (
-                    <FormControl display="flex" alignItems="center">
+                    <FormControl display="flex" alignItems="center" isDisabled={Boolean(progress)}>
                       <FormLabel htmlFor="weighted-mode" mb={0} fontSize="sm" color="gray.200">
                         Split my vote across options
                       </FormLabel>
@@ -782,7 +755,7 @@ export function PollDetail({
                   )}
 
                   {isWeighted ? (
-                    <WeightedBallot options={poll.options} value={weights} onChange={setWeights} />
+                    <WeightedBallot options={poll.options} value={weights} onChange={setWeights} disabled={Boolean(progress)} />
                   ) : (
                     <RadioGroup value={selectedOption} onChange={setSelectedOption}>
                       <VStack align="stretch" spacing={2}>
@@ -803,7 +776,7 @@ export function PollDetail({
                             transition="border-color 0.15s, background 0.15s"
                             _hover={{ borderColor: VOTE_PALETTE.amethystBorder }}
                           >
-                            <Radio id={`opt-${index}`} value={String(index)} colorScheme="purple" size="lg">
+                            <Radio id={`opt-${index}`} value={String(index)} colorScheme="purple" size="lg" isDisabled={Boolean(progress)}>
                               <Text fontSize="sm" color="white" ml={1}>
                                 {option.name}
                               </Text>
@@ -814,29 +787,38 @@ export function PollDetail({
                     </RadioGroup>
                   )}
 
-                                    <Text fontSize="2xs" color="gray.400" textAlign="center">
-                    {BALLOT_PUBLIC_NOTE}
-                  </Text>
-<Button
+                  {unconfirmed || outcome?.error ? (
+                    <Text role="alert" fontSize="sm" color="orange.200">{unconfirmed || outcome.error}</Text>
+                  ) : (
+                    <Text fontSize="2xs" color="gray.400" textAlign="center">{BALLOT_PUBLIC_NOTE}</Text>
+                  )}
+                  <Button
                     onClick={handleCast}
-                    isDisabled={!voteValid}
+                    isDisabled={!voteValid || Boolean(progress) || Boolean(unconfirmed)}
                     minH="48px"
+                    h="auto"
+                    whiteSpace="normal"
                     bg={amethyst}
                     color="white"
                     _hover={{ bg: amethystBright }}
                     _disabled={{ bg: 'rgba(148,115,220,0.28)', color: 'whiteAlpha.800', cursor: 'not-allowed', opacity: 1 }}
                     fontWeight="700"
                   >
-                    {isWeighted && weightedUsed < 100
+                    {progressMessage || (isWeighted && weightedUsed < 100
                       ? `Allocate ${100 - weightedUsed} more points to vote`
-                      : 'Cast vote'}
+                      : 'Cast vote')}
                   </Button>
+                  <VisuallyHidden role="status">{progressMessage}</VisuallyHidden>
                   {!voteValid && !isWeighted && (
                     <Text fontSize="xs" color="gray.400" textAlign="center" mt={-1}>
                       Choose an option to cast your vote
                     </Text>
                   )}
                 </VStack>
+              )}
+              {!canVote && progressMessage && <Text role="status" fontSize="sm" color="gray.200">{progressMessage}</Text>}
+              {!canVote && !hasVoted && (unconfirmed || outcome?.error) && (
+                <Text role="alert" fontSize="sm" color="orange.200">{unconfirmed || outcome.error}</Text>
               )}
 
               {/* g. Results zone (voted || closed) */}

@@ -1,3 +1,4 @@
+import { creationProject } from '@/components/TaskManager/taskCreationPolicy';
 import React, { useState, useEffect, useRef, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { AddIcon } from '@chakra-ui/icons';
 import { Box, Heading, IconButton, Toast, Flex, Text } from '@chakra-ui/react';
@@ -53,8 +54,8 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
 
   // Find the current project's role permissions
   const currentProject = useMemo(() => {
-    return projectsData?.find(p => p.name === projectName || p.title === projectName);
-  }, [projectsData, projectName]);
+    return creationProject(projectsData, router.query.projectId, projectName);
+  }, [projectsData, projectName, router.query.projectId]);
 
   const currentProjectId = currentProject?.id;
   const projectDrafts = useMemo(
@@ -62,7 +63,8 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
     [currentProjectId, draftsForProject]
   );
 
-  const canCreateTask = getTaskActions(null, currentProject).create.state === 'allowed';
+  const creationState = getTaskActions(null, currentProject).create.state;
+  const canCreateTask = !!currentProject && creationState === 'allowed';
 
   // Empty state icons and messages, moved from TaskBoard for consistency
   const emptyStateIcons = {
@@ -73,7 +75,7 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
   };
 
   const emptyStateMessages = {
-    'Open': 'Looks like a blank canvas! Create a task and start building something amazing.',
+    'Open': canCreateTask ? 'No open tasks yet. Create a task to get started.' : 'No open tasks yet.',
     'In Progress': 'No tasks in the works yet. Claim one from "Open" to show your skills!',
     'Review': 'Nothing to review at the moment. Good work happens before great feedback!',
     'Completed': 'The finish line is waiting for your first completed task. Keep pushing!'
@@ -374,7 +376,8 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
               {visibleTaskCount + visibleTakeoverCount}
             </Text>
           )}
-          {title === 'Open' && (
+          {title === 'Open' && creationState === 'unknown' && <Text as="span" role="status" fontSize="xs" ml={3}>Checking permissions…</Text>}
+          {title === 'Open' && canCreateTask && (
             <IconButton
               data-tour="add-task-btn"
               ml={8}
@@ -461,6 +464,7 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
           // createAndAssignTask checks CREATE **and** ASSIGN together, so offering the
           // assignee field to a CREATE-only hat would lose the whole task, not just the
           // assignment.
+          projectName={currentProject?.name || currentProject?.title}
           canAssign={getTaskActions(null, currentProject).createAndAssign.state === 'allowed'}
           isOpen={isAddTaskModalOpen}
           onClose={handleCloseAddTaskModal}

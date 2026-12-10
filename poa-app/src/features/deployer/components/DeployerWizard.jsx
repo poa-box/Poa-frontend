@@ -237,7 +237,7 @@ const STEP_CONFIG = [
   {
     key: STEPS.LAUNCH,
     title: 'Launch',
-    description: 'Deploy',
+    description: 'Launch',
     component: ReviewStep,
   },
 ];
@@ -269,11 +269,11 @@ function AccountGateNotice({ onSignIn, onCreate }) {
           <Icon as={PiUserCircle} boxSize={6} color="amethyst.500" mt={1} />
           <Box>
             <Text fontWeight="600" fontSize="sm" color={textColor} mb={1}>
-              You'll sign in or create an account before deploy
+              You'll sign in or create an account before launch
             </Text>
             <Text fontSize="sm" color={subColor} lineHeight="tall">
               Your organization belongs to you and your members. Setting up a free
-              account on Arbitrum takes about a minute and only happens once. Keep
+              account takes about a minute and only happens once. Keep
               configuring below; we'll prompt you when you're ready to launch.
             </Text>
           </Box>
@@ -469,7 +469,7 @@ export function DeployerWizard({
 
       // If no onDeployStart or no result, just show info
       toast({
-        title: 'Deployment initiated',
+        title: 'Launch started',
         description: 'Check your wallet to confirm the transaction',
         status: 'info',
         duration: 5000,
@@ -479,8 +479,8 @@ export function DeployerWizard({
       console.error('Deployment error:', error);
       setDeploymentStatus('error');
       toast({
-        title: 'Deployment failed',
-        description: error.message || 'An error occurred during deployment',
+        title: 'Launch failed',
+        description: error.message || 'An error occurred while launching',
         status: 'error',
         duration: 10000,
         isClosable: true,

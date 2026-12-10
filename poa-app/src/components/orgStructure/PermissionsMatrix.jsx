@@ -2,7 +2,7 @@
  * PermissionsMatrix - Polished table showing role permissions
  */
 
-import React, { useState } from 'react';
+import React, { useState, useId } from 'react';
 import { usePOContext } from '@/context/POContext';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import {
@@ -78,23 +78,23 @@ const PERMISSION_ICONS = {
  */
 const SHORT_LABELS = {
   QuickJoin_Member: 'Join',
-  ParticipationToken_Approver: 'Approve',
-  EducationHub_Creator: 'Edu Create',
-  EducationHub_Member: 'Edu Access',
-  HybridVoting_Creator: 'Proposal',
+  ParticipationToken_Approver: 'Approve requests',
+  EducationHub_Creator: 'Create learning',
+  EducationHub_Member: 'Take learning',
+  HybridVoting_Creator: 'Create proposals',
   HybridVoting_Voter: 'Vote',
-  DirectDemocracyVoting_Creator: 'Poll Create',
-  DirectDemocracyVoting_Voter: 'Poll Vote',
+  DirectDemocracyVoting_Creator: 'Create polls',
+  DirectDemocracyVoting_Voter: 'Vote in polls',
   Executor_Voter: 'Execute',
   TaskManager_CreateProject: 'Create Project',
-  TaskManager_Create: 'Task Create',
-  TaskManager_Claim: 'Task Claim',
-  TaskManager_Review: 'Task Review',
-  TaskManager_Assign: 'Task Assign',
+  TaskManager_Create: 'Create tasks',
+  TaskManager_Claim: 'Claim tasks',
+  TaskManager_Review: 'Review tasks',
+  TaskManager_Assign: 'Assign tasks',
   TaskManager_SelfReview: 'Self-Review',
-  TaskManager_Budget: 'Task Budget',
-  TaskManager_EditMeta: 'Edit Meta',
-  TaskManager_EditFull: 'Edit Full',
+  TaskManager_Budget: 'Manage task budgets',
+  TaskManager_EditMeta: 'Edit task text',
+  TaskManager_EditFull: 'Edit tasks and rewards',
 };
 
 /**
@@ -202,6 +202,11 @@ function MobilePermissionRow({ col, allowed, isOpen, onToggle, tokenLabel }) {
 
 function MobileRoleCard({ role, permissionColumns, rolePermissions, tokenLabel }) {
   const [openKey, setOpenKey] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  const allowed = permissionColumns.filter(col => rolePermissions[col.key] === true).length;
+  const inherited = permissionColumns.filter(col => rolePermissions[col.key] === 'inherited').length;
+  const unknown = permissionColumns.filter(col => ![true, false, 'inherited'].includes(rolePermissions[col.key])).length;
 
   return (
     <Box
@@ -213,6 +218,13 @@ function MobileRoleCard({ role, permissionColumns, rolePermissions, tokenLabel }
       boxShadow="0 2px 4px rgba(0, 0, 0, 0.04)"
     >
       <HStack
+        as="button"
+        type="button"
+        w="100%"
+        textAlign="left"
+        onClick={() => setExpanded(value => !value)}
+        aria-expanded={expanded}
+        aria-controls={detailsId}
         px={4}
         py={3}
         bg="warmGray.50"
@@ -220,14 +232,17 @@ function MobileRoleCard({ role, permissionColumns, rolePermissions, tokenLabel }
         borderColor="warmGray.100"
         spacing={2}
       >
-        <Text fontWeight="semibold" color="warmGray.900">
-          {role.name}
-        </Text>
-        <Text color="warmGray.400" fontSize="xs">
-          ({role.memberCount ?? '—'})
-        </Text>
+        <Box flex="1">
+          <Text fontWeight="semibold" color="warmGray.900">{role.name}</Text>
+          <Text color="warmGray.600" fontSize="xs">
+            {role.memberCount ?? '—'} members · {allowed} allowed · {inherited} from groups
+            {unknown > 0 && ` · ${unknown} unavailable`}
+          </Text>
+        </Box>
+        <Icon as={FiChevronDown} transform={expanded ? 'rotate(180deg)' : undefined} />
       </HStack>
-      <VStack
+      <Collapse in={expanded}>
+      <VStack id={detailsId}
         spacing={0}
         align="stretch"
         py={1}
@@ -247,6 +262,7 @@ function MobileRoleCard({ role, permissionColumns, rolePermissions, tokenLabel }
           />
         ))}
       </VStack>
+      </Collapse>
     </Box>
   );
 }
@@ -362,12 +378,12 @@ export function PermissionsMatrix({
                     fontWeight="semibold"
                     py={4}
                     px={3}
-                    minW="80px"
+                    minW="140px"
                   >
                     <Tooltip label={description} placement="top">
-                      <HStack justify="center" spacing={1}>
+                      <HStack justify="center" spacing={1} tabIndex={0} aria-label={`${shortLabel}: ${description}`}>
                         <Icon as={IconComponent} boxSize={4} color="amethyst.500" />
-                        <Text display={{ base: 'none', md: 'block' }}>
+                        <Text display={{ base: 'none', md: 'block' }} whiteSpace="nowrap" wordBreak="normal">
                           {shortLabel}
                         </Text>
                       </HStack>

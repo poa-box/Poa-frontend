@@ -18,6 +18,7 @@ import { useFlatTasks } from './views/useFlatTasks';
 const TaskBoard = ({
   projectName,
   hideTitleBar,
+  creationHandoff,
   sidebarVisible,
   toggleSidebar,
   isDesktop = true, // Default to desktop to prevent flash
@@ -49,7 +50,7 @@ const TaskBoard = ({
     );
 
   const renderView = () => {
-    if (viewMode === 'list') return <ListView projectName={projectName} allowCreate />;
+    if (viewMode === 'list') return <ListView projectName={projectName} allowCreate creationHandoff={creationHandoff} />;
     if (viewMode === 'gantt' && !isMobile) return <GanttView projectName={projectName} />;
     return renderBoard();
   };

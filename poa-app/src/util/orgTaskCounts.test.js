@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchOrgTaskCounts } from '@/util/orgTaskCounts';
+import { fetchOrgTaskCounts, readOrganizationTaskCounts } from '@/util/orgTaskCounts';
 
 const respond = tasks => ({ ok: true, json: async () => ({ data: { tasks } }) });
 
@@ -85,5 +85,68 @@ describe('directory-qualified task counts', () => {
     await expect(fetchOrgTaskCounts(endpoint, [manager], fetch, { chainId: 100, directory: { ...directory, coverage: { ...directory.coverage, status: 'incomplete' } } }))
       .rejects.toMatchObject({ name: 'PublicDataUnavailable' });
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('organization-scoped active/completed task counts', () => {
+  const orgId = `0x${'ab'.repeat(32)}`;
+  const otherOrgId = `0x${'cd'.repeat(32)}`;
+  const manager = `0x${'12'.repeat(20)}`;
+  const hash = `0x${'ef'.repeat(32)}`;
+  const source = { chainId: 100, endpoint: 'https://counts.invalid/graphql', orgId,
+    indexed: true, snapshot: 'latest', method: 'graph:organization-task-counts' };
+  const meta = { deployment: 'fixture', hasIndexingErrors: false,
+    block: { number: '123', hash, timestamp: '456' } };
+  const scope = { _meta: meta, organization: { id: orgId,
+    taskManager: { id: manager, organization: { id: orgId } } } };
+  const task = (id, status, overrides = {}) => ({ id, status, taskManager: manager,
+    project: { id: `${manager}-project`, deleted: false,
+      taskManager: { id: manager, organization: { id: orgId } } }, ...overrides });
+  const queryFor = (pages) => vi.fn(async (document, variables) => {
+    if (document.includes('OrgTaskCountScope')) return scope;
+    const index = pages.findIndex(page => page.cursor === variables.cursor);
+    const rows = index >= 0 ? pages[index].rows : [];
+    return { _meta: { block: meta.block }, tasks: rows };
+  });
+
+  it('counts all active states, completed work and honest zero while excluding cancelled work', async () => {
+    const query = queryFor([{ cursor: '', rows: [
+      task('1', 'Open'), task('2', 'Assigned'), task('3', 'Submitted'),
+      task('4', 'Completed'), task('5', 'Cancelled'),
+    ] }]);
+    await expect(readOrganizationTaskCounts({ source, taskManager: manager, query })).resolves.toMatchObject({
+      coverage: { status: 'complete' }, counts: { active: 3, completed: 1 },
+      source: { chainId: 100, endpoint: source.endpoint, orgId, contract: manager, snapshot: 'pinned', block: meta.block },
+    });
+    await expect(readOrganizationTaskCounts({ source, taskManager: manager, query: queryFor([{ cursor: '', rows: [] }]) }))
+      .resolves.toMatchObject({ coverage: { status: 'complete' }, counts: { active: 0, completed: 0 } });
+  });
+
+  it('paginates at one pinned block and rejects capped partial coverage', async () => {
+    const query = queryFor([
+      { cursor: '', rows: [task('1', 'Open'), task('2', 'Completed')] },
+      { cursor: '2', rows: [task('3', 'Completed')] },
+    ]);
+    await expect(readOrganizationTaskCounts({ source, taskManager: manager, query, pageSize: 2 }))
+      .resolves.toMatchObject({ coverage: { status: 'complete', pages: 2 }, counts: { active: 1, completed: 2 } });
+    expect(query.mock.calls.filter(([document]) => document.includes('OrgTaskCountPage'))
+      .map(([, variables]) => variables.block)).toEqual([{ hash }, { hash }]);
+
+    await expect(readOrganizationTaskCounts({ source, taskManager: manager,
+      query: queryFor([{ cursor: '', rows: [task('1', 'Open'), task('2', 'Completed')] }]), pageSize: 2, maxPages: 1 }))
+      .rejects.toThrow('INCOMPLETE_SNAPSHOT');
+  });
+
+  it('rejects wrong organization bindings and mismatched task rows instead of returning plausible totals', async () => {
+    const wrongScope = vi.fn(async (document) => document.includes('OrgTaskCountScope')
+      ? { ...scope, organization: { ...scope.organization, id: otherOrgId } }
+      : { _meta: { block: meta.block }, tasks: [] });
+    await expect(readOrganizationTaskCounts({ source, taskManager: manager, query: wrongScope }))
+      .rejects.toThrow('binding unavailable');
+
+    const wrongRow = task('1', 'Open', { project: { ...task('1', 'Open').project,
+      taskManager: { id: manager, organization: { id: otherOrgId } } } });
+    await expect(readOrganizationTaskCounts({ source, taskManager: manager,
+      query: queryFor([{ cursor: '', rows: [wrongRow] }]) })).rejects.toThrow('INCOMPLETE_SNAPSHOT');
   });
 });

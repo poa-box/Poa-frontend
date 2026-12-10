@@ -1,11 +1,97 @@
 import { FETCH_ORG_TASK_COUNT_PAGE } from '@poa-box/core/graph/documents/org';
 import { readIndexedPageFacts } from '@poa-box/core/reads/protocol';
-import { requireCompleteSnapshot } from '@poa-box/core/data/facts';
+import { assertSourceRef, requireCompleteSnapshot } from '@poa-box/core/data/facts';
+import { requireRawUint } from '@poa-box/core/amounts';
 import { getAllSubgraphUrls } from '@/config/networks';
-import { PublicDataUnavailable } from '@/lib/graphql/coreQuery';
+import { createApolloProtocolQuery, PublicDataUnavailable } from '@/lib/graphql/coreQuery';
 
 // Existing Explore totals deliberately count these four visible work states.
 const VISIBLE_STATUSES = new Set(['Open', 'Assigned', 'Submitted', 'Completed']);
+const TASK_STATUSES = new Set([...VISIBLE_STATUSES, 'Cancelled']);
+const taskCountQuery = createApolloProtocolQuery({ fetchPolicy: 'network-only' });
+
+const FETCH_ORG_TASK_COUNT_SCOPE = `query OrgTaskCountScope($orgId: Bytes!) {
+  _meta { deployment hasIndexingErrors block { number hash timestamp } }
+  organization(id: $orgId) {
+    id
+    taskManager { id organization { id } }
+  }
+}`;
+
+const same = (left, right) => typeof left === 'string' && typeof right === 'string'
+  && left.toLowerCase() === right.toLowerCase();
+
+function displayCount(value) {
+  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value.toString();
+}
+
+/** Complete active/completed totals for one explicit organization and TaskManager.
+ * The scope read pins a healthy indexed block before the paginated task stream,
+ * so an empty complete stream is evidence for zero rather than missing data. */
+export async function readOrganizationTaskCounts({ source, taskManager, query = taskCountQuery, pageSize = 1000, maxPages = 100 }) {
+  assertSourceRef(source);
+  if (!source.indexed || source.snapshot !== 'latest' || source.account !== undefined
+      || source.contract !== undefined || !/^0x[\da-f]{64}$/i.test(source.orgId)
+      || !/^0x[\da-f]{40}$/i.test(taskManager) || /^0x0{40}$/i.test(taskManager)) {
+    throw new Error('Organization task count binding unavailable.');
+  }
+
+  const scopeData = await query(FETCH_ORG_TASK_COUNT_SCOPE, { orgId: source.orgId.toLowerCase() }, source);
+  const org = scopeData?.organization;
+  if (!same(org?.id, source.orgId) || !same(org?.taskManager?.id, taskManager)
+      || !same(org?.taskManager?.organization?.id, source.orgId)) {
+    throw new Error('Organization task count binding unavailable.');
+  }
+  const meta = scopeData?._meta;
+  if (meta?.hasIndexingErrors !== false || typeof meta.deployment !== 'string' || !meta.deployment
+      || !/^0x[\da-f]{64}$/i.test(meta.block?.hash)) {
+    throw new Error('Indexed task count snapshot unavailable.');
+  }
+  const pinned = {
+    ...source,
+    contract: taskManager.toLowerCase(),
+    snapshot: 'pinned',
+    block: {
+      number: requireRawUint(meta.block.number),
+      hash: meta.block.hash,
+      ...(meta.block.timestamp != null ? { timestamp: requireRawUint(meta.block.timestamp) } : {}),
+    },
+    observedAt: Math.floor(Date.now() / 1000),
+  };
+  assertSourceRef(pinned);
+
+  const snapshot = await readIndexedPageFacts({
+    source: pinned,
+    document: FETCH_ORG_TASK_COUNT_PAGE,
+    collection: 'tasks',
+    variables: { taskManagers: [taskManager.toLowerCase()] },
+    initialCursor: '',
+    pageSize,
+    maxPages,
+    query,
+    validateRow: (task) => {
+      if (!same(task.taskManager, taskManager) || !TASK_STATUSES.has(task.status)
+          || task.project?.deleted !== false || !same(task.project?.taskManager?.id, taskManager)
+          || !same(task.project?.taskManager?.organization?.id, source.orgId)) {
+        throw new Error('Task count scope unavailable.');
+      }
+    },
+  });
+  const tasks = requireCompleteSnapshot(snapshot, {
+    scope: { chainId: source.chainId, endpoint: source.endpoint, orgId: source.orgId, contract: taskManager },
+    indexed: true,
+    snapshot: 'pinned',
+    block: pinned.block,
+  });
+  let active = 0n;
+  let completed = 0n;
+  for (const task of tasks) {
+    if (task.status === 'Completed') completed++;
+    else if (task.status !== 'Cancelled') active++;
+  }
+  return { source: snapshot.source, coverage: snapshot.coverage, counts: { active: displayCount(active), completed: displayCount(completed) } };
+}
+
 export async function fetchOrgTaskCounts(endpoint, managerIds, fetchImpl = fetch, { chainId, maxPages = 100, directory } = {}) {
   const counts = Object.fromEntries(managerIds.map((id) => [id, { open: 0, total: 0 }]));
   if (!managerIds.length) return counts;

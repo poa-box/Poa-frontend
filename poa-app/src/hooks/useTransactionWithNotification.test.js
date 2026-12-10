@@ -52,6 +52,31 @@ describe('notification identity and source lifecycle', () => {
     expect(fixture.emit).toHaveBeenCalledExactlyOnceWith(options.refreshEvent, { transactionHash: result.txHash });
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('creates no notification until an inline-progress action has a confirmed result', async () => {
+    const receipt = deferred();
+    const indexing = deferred();
+    fixture.wait.mockReturnValue(indexing.promise);
+    const result = raw();
+    const cast = Harness().executeWithNotification(() => receipt.promise, {
+      successMessage: 'Vote cast successfully!', refreshEvent: 'proposal:voted',
+    });
+    expect(fixture.add).not.toHaveBeenCalled();
+    expect(fixture.update).not.toHaveBeenCalled();
+    receipt.resolve(result);
+    expect(await cast).toBe(result);
+    expect(fixture.add).not.toHaveBeenCalled();
+    indexing.resolve();
+    await drain();
+    expect(fixture.add).toHaveBeenCalledExactlyOnceWith('Vote cast successfully!', 'success');
+    expect(fixture.emit).toHaveBeenCalledExactlyOnceWith('proposal:voted', { transactionHash: result.txHash });
+  });
+  it.each(['user_rejected', 'USER_REJECTED'])('leaves an inline cancellation of type %s to the ballot', async category => {
+    const result = { success: false, error: { category } };
+    expect(await Harness().executeWithNotification(async () => result, { notifyOnCancellation: false })).toBe(result);
+    expect(fixture.add).not.toHaveBeenCalled();
+    expect(fixture.update).not.toHaveBeenCalled();
+    expect(fixture.emit).not.toHaveBeenCalled();
+  });
   it.each(['account', 'auth', 'org', 'chain', 'endpoint', 'generation'])('rejects a captured callback after %s changes before it starts', async mode => {
     const old = Harness();
     if (mode === 'account') fixture.auth = { ...fixture.auth, accountAddress: OTHER };

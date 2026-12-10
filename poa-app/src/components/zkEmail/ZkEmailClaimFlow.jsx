@@ -44,6 +44,7 @@ import { buildCommand, buildMailto, prefetchCircuitArtifacts } from '@/lib/zkema
 import SubmissionRecovery from '@/components/account/SubmissionRecovery';
 import EnrollmentRecoveryNotice from '@/components/passkey/EnrollmentRecoveryNotice';
 import SignInModal from '@/components/passkey/SignInModal';
+import { OrgProfileReturnStatus, useOrgProfileReturn } from '@/components/join/OrgProfileReturn';
 import { decodeContractRevert } from '@/lib/errors/contractErrors';
 import { ZkEmailInvitesAbi } from '@poa-box/core/abis/ZkEmailInvites';
 import { claimSubmissionUnconfirmed } from '@/lib/zkemail/claimErrors';
@@ -504,6 +505,9 @@ export default function ZkEmailClaimFlow() {
   const hasClaimTarget = Boolean(claimerAddress);
   const stepsLive = summary.status === 'active' || summary.status === 'degraded';
   const done = step === ZK_CLAIM_STEPS.DONE;
+  // A visitor who signs in here may already belong to the organization.
+  // Preserve a signed-in member's deliberate claim visit and the claim welcome.
+  const profileReturn = useOrgProfileReturn({ enabled: !done, afterSignInOnly: true });
 
   /* ── Post-claim: celebrate, bridge the subgraph indexing gap, then hand off to /profile. ── */
   const [showConfetti, setShowConfetti] = useState(false);
@@ -684,6 +688,8 @@ export default function ZkEmailClaimFlow() {
 
   const enrollmentRecoveryNotice = <EnrollmentRecoveryNotice enrollment={{ hasPendingEnrollment, pendingEnrollment,
     checkPendingEnrollment, isChecking, recoveryError, recoveryStatus, canRestart, restartExistingAccount }} />;
+
+  if (profileReturn) return <OrgProfileReturnStatus result={profileReturn} />;
 
   // Module deployed but no allowlist activated: every claim would revert AllowlistNotActive —
   // say so instead of walking the user through steps that cannot succeed.

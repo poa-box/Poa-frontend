@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Execute the actual component's clock, memo and effect lifecycle with retained hook slots.
 // The repo's node-only test environment has no browser or React DOM renderer.
 const fixture = vi.hoisted(() => ({ slots: [], cursor: 0, effects: [], dirty: false, buttons: [],
-  receiptProps: [], poMembers: 2, leaderboardData: [],
+  receiptProps: [], poMembers: 2, leaderboardData: [], choose: null, passkey: true, recordVote: vi.fn(),
   refresh: vi.fn(), register: vi.fn(), requestRuntime: vi.fn(), readDetail: vi.fn() }));
 vi.mock('react', async original => {
   const actual = await original();
@@ -43,6 +43,10 @@ vi.mock('react', async original => {
 vi.mock('@chakra-ui/react', async () => {
   const { createElement, useState } = await import('react');
   const chakra = (await import('@/test/mockChakra')).mockChakra(fixture.buttons);
+  chakra.RadioGroup = ({ children, onChange }) => {
+    fixture.choose = onChange;
+    return createElement('div', null, children);
+  };
   chakra.useBreakpointValue = () => false;
   chakra.useClipboard = () => ({ onCopy() {}, hasCopied: false });
   chakra.useDisclosure = function useDisclosure() {
@@ -56,9 +60,9 @@ vi.mock('@chakra-ui/react', async () => {
 });
 vi.mock('@chakra-ui/icons', () => ({ LinkIcon: () => null, ChevronDownIcon: () => null,
   ChevronUpIcon: () => null, CheckIcon: () => null }));
-vi.mock('@/context/authState', () => ({ useAuth: () => ({ accountAddress: '0x1111111111111111111111111111111111111111', isAuthHydrated: true, isAuthenticated: true }) }));
+vi.mock('@/context/authState', () => ({ useAuth: () => ({ accountAddress: '0x1111111111111111111111111111111111111111', isAuthHydrated: true, isAuthenticated: true, isPasskeyUser: fixture.passkey }) }));
 vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ userData: { hatIds: [] }, hasMemberRole: true, userDataLoading: false }) }));
-vi.mock('@/context/VotingContext', () => ({ useVotingContext: () => ({ addOptimisticVote() {}, removeOptimisticVote() {},
+vi.mock('@/context/VotingContext', () => ({ useVotingContext: () => ({ addOptimisticVote: fixture.recordVote,
   registerProposalPowerEvidence: fixture.register }) }));
 vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ orgChainId: 100, orgId: 'org', poMembers: fixture.poMembers, leaderboardData: fixture.leaderboardData }) }));
 vi.mock('@/context/Web3ServicesContext', () => ({ useWeb3ServicesContext: () => ({ requestRuntime: fixture.requestRuntime }) }));
@@ -76,7 +80,7 @@ vi.mock('@/components/voting/meters/TurnoutMeter', () => ({ TurnoutMeter: () => 
 vi.mock('@/components/voting/meters/SupportMeter', () => ({ SupportMeter: () => null }));
 vi.mock('@/components/voting/ResultBars', () => ({ ResultBars: () => null }));
 vi.mock('@/components/voting/WeightedBallot', () => ({ WeightedBallot: () => null, weightedPairs: () => { throw new Error('Unexpected cast'); } }));
-vi.mock('@/components/voting/VoteCelebration', () => ({ VoteCelebration: () => null }));
+vi.mock('@/components/voting/VoteCelebration', () => ({ VoteCelebration: () => <div>Your vote is in!</div> }));
 vi.mock('@/components/voting/VoterRoster', () => ({ VoterRoster: () => null }));
 
 import { PollDetail } from '@/components/voting/PollDetail';
@@ -100,7 +104,7 @@ const cleanup = () => { for (const slot of fixture.slots) slot?.cleanup?.(); };
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(START); vi.clearAllMocks();
   fixture.slots = []; fixture.effects = []; fixture.cursor = 0; fixture.buttons.length = 0;
-  fixture.receiptProps = []; fixture.poMembers = 2; fixture.leaderboardData = [];
+  fixture.receiptProps = []; fixture.poMembers = 2; fixture.leaderboardData = []; fixture.passkey = true;
   fixture.refresh.mockResolvedValue(); fixture.readDetail.mockReturnValue(null);
   props = { isOpen: true, onClose: vi.fn(), onVote: vi.fn(), onFinalize: vi.fn().mockResolvedValue({ success: false }),
     contractAddress: '0x2222222222222222222222222222222222222222',
@@ -216,5 +220,118 @@ describe('already-open poll deadline lifecycle', () => {
     expect(fixture.dirty).toBe(true); render();
     expect(button('Cast vote')).toBeUndefined(); expect(button('Count the votes')).toBeDefined();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function selectBallot() {
+  render();
+  fixture.choose('0');
+  render();
+  return button('Cast vote').onClick;
+}
+
+describe('vote signing and confirmation', () => {
+  it('waits for the voting contract before offering the ballot on a deep link', () => {
+    const contractAddress = props.contractAddress;
+    render({ contractAddress: '' });
+    expect(button('Cast vote')).toBeUndefined();
+    render({ contractAddress });
+    expect(button('Cast vote')).toBeDefined();
+  });
+
+  it.each(['Direct Democracy', 'Hybrid'])('waits for the receipt before revealing the outcome in %s', async type => {
+    const signature = deferred();
+    const submission = deferred();
+    const receipt = deferred();
+    props.onVote.mockImplementation(async (_contract, _id, _options, _weights, onState) => {
+      onState('awaiting_signature');
+      await signature.promise;
+      onState('pending');
+      await submission.promise;
+      onState('confirming');
+      return receipt.promise;
+    });
+    render({ poll: { ...props.poll, type } });
+    const cast = selectBallot();
+    const result = cast();
+    await cast();
+    expect(props.onVote).toHaveBeenCalledOnce();
+    expect(render()).toContain('Confirm with your passkey');
+    expect(button('Confirm with your passkey…').isDisabled).toBe(true);
+    for (const [gate, label] of [[signature, 'Sending your vote'], [submission, 'Waiting for your vote to be confirmed']]) {
+      expect(render()).not.toMatch(/Your vote is in|You voted|Provisional results/);
+      expect(fixture.recordVote).not.toHaveBeenCalled();
+      gate.resolve();
+      await Promise.resolve();
+      expect(render()).toContain(label);
+    }
+    expect(fixture.recordVote).not.toHaveBeenCalled();
+    receipt.resolve({ success: true, receipt: { status: 1 } });
+    await result;
+    expect(render()).toContain('Your vote is in!');
+    expect(fixture.recordVote).toHaveBeenCalledExactlyOnceWith('dd-11', expect.objectContaining({ optionIndexes: [0], optionWeights: [100] }));
+  });
+
+  it.each(['wallet cancellation', 'passkey cancellation', 'reverted receipt', 'void result'])('keeps the selected ballot available for retry after %s', async kind => {
+    fixture.passkey = kind !== 'wallet cancellation';
+    const gate = deferred();
+    const cancellation = kind.endsWith('cancellation');
+    props.onVote.mockImplementationOnce(async (_contract, _id, _options, _weights, onState) => {
+      onState(cancellation ? 'awaiting_signature' : 'confirming');
+      return gate.promise;
+    });
+    const result = selectBallot()();
+    if (cancellation) expect(render()).toContain(fixture.passkey ? 'Confirm with your passkey' : 'Confirm in your wallet');
+    gate.resolve(cancellation ? { success: false, error: { category: fixture.passkey ? 'user_rejected' : 'USER_REJECTED' } }
+      : kind === 'void result' ? undefined : { success: false, error: { userMessage: 'The vote failed.' } });
+    await result;
+    expect(render()).toContain(cancellation ? 'Vote signing was cancelled' : kind === 'void result' ? 'Your vote could not be confirmed.' : 'The vote failed.');
+    expect(fixture.recordVote).not.toHaveBeenCalled();
+    expect(button('Cast vote').isDisabled).toBeFalsy();
+    props.onVote.mockResolvedValueOnce({ success: true, receipt: { status: 1 } });
+    await button('Cast vote').onClick();
+    expect(props.onVote).toHaveBeenLastCalledWith(props.contractAddress, '11', [0], [100], expect.any(Function));
+    expect(render()).toContain('Your vote is in!');
+  });
+
+  it('keeps an unknown submission unconfirmed and does not celebrate a late result over a different poll', async () => {
+    props.onVote.mockResolvedValueOnce({ success: false, error: {
+      category: 'submission_unknown', userMessage: 'Check its status before trying again.',
+    } });
+    await selectBallot()();
+    expect(render()).toContain('Check its status before trying again.');
+    expect(button('Cast vote').isDisabled).toBe(true);
+    expect(fixture.recordVote).not.toHaveBeenCalled();
+
+    const tiedToOriginalPoll = deferred();
+    props.onVote.mockReturnValueOnce(tiedToOriginalPoll.promise);
+    render({ poll: { ...props.poll, id: 'dd-12', proposalId: '12' } });
+    const cast = selectBallot()();
+    render({ poll: { ...props.poll, id: 'dd-13', proposalId: '13' } });
+    tiedToOriginalPoll.resolve({ success: true, receipt: { status: 1 } });
+    await cast;
+    expect(render()).not.toContain('Your vote is in!');
+    expect(fixture.recordVote).toHaveBeenCalledExactlyOnceWith('dd-12', expect.any(Object));
+  });
+
+  it('keeps a delayed unknown submission blocked after dismissing and reopening its ballot', async () => {
+    const receipt = deferred();
+    props.onVote.mockReturnValueOnce(receipt.promise);
+    const cast = selectBallot()();
+    render({ isOpen: false });
+    receipt.resolve({ success: false, error: { category: 'submission_unknown', userMessage: 'Check its status before trying again.' } });
+    await cast;
+    render({ isOpen: true });
+    await selectBallot()();
+    expect(button('Cast vote').isDisabled).toBe(true);
+    expect(render()).toContain('Check its status before trying again.');
+    expect(props.onVote).toHaveBeenCalledOnce();
+    expect(fixture.recordVote).not.toHaveBeenCalled();
   });
 });
