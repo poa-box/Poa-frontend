@@ -14,10 +14,18 @@ export * from '@/config/votingVocabularyCore';
  *   executionFailed, executionError, hasExecutableActions)
  */
 export function executionStatus(p = {}) {
-  const isValid = p.isValid !== false;
-  const hasActions = !!(p.executionBatchId || p.executedCallsCount > 0 || p.hasExecutableActions);
-
-  if (!isValid) {
+  // Successful retry events are definitive. Older indexers may retain the
+  // prior executionFailed flag even after ProposalExecuted is indexed.
+  if (p.wasExecuted === true) {
+    return {
+      key: 'applied',
+      label: 'Decision Applied',
+      colorScheme: 'green',
+      explain: "The winning option's action was applied on-chain.",
+      canRetry: false,
+    };
+  }
+  if (p.isValid === false) {
     return {
       // `key` stays 'no_quorum' — callers branch on it — but the member-facing
       // copy must not name a cause `isValid` cannot distinguish (see invalidReason).
@@ -42,29 +50,32 @@ export function executionStatus(p = {}) {
       canRetry: true,
     };
   }
-  if (p.wasExecuted) {
+  if (p.isValid !== true) {
     return {
-      key: 'applied',
-      label: 'Decision Applied',
-      colorScheme: 'green',
-      explain: "The winning option's action was applied on-chain.",
+      key: 'unknown',
+      label: 'Result not verified',
+      colorScheme: 'gray',
+      explain: 'The result and whether an action was applied have not been verified yet.',
       canRetry: false,
     };
   }
-  if (hasActions) {
+  if (p.hasExecutableActions === false) {
     return {
-      key: 'pending',
-      label: 'Pending Execution',
-      colorScheme: 'yellow',
-      explain: 'This decision has an action waiting to be applied — it can be retried.',
-      canRetry: true,
+      key: 'signal',
+      label: 'Signal vote',
+      colorScheme: 'blue',
+      explain: 'This was a sentiment check with no on-chain action.',
+      canRetry: false,
     };
   }
+  // Missing metadata is not evidence that this was a signal vote. A binding
+  // ballot can validly select an empty reject option, even if other options
+  // carry actions. No recorded execution alone never proves a pending action.
   return {
-    key: 'signal',
-    label: 'Signal vote',
-    colorScheme: 'blue',
-    explain: 'This was a sentiment check with no on-chain action.',
+    key: 'not_applied',
+    label: 'No action recorded',
+    colorScheme: 'gray',
+    explain: 'A winning choice was recorded, but no applied action is recorded.',
     canRetry: false,
   };
 }

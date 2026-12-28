@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { indexedParticipationBalance } from '@/lib/voting/rawBalance';
-import { proposalTallyView } from '@/lib/voting/hostProjection';
+import { proposalTallyView, indexedOutcomeFields } from '@/lib/voting/hostProjection';
 
 describe('host voting projection', () => {
   it('retains 1 wei and very large balances without recovering them from display text', () => {
@@ -9,6 +9,14 @@ describe('host voting projection', () => {
       expect(indexedParticipationBalance(raw, asset)).toEqual({ participationTokenBalanceWei: raw, participationTokenBalanceAsset: asset });
     }
     for (const raw of [null, undefined, '1.5', '-1']) expect(indexedParticipationBalance(raw, asset).participationTokenBalanceWei).toBeNull();
+  });
+  it('normalizes older indexer failure latches only after confirmed execution', () => {
+    const failed = { isValid: true, wasExecuted: false, executionFailed: true, executionError: '0x' };
+    expect(indexedOutcomeFields(failed)).toEqual(failed);
+    expect(indexedOutcomeFields({ ...failed, wasExecuted: true })).toEqual({
+      isValid: true, wasExecuted: true, executionFailed: false, executionError: null,
+    });
+    expect(indexedOutcomeFields({})).toMatchObject({ isValid: null, executionFailed: false, executionError: null });
   });
   it('uses class slices, exact rounding, weighted allocations and announced winner provenance', () => {
     const proposal = { proposalId: '4', numOptions: 2, winningOption: '1', isValid: true,

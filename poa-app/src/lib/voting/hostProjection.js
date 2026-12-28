@@ -35,12 +35,37 @@ export function proposalTallyView(proposal, type, classes, thresholdPct, quorum)
   }
 }
 
+/** Later successful execution supersedes a failure latched by older indexers. */
+export function indexedOutcomeFields(row) {
+  return {
+    isValid: row.isValid ?? null,
+    wasExecuted: row.wasExecuted,
+    executionFailed: row.executionFailed === true && row.wasExecuted !== true,
+    executionError: row.wasExecuted === true ? null : row.executionError || null,
+  };
+}
+
 /** Keep optimistic own votes visible, but never call them indexed complete facts. */
 export function mountedProposalView(poll, evidence, account) {
   if (!poll || !evidence) return poll;
+  let resolved = poll;
   try {
+    assertSourceBlock(evidence.detail.source.block, evidence.source.block);
+    requireCompleteSnapshot(evidence.detail, { scope: evidence.source, block: evidence.source.block });
     const row = evidence.detail.data.proposal.value;
     if (row.id !== poll.id || row.proposalId !== String(poll.proposalId)) return poll;
+    const terminal = ['Ended', 'Executed', 'Cleaned'].includes(row.status);
+    // A polled feed may have advanced while this pinned detail was loading.
+    // Never roll a completed feed back to Active or a confirmed action back to
+    // a failed attempt. Conversely, a mounted detail (including an older
+    // deep-linked proposal) can be the first evidence of a remote finalization.
+    if ((poll.isOngoing === false && row.status === 'Active')
+        || (poll.wasExecuted === true && row.wasExecuted !== true)) return poll;
+    if (terminal) {
+      const winningOption = row.winningOption == null ? null : Number(row.winningOption);
+      resolved = { ...poll, status: row.status, isOngoing: false,
+        ...indexedOutcomeFields(row), winningOption };
+    }
     assertSourceBlock(evidence.ballots.source.block, evidence.source.block);
     requireCompleteSnapshot(evidence.ballots, { scope: evidence.source, block: evidence.source.block });
     const votes = [...evidence.ballots.data];
@@ -62,11 +87,11 @@ export function mountedProposalView(poll, evidence, account) {
         rawScore: tally.known ? tally.scores[index] : null, approximate: !tally.complete, tallyUnavailable: !tally.known };
     });
     const indexedOwn = account && votes.find(vote => vote.voter?.toLowerCase() === account.toLowerCase());
-    return { ...poll, votes, options, totalVotes: tally.totalVotes, tallyKnown: tally.known, tallyComplete: tally.complete,
+    return { ...resolved, votes, options, totalVotes: tally.totalVotes, tallyKnown: tally.known, tallyComplete: tally.complete,
       results: tally.results, winningOption: tally.results?.announcedWinningOption ?? null,
       userHasVoted: Boolean(indexedOwn), userVote: indexedOwn ? {
         optionIndexes: indexedOwn.optionIndexes, optionWeights: indexedOwn.optionWeights } : null };
-  } catch { return { ...poll, tallyKnown: false, tallyComplete: false, options: (poll.options || []).map(option => ({
+  } catch { return { ...resolved, tallyKnown: false, tallyComplete: false, options: (resolved.options || []).map(option => ({
     ...option, percentage: null, currentPercentage: null, rawScore: null, approximate: true, tallyUnavailable: true,
   })) }; }
 }

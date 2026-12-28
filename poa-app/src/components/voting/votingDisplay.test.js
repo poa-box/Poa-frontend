@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { countdownFigure, lifecycleVariant, turnoutInputs } from './votingDisplay';
-import { outcomeProblem, outcomeHeadline, turnoutCopy, PRIOR_RULES_NOTE } from '@/config/votingVocabulary';
+import { outcomeProblem, outcomeHeadline, confirmedWinningOption, turnoutCopy, PRIOR_RULES_NOTE } from '@/config/votingVocabulary';
 
 // Fixed clock — these helpers take `now` explicitly so a card can tick.
 const NOW_MS = 1_800_000_000_000;
@@ -80,141 +80,98 @@ describe('lifecycleVariant — ticks with the clock it is given', () => {
   });
 });
 
-describe('outcomeProblem — cards only narrate failures', () => {
+describe('completed decision: recorded result, not a new recount', () => {
   const passed = {
-    isValid: true,
-    winningOption: 0,
-    thresholdPct: 50,
+    isValid: true, wasExecuted: true, winningOption: 0,
+    thresholdPct: 50, quorum: 2,
     options: [{ name: 'Yes', percentage: 100 }, { name: 'No', percentage: 0 }],
+    votes: [{ voter: 'a' }, { voter: 'b' }], tallyComplete: true, tallyKnown: true,
   };
 
-  it('says nothing when the vote passed cleanly', () => {
+  it('recognizes a recorded winner and applied action', () => {
+    expect(confirmedWinningOption(passed)).toBe(0);
     expect(outcomeProblem(passed)).toBeNull();
+    expect(outcomeHeadline(passed)).toBe('Passed — "Yes" won with 100% support');
   });
 
-  it('says nothing when there is no threshold to fall short of', () => {
-    expect(outcomeProblem({ ...passed, thresholdPct: 0 })).toBeNull();
+  it.each([20, 49.6, 50])('does not retroactively fail a valid decision with %s%% support under today’s rule', percentage => {
+    const changed = { ...passed, thresholdPct: 75,
+      options: [{ name: 'Yes', percentage }, { name: 'No', percentage: 100 - percentage }] };
+    expect(outcomeProblem(changed)).toBeNull();
+    expect(confirmedWinningOption(changed)).toBe(0);
+    expect(outcomeHeadline(changed)).toMatch(/^Passed/);
   });
 
-  // `isValid === false` is NOT a quorum flag: the contracts compute it as
-  // (winner's share >= quorum) && (winner > runner-up), so it also covers ties
-  // and a winner below the required share. Never assert "not enough people voted".
-  describe('an invalid result is not automatically a missed quorum', () => {
-    it('says nothing was counted when no option scored', () => {
-      const empty = { ...passed, isValid: false, options: [{ name: 'Yes', percentage: 0 }, { name: 'No', percentage: 0 }] };
-      expect(outcomeProblem(empty)).toBe('No votes were counted, so nothing changed.');
+  it.each([false, undefined])('does not narrate an approximate or unverified percentage (complete=%s)', tallyComplete => {
+    const preview = { ...passed, tallyComplete, options: [{ name: 'Yes', percentage: 0 }] };
+    expect(outcomeProblem(preview)).toBeNull();
+    expect(outcomeHeadline(preview)).toBe('Passed — "Yes" won');
+  });
+
+  it('does not convert unavailable tally data into a false 0% result', () => {
+    const unknown = { ...passed, tallyKnown: false, tallyComplete: false,
+      options: [{ name: 'Yes', percentage: null }] };
+    expect(outcomeProblem(unknown)).toBeNull();
+    expect(outcomeHeadline(unknown)).toBe('Passed — "Yes" won');
+  });
+
+  it('valid empty reject option is a winner, not an applied action or approval of the proposed change', () => {
+    const reject = { ...passed, wasExecuted: false, winningOption: 1,
+      options: [{ name: 'Create project', percentage: 20 }, { name: 'Reject', percentage: 80 }] };
+    expect(confirmedWinningOption(reject)).toBe(1);
+    expect(outcomeProblem(reject)).toBeNull();
+    expect(outcomeHeadline(reject)).toBe('"Reject" won with 80% support');
+  });
+
+  it('valid winner after a failed application is distinct from passed/applied', () => {
+    const failed = { ...passed, wasExecuted: false, executionFailed: true };
+    expect(confirmedWinningOption(failed)).toBe(0);
+    expect(outcomeHeadline(failed)).toBe('"Yes" won with 100% support');
+  });
+
+  it.each([null, undefined, 7])('missing or out-of-range winner is a data gap (%s)', winningOption => {
+    const unknown = { ...passed, winningOption };
+    expect(confirmedWinningOption(unknown)).toBeNull();
+    expect(outcomeProblem(unknown)).toBeNull();
+    expect(outcomeHeadline(unknown)).toBe('Voting complete — result not yet verified');
+  });
+
+  it.each([null, undefined])('unknown validity never confirms a winner (%s)', isValid => {
+    const unknown = { ...passed, wasExecuted: false, isValid };
+    expect(confirmedWinningOption(unknown)).toBeNull();
+    expect(outcomeProblem(unknown)).toBeNull();
+    expect(outcomeHeadline(unknown)).toBe('Voting complete — result not yet verified');
+  });
+
+  it('an invalid result with the zero winner sentinel is never highlighted', () => {
+    const invalid = { ...passed, wasExecuted: false, isValid: false };
+    expect(confirmedWinningOption(invalid)).toBeNull();
+    expect(outcomeProblem(invalid)).toMatch(/didn’t clear/);
+  });
+
+  it('only a complete zero-ballot snapshot proves that no votes were counted', () => {
+    const empty = { ...passed, wasExecuted: false, isValid: false, votes: [],
+      options: [{ name: 'Yes', percentage: 0 }, { name: 'No', percentage: 0 }] };
+    expect(outcomeProblem(empty)).toBe('No votes were counted, so nothing changed.');
+    expect(outcomeProblem({ ...empty, tallyComplete: false })).toMatch(/didn’t clear/);
+  });
+
+  it('only complete, available equal positive tallies establish a tie', () => {
+    const tie = { ...passed, wasExecuted: false, isValid: false,
+      options: [{ name: 'Yes', percentage: 50 }, { name: 'No', percentage: 50 }] };
+    expect(outcomeProblem(tie)).toBe('Tied — no single option won, so nothing changed.');
+    expect(outcomeProblem({ ...tie, tallyComplete: false })).toMatch(/didn’t clear/);
+    expect(outcomeProblem({ ...tie, tallyKnown: false })).toMatch(/didn’t clear/);
+  });
+
+  it.each([[1, 2, 100], [2, 1, 40], [1, 2, 40], [2, 1, 70]])(
+    'never diagnoses historical invalidity from the current quorum/threshold (%s voters, quorum %s, %s%%)',
+    (n, quorum, percentage) => {
+      const invalid = { ...passed, wasExecuted: false, isValid: false, quorum,
+        votes: Array.from({ length: n }, (_, i) => ({ voter: String(i) })),
+        options: [{ name: 'Yes', percentage }, { name: 'No', percentage: 100 - percentage }] };
+      expect(outcomeProblem(invalid)).toBe('This vote didn’t clear the group’s rules, so nothing changed.');
     });
-
-    it('names a tie, which the bars show plainly', () => {
-      const tie = { ...passed, isValid: false, options: [{ name: 'Yes', percentage: 50 }, { name: 'No', percentage: 50 }] };
-      expect(outcomeProblem(tie)).toBe('Tied — no single option won, so nothing changed.');
-    });
-
-    // Turnout cleared the quorum, so the support line is the only rule left
-    // that the leader could have missed.
-    it('names the support line when only it can explain the failure', () => {
-      const short = {
-        ...passed, isValid: false, quorum: 2, votes: [{ voter: '0x1' }, { voter: '0x2' }],
-        options: [{ name: 'Yes', percentage: 40 }, { name: 'No', percentage: 35 }],
-      };
-      expect(outcomeProblem(short)).toBe(
-        'No option reached the support this group requires, so nothing changed.'
-      );
-    });
-
-    // The real Argus case: 1 voter, quorum 2, leader on 100%. The contracts
-    // reject sub-quorum turnout before the support math, and 100% can't have
-    // missed a 50% line — so this is a turnout shortfall, not a support one.
-    it('names the turnout shortfall when the leader clears the support line', () => {
-      const subQuorum = {
-        ...passed, isValid: false, quorum: 2, votes: [{ voter: '0x1' }],
-        options: [{ name: 'Yes', percentage: 100 }, { name: 'No', percentage: 0 }],
-      };
-      expect(outcomeProblem(subQuorum)).toBe(
-        'Not enough of the group voted for this to count, so nothing changed.'
-      );
-    });
-
-    it('stays neutral when both rules could explain it', () => {
-      const both = {
-        ...passed, isValid: false, quorum: 2, votes: [{ voter: '0x1' }],
-        options: [{ name: 'Yes', percentage: 40 }, { name: 'No', percentage: 35 }],
-      };
-      expect(outcomeProblem(both)).toBe(
-        'This vote didn\u2019t clear the group\u2019s rules, so nothing changed.'
-      );
-    });
-
-    // Neither of today's rules fits — the group has changed them since. Naming
-    // either one would be an invention.
-    it('stays neutral when neither rule fits, meaning the rules moved', () => {
-      const moved = {
-        ...passed, isValid: false, quorum: 1, votes: [{ voter: '0x1' }, { voter: '0x2' }],
-        options: [{ name: 'Yes', percentage: 70 }, { name: 'No', percentage: 30 }],
-      };
-      expect(outcomeProblem(moved)).toBe(
-        'This vote didn\u2019t clear the group\u2019s rules, so nothing changed.'
-      );
-    });
-
-    it('never claims a shortfall of either kind with no vote data to judge it', () => {
-      for (const opts of [
-        [{ name: 'A', percentage: 0 }],
-        [{ name: 'A', percentage: 50 }, { name: 'B', percentage: 50 }],
-        [{ name: 'A', percentage: 70 }, { name: 'B', percentage: 30 }],
-      ]) {
-        // No `votes` array → no headcount → no turnout verdict, ever.
-        const reason = outcomeProblem({ ...passed, isValid: false, quorum: 2, options: opts });
-        expect(reason).not.toMatch(/Not enough of the group voted/);
-        expect(reason).not.toMatch(/reached the support/);
-      }
-    });
-  });
-
-  // Reachable with real data: on-chain validity uses the QUORUM share, while
-  // thresholdPct is a separate, higher bar. Test6's hybrid org runs quorum 1 /
-  // threshold 25, so a 20%-share winner is isValid on-chain yet under threshold.
-  it('reports a leader that fell short of the threshold on a VALID proposal', () => {
-    const short = {
-      isValid: true,
-      winningOption: 0,
-      quorum: 1,
-      thresholdPct: 25,
-      options: [
-        { name: 'Option 1', percentage: 20 },
-        { name: 'Option 2', percentage: 18 },
-        { name: 'Option 3', percentage: 17 },
-      ],
-    };
-    expect(outcomeProblem(short)).toBe('Didn’t pass — 20% support, under the 25% needed.');
-  });
-
-  it('passes on the exact threshold', () => {
-    const exact = { ...passed, thresholdPct: 50, options: [{ name: 'Yes', percentage: 50 }] };
-    expect(outcomeProblem(exact)).toBeNull();
-  });
-
-  it('does not let rounding hand the pass seal to a vote that fell short', () => {
-    // 49.6% rounds to "50%" for display but is genuinely under a 50% line.
-    const nearMiss = { ...passed, thresholdPct: 50, options: [{ name: 'Yes', percentage: 49.6 }] };
-    expect(outcomeProblem(nearMiss)).toBe('Didn’t pass — 50% support, under the 50% needed.');
-    // ...and the detail modal's headline must agree with the card.
-    expect(outcomeHeadline(nearMiss)).toMatch(/^Did not pass/);
-  });
-
-  it('agrees with outcomeHeadline on a clean pass', () => {
-    expect(outcomeProblem(passed)).toBeNull();
-    expect(outcomeHeadline(passed)).toMatch(/^Passed/);
-  });
-
-  it('treats an unindexed winner as a data gap, not a failure', () => {
-    expect(outcomeProblem({ ...passed, winningOption: null })).toBeNull();
-    expect(outcomeProblem({ ...passed, winningOption: 7 })).toBeNull();
-  });
-
-  it('treats an unknown isValid as valid, matching executionStatus', () => {
-    expect(outcomeProblem({ ...passed, isValid: undefined })).toBeNull();
-  });
 });
 
 // `p.quorum` is the org's CURRENT rule, so raising it used to retro-fail every
@@ -273,5 +230,7 @@ describe('turnoutInputs — settled tracks the on-chain status, not the deadline
 
   it('reports a no-result proposal so the meter withholds the note', () => {
     expect(turnoutInputs({ ...proposal, isOngoing: false, isValid: false }, 24).hasResult).toBe(false);
+    expect(turnoutInputs({ ...proposal, isOngoing: false, isValid: null }, 24).hasResult).toBe(false);
+    expect(turnoutInputs({ ...proposal, isOngoing: false, wasExecuted: true, isValid: null }, 24).hasResult).toBe(true);
   });
 });

@@ -212,93 +212,60 @@ export const YOU_CAN_OPEN_CHIP = 'You can ✓';
 // ---------------------------------------------------------------------------
 
 /**
- * Plain-language pass/fail line for a completed proposal.
- * @param {object} p - transformed proposal
+ * Only the recorded verdict can confirm a winner. A winner index of zero is
+ * also the contract's no-result sentinel; a preview leader is not a verdict.
+ * Successful execution is stronger evidence than a stale validity flag.
  */
+export function confirmedWinningOption(p = {}) {
+  if (p.isValid !== true && p.wasExecuted !== true) return null;
+  const index = p.winningOption;
+  return Number.isInteger(index) && index >= 0 && p.options?.[index]
+    ? index : null;
+}
+
+/** Plain-language result for a completed proposal, not a second recount. */
 export function outcomeHeadline(p = {}) {
-  // Same three-way `isValid` caveat as outcomeProblem — don't assert a cause.
-  if (p.isValid === false) return `No result — ${invalidReason(p).replace(/, so nothing changed\.$/, '')}`;
-  const win = p.options?.[p.winningOption];
-  if (!win) return 'Voting complete';
-  const raw = Number(win.percentage) || 0;
-  const support = Math.round(raw);
-  // Compare raw, display rounded — and stay in step with outcomeProblem, or the
-  // detail modal would say "Passed" over a card that says "Didn't pass".
-  const passed = !p.thresholdPct || raw >= p.thresholdPct;
-  return passed
-    ? `Passed — "${win.name}" won with ${support}% support`
-    : `Did not pass — "${win.name}" led with ${support}% but fell short`;
+  if (p.isValid === false && p.wasExecuted !== true) {
+    return `No result — ${invalidReason(p).replace(/, so nothing changed\.$/, '')}`;
+  }
+  const index = confirmedWinningOption(p);
+  if (index == null) return 'Voting complete — result not yet verified';
+  const win = p.options[index];
+  // A preview or an unavailable class snapshot cannot prove a support share.
+  // Do not convert missing data into 0%, or judge a historical decision against
+  // today's threshold. A valid winner may also be the empty reject option.
+  const support = p.tallyComplete === true && p.tallyKnown !== false
+    && win.percentage != null && Number.isFinite(Number(win.percentage))
+    ? ` with ${Math.round(Number(win.percentage))}% support` : '';
+  return `${p.wasExecuted === true ? 'Passed — ' : ''}"${win.name}" won${support}`;
 }
 
 /**
- * Why a proposal came back `isValid === false`.
- *
- * `isValid` is a verdict, not a cause. It goes false for FOUR different
- * outcomes: nothing was counted, too few people voted, the top two TIED, or the
- * winner fell under the required share — so naming any one of them outright is
- * a guess. `quorum` IS a minimum voter count (`QuorumSet(uint32)`, and Argus
- * invalidated a 1-voter/100%-support proposal at quorum 2 with only 3 members,
- * which a percentage reading can't explain), and the contracts reject a
- * sub-quorum turnout BEFORE the support math ever runs.
- *
- * Neither the quorum nor the threshold in force AT THE TIME is recorded per
- * proposal, so we name a cause only where today's rules leave exactly one
- * standing: a turnout under quorum whose leader clears the support line can
- * only have failed on turnout, and vice versa. When both fit — or neither,
- * meaning the rules have moved since — say so plainly instead of inventing one.
+ * The recorded validity flag is a verdict, not a failure cause. Overrides,
+ * historical rules and incomplete ballots make today's quorum/threshold
+ * insufficient evidence to diagnose a closed vote.
  */
 export function invalidReason(p) {
-  const shares = (p.options || []).map((o) => Number(o.percentage) || 0);
-  const top = shares.length ? Math.max(...shares) : 0;
-  if (top <= 0) return 'No votes were counted, so nothing changed.';
-  // A tie is the one failure a member can read straight off the bars.
-  if (shares.filter((s) => s === top).length > 1) {
+  const unknown = 'This vote didn’t clear the group’s rules, so nothing changed.';
+  if (p.tallyComplete !== true || p.tallyKnown === false) return unknown;
+  if (Array.isArray(p.votes) && p.votes.length === 0) {
+    return 'No votes were counted, so nothing changed.';
+  }
+  const percentages = (p.options || []).map(o => o.percentage);
+  if (!percentages.length || percentages.some(value => value == null || !Number.isFinite(Number(value)))) {
+    return unknown;
+  }
+  const shares = percentages.map(Number);
+  const top = Math.max(...shares);
+  if (top > 0 && shares.filter(s => s === top).length > 1) {
     return 'Tied — no single option won, so nothing changed.';
   }
-  // Absent votes we claim no turnout cause at all — `totalVotes` is a weight
-  // sum for Direct Democracy, not a headcount, so it can't stand in here.
-  const voted = Array.isArray(p.votes) ? p.votes.length : 0;
-  const quorum = Number(p.quorum) || 0;
-  const threshold = Number(p.thresholdPct) || 0;
-  const turnoutShort = voted > 0 && quorum > 0 && voted < quorum;
-  const supportShort = threshold > 0 && top < threshold;
-  if (turnoutShort && !supportShort) {
-    return 'Not enough of the group voted for this to count, so nothing changed.';
-  }
-  if (supportShort && !turnoutShort) {
-    return 'No option reached the support this group requires, so nothing changed.';
-  }
-  return 'This vote didn\u2019t clear the group\u2019s rules, so nothing changed.';
+  return unknown;
 }
 
-/**
- * Failure sentence for a completed proposal, or null when it passed cleanly.
- *
- * Product direction (Hudson): a card spends a line ONLY when something went
- * wrong. A clean pass is signalled by the green seal beside the winning option
- * in ResultBars — "Passed — X won with 100% support" just re-narrates the bar
- * that is already on screen. The detail modal still gets the full headline
- * (see outcomeHeadline).
- *
- * Two families of failure: the result was never valid on-chain (see
- * invalidReason for why that is not the same as "missed quorum"), or it was
- * valid but the leader fell under this org's pass line.
- */
+/** The completed card annotates recorded invalidity, not a predicted recount. */
 export function outcomeProblem(p = {}) {
-  if (p.isValid === false) return invalidReason(p);
-  const win = p.options?.[p.winningOption];
-  // A winner the subgraph hasn't indexed yet is a data gap, not a failure —
-  // reporting it as one would libel a vote that may well have passed.
-  if (!win) return null;
-  const threshold = Number(p.thresholdPct) || 0;
-  if (threshold <= 0) return null;
-  // Compare the RAW support, display the rounded one: 49.6% against a 50% line
-  // rounds up to "50%" and would otherwise earn the green pass seal.
-  const raw = Number(win.percentage) || 0;
-  if (raw >= threshold) return null;
-  // The bars right above already name the leading option — repeating it here
-  // pushes the numbers, which are the point, past the card's 2-line clamp.
-  return `Didn’t pass — ${Math.round(raw)}% support, under the ${Math.round(threshold)}% needed.`;
+  return p.isValid === false && p.wasExecuted !== true ? invalidReason(p) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -437,6 +404,7 @@ export default {
   STATUS_AWAITING_COUNT,
   YOU_VOTED_CHIP,
   YOU_CAN_OPEN_CHIP,
+  confirmedWinningOption,
   outcomeHeadline,
   outcomeProblem,
   CELEBRATION_HEADLINE,

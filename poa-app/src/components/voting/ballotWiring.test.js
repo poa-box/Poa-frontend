@@ -74,3 +74,19 @@ describe('the Executor.CallFailed decode reaches both failure surfaces', () => {
     expect(vocabulary).not.toContain('${p.executionError}');
   });
 });
+
+describe('completed vote oversight follows recorded evidence', () => {
+  it('never uses the no-result sentinel or preview leader as a confirmed completed winner', () => {
+    const proposalCard = read('components', 'voting', 'ProposalCard.jsx');
+    expect(proposalCard).toContain("variant === 'completed' ? confirmedWinningOption(proposal) : null");
+    expect(proposalCard).toContain('winningIndex={winnerIndex}');
+    expect(pollDetail).toContain('winningIndex={closed ? confirmedWinningOption(poll) : leader?.index}');
+  });
+  it('does not render the organization’s current pass meter on a closed vote', () => {
+    expect(pollDetail).toContain('showResults && !closed && leader && poll.thresholdPct > 0');
+  });
+  it('normalizes successful retries before presenting feed state to any consumer', () => {
+    const context = read('context', 'VotingContext.js');
+    expect(context).toContain('...indexedOutcomeFields(proposal)');
+  });
+});
