@@ -101,6 +101,7 @@ import {
   earlyResultCaption,
   executionStatus,
   outcomeHeadline,
+  confirmedWinningOption,
 } from '@/config/votingVocabulary';
 import { txConfirmed } from '@/lib/voting/txOutcome';
 import { isTransactionCancellation, transactionMemberMessage } from '@/hooks/transactionNotificationLifecycle';
@@ -639,7 +640,7 @@ export function PollDetail({
                 </Box>
               )}
 
-              {/* c. TurnoutMeter (always) + SupportMeter (post-vote/closed only) */}
+              {/* c. Turnout and a live support meter; closed results use the recorded verdict below. */}
               <Box borderRadius="xl" p={4} position="relative" overflow="hidden" zIndex={1}>
                 <GlassBack light />
                 <VStack align="stretch" spacing={4}>
@@ -652,7 +653,7 @@ export function PollDetail({
                     hasResult={turnout.hasResult}
                     variant="full"
                   />
-                  {showResults && leader && poll.thresholdPct > 0 && (
+                  {showResults && !closed && leader && poll.thresholdPct > 0 && (
                     <SupportMeter
                       supportPct={leader.percentage}
                       thresholdPct={poll.thresholdPct}
@@ -837,7 +838,8 @@ export function PollDetail({
                         : null
                     }
                     options={poll.options}
-                    winningIndex={closed ? poll.winningOption : leader?.index}
+                    winningIndex={closed ? confirmedWinningOption(poll) : leader?.index}
+                    winnerConfirmed={closed && confirmedWinningOption(poll) != null}
                     userIndexes={userIndexes}
                     userWeights={userWeights}
                     size="md"
@@ -918,7 +920,7 @@ export function PollDetail({
   );
 }
 
-/** h. Outcome banner — pass/fail headline + execution-status explanation. */
+/** h. Outcome banner — recorded winner + execution-status explanation. */
 function OutcomeBanner({ poll }) {
   const status = executionStatus(poll);
   const headline = outcomeHeadline(poll);

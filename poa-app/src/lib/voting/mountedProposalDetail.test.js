@@ -54,6 +54,62 @@ describe('mounted canonical proposal ballots', () => {
     expect(view.options.map(option => option.percentage)).toEqual([50, 50]);
     expect(input.readClasses).not.toHaveBeenCalled();
   });
+  it('updates a mounted failed attempt from a confirmed successful retry, even if ballots are capped', async () => {
+    const { input, row, poll } = fixture();
+    Object.assign(row, { status: 'Executed', isValid: true, winningOption: '0',
+      wasExecuted: true, executionFailed: true, executionError: '0x' });
+    input.maxPages = 1;
+    const old = { ...poll, status: 'Ended', isOngoing: false, isValid: true, winningOption: 0,
+      wasExecuted: false, executionFailed: true, executionError: '0x' };
+    const evidence = await readMountedProposalDetail(input);
+    expect(evidence.ballots.coverage.status).toBe('incomplete');
+    expect(mountedProposalView(old, evidence, null)).toMatchObject({
+      status: 'Executed', isOngoing: false, isValid: true, winningOption: 0,
+      wasExecuted: true, executionFailed: false, executionError: null,
+      tallyKnown: false, tallyComplete: false,
+    });
+  });
+
+  it('closes a mounted active vote when its independently indexed result arrives', async () => {
+    const { input, row, poll } = fixture();
+    Object.assign(row, { status: 'Ended', isValid: false, winningOption: '0', wasExecuted: false });
+    const evidence = await readMountedProposalDetail(input);
+    const view = mountedProposalView({ ...poll, status: 'Active', isOngoing: true }, evidence, null);
+    expect(view).toMatchObject({ status: 'Ended', isOngoing: false, isValid: false,
+      wasExecuted: false, tallyComplete: true });
+  });
+
+  it('never rolls a newer applied feed back to an older pinned failed attempt', async () => {
+    const { input, row, poll } = fixture();
+    Object.assign(row, { status: 'Ended', isValid: true, winningOption: '0',
+      wasExecuted: false, executionFailed: true, executionError: '0x' });
+    const evidence = await readMountedProposalDetail(input);
+    const newer = { ...poll, status: 'Executed', isOngoing: false, wasExecuted: true,
+      isValid: true, winningOption: 0 };
+    expect(mountedProposalView(newer, evidence, null)).toBe(newer);
+  });
+
+  it('never reopens a known completed feed using a pinned active row', async () => {
+    const { input, row, poll } = fixture();
+    row.status = 'Active';
+    const evidence = await readMountedProposalDetail(input);
+    const newer = { ...poll, status: 'Ended', isOngoing: false, isValid: false };
+    expect(mountedProposalView(newer, evidence, null)).toBe(newer);
+  });
+
+  it('does not promote lifecycle from another proposal or unverified detail source', async () => {
+    const { input, row, poll } = fixture();
+    Object.assign(row, { status: 'Executed', isValid: true, wasExecuted: true, winningOption: '0' });
+    const evidence = await readMountedProposalDetail(input);
+    const active = { ...poll, isOngoing: true, status: 'Active', wasExecuted: false };
+    expect(mountedProposalView({ ...active, proposalId: '10' }, evidence, null).wasExecuted).toBe(false);
+    const wrongBlock = { ...evidence, detail: { ...evidence.detail,
+      source: { ...evidence.detail.source, block: { number: '122', hash } } } };
+    expect(mountedProposalView(active, wrongBlock, null)).toMatchObject({
+      status: 'Active', isOngoing: true, wasExecuted: false, tallyComplete: false,
+    });
+  });
+
   it('requires the exact class emission even when its version matches', async () => {
     const { input, cls, row } = fixture();
     cls.change.id = 'another-emission';

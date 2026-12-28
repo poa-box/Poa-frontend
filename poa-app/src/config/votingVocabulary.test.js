@@ -54,10 +54,22 @@ describe('executionStatus — a failed execution explains itself in English', ()
     expect(failed(undefined).explain).toBe("The winning option's on-chain action failed to run — it can be retried.");
   });
 
-  it('leaves every other lifecycle branch alone', () => {
-    expect(executionStatus({ isValid: true, wasExecuted: true }).key).toBe('applied');
-    expect(executionStatus({ isValid: true }).key).toBe('signal');
+  it('a successful retry takes precedence over an old error still latched in the index', () => {
+    expect(executionStatus({ isValid: true, wasExecuted: true, executionFailed: true, executionError: '0x' }))
+      .toMatchObject({ key: 'applied', canRetry: false });
+    expect(executionStatus({ isValid: false, wasExecuted: true }).key).toBe('applied');
+  });
+
+  it('does not infer a signal vote or pending action from missing metadata or the presence of other executable options', () => {
+    for (const hasExecutableActions of [undefined, true]) {
+      expect(executionStatus({ isValid: true, wasExecuted: false, hasExecutableActions }))
+        .toMatchObject({ key: 'not_applied', canRetry: false });
+    }
+    expect(executionStatus({ isValid: true, hasExecutableActions: false }).key).toBe('signal');
+  });
+
+  it('keeps an unknown verdict distinct from a recorded invalid result', () => {
+    expect(executionStatus({ isValid: null }).key).toBe('unknown');
     expect(executionStatus({ isValid: false }).key).toBe('no_quorum');
-    expect(executionStatus({ isValid: true, hasExecutableActions: true }).key).toBe('pending');
   });
 });

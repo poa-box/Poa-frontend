@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Execute the actual component's clock, memo and effect lifecycle with retained hook slots.
 // The repo's node-only test environment has no browser or React DOM renderer.
 const fixture = vi.hoisted(() => ({ slots: [], cursor: 0, effects: [], dirty: false, buttons: [],
-  receiptProps: [], poMembers: 2, leaderboardData: [], choose: null, passkey: true, recordVote: vi.fn(),
+  receiptProps: [], resultBarsProps: [], supportMeterProps: [], poMembers: 2, leaderboardData: [], choose: null, passkey: true, recordVote: vi.fn(),
   refresh: vi.fn(), register: vi.fn(), requestRuntime: vi.fn(), readDetail: vi.fn() }));
 vi.mock('react', async original => {
   const actual = await original();
@@ -77,8 +77,8 @@ vi.mock('@/lib/graphql/coreQuery', () => ({ apolloProtocolQuery: () => { throw n
 vi.mock('@/components/voting/GlassBack', () => ({ default: () => null }));
 vi.mock('@/components/voting/VotePowerReceipt', () => ({ VotePowerReceipt: props => { fixture.receiptProps.push(props); return null; } }));
 vi.mock('@/components/voting/meters/TurnoutMeter', () => ({ TurnoutMeter: () => null }));
-vi.mock('@/components/voting/meters/SupportMeter', () => ({ SupportMeter: () => null }));
-vi.mock('@/components/voting/ResultBars', () => ({ ResultBars: () => null }));
+vi.mock('@/components/voting/meters/SupportMeter', () => ({ SupportMeter: props => { fixture.supportMeterProps.push(props); return null; } }));
+vi.mock('@/components/voting/ResultBars', () => ({ ResultBars: props => { fixture.resultBarsProps.push(props); return null; } }));
 vi.mock('@/components/voting/WeightedBallot', () => ({ WeightedBallot: () => null, weightedPairs: () => { throw new Error('Unexpected cast'); } }));
 vi.mock('@/components/voting/VoteCelebration', () => ({ VoteCelebration: () => <div>Your vote is in!</div> }));
 vi.mock('@/components/voting/VoterRoster', () => ({ VoterRoster: () => null }));
@@ -104,7 +104,7 @@ const cleanup = () => { for (const slot of fixture.slots) slot?.cleanup?.(); };
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(START); vi.clearAllMocks();
   fixture.slots = []; fixture.effects = []; fixture.cursor = 0; fixture.buttons.length = 0;
-  fixture.receiptProps = []; fixture.poMembers = 2; fixture.leaderboardData = []; fixture.passkey = true;
+  fixture.receiptProps = []; fixture.resultBarsProps = []; fixture.supportMeterProps = []; fixture.poMembers = 2; fixture.leaderboardData = []; fixture.passkey = true;
   fixture.refresh.mockResolvedValue(); fixture.readDetail.mockReturnValue(null);
   props = { isOpen: true, onClose: vi.fn(), onVote: vi.fn(), onFinalize: vi.fn().mockResolvedValue({ success: false }),
     contractAddress: '0x2222222222222222222222222222222222222222',
@@ -220,6 +220,51 @@ describe('already-open poll deadline lifecycle', () => {
     expect(fixture.dirty).toBe(true); render();
     expect(button('Cast vote')).toBeUndefined(); expect(button('Count the votes')).toBeDefined();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('completed vote oversight', () => {
+  function settled(extra = {}) {
+    return { ...props.poll, type: 'Hybrid', status: 'Ended', isOngoing: false, isExpired: true,
+      isValid: true, wasExecuted: false, winningOption: 0, thresholdPct: 90,
+      tallyKnown: false, tallyComplete: false,
+      options: [{ name: 'Create project', percentage: null }, { name: 'Reject', percentage: null }],
+      ...extra };
+  }
+
+  it('renders an earlier failed attempt as failed and a later successful retry as applied, without recounting against today’s rule', () => {
+    const failed = settled({ executionFailed: true, executionError: '0x' });
+    let html = render({ poll: failed });
+    expect(html).toContain('Execution Failed');
+    expect(html).not.toContain('Decision Applied');
+    expect(html).not.toContain('0% support');
+    html = render({ poll: { ...failed, status: 'Executed', wasExecuted: true } });
+    expect(html).toContain('Decision Applied');
+    expect(html).not.toContain('Execution Failed');
+    expect(html).not.toContain('Did not pass');
+    expect(fixture.resultBarsProps.at(-1)).toMatchObject({ winningIndex: 0, winnerConfirmed: true });
+    expect(fixture.supportMeterProps).toHaveLength(0);
+    expect(props.onFinalize).not.toHaveBeenCalled();
+    expect(props.onVote).not.toHaveBeenCalled();
+  });
+
+  it('never highlights the invalid zero winner sentinel or guesses an incomplete tally as zero votes', () => {
+    const html = render({ poll: settled({ isValid: false }) });
+    expect(html).toContain('No result');
+    expect(html).not.toContain('No votes were counted');
+    expect(fixture.resultBarsProps.at(-1)).toMatchObject({ winningIndex: null, winnerConfirmed: false });
+    expect(fixture.supportMeterProps).toHaveLength(0);
+  });
+
+  it('shows a valid reject option as the winner without claiming it applied the proposed action', () => {
+    const html = render({ poll: settled({ winningOption: 1, tallyKnown: true, tallyComplete: true,
+      options: [{ name: 'Create project', percentage: 20 }, { name: 'Reject', percentage: 80 }] }) });
+    expect(html).toContain('Reject&quot; won with 80% support');
+    expect(html).toContain('No action recorded');
+    expect(html).not.toContain('Decision Applied');
+    expect(html).not.toContain('Pending Execution');
+    expect(fixture.resultBarsProps.at(-1)).toMatchObject({ winningIndex: 1, winnerConfirmed: true });
+    expect(fixture.supportMeterProps).toHaveLength(0);
   });
 });
 

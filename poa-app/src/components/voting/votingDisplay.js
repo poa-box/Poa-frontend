@@ -57,7 +57,7 @@ export function turnoutInputs(p, poMembers = 0) {
     // Deliberately not the ticking lifecycle: an awaiting-finalize poll is
     // still Active, and the count ahead of it WILL apply the current quorum.
     settled: !!p && p.isOngoing !== true,
-    hasResult: p?.isValid !== false,
+    hasResult: p?.isValid === true || p?.wasExecuted === true,
   };
 }
 

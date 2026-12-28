@@ -52,6 +52,7 @@ import {
   earlyResultCaption,
   executionStatus,
   outcomeProblem,
+  confirmedWinningOption,
 } from '@/config/votingVocabulary';
 import { useNow } from '@/hooks/useNow';
 import { TurnoutMeter } from './meters/TurnoutMeter';
@@ -266,12 +267,12 @@ export function ProposalCard({
   const userIndexes = proposal.userVote?.optionIndexes || [];
   const userWeights = proposal.userVote?.optionWeights || [];
 
-  // A completed card narrates its outcome ONLY when something went wrong.
-  // `problem === null` gates both the sentence and the seal, so a card can
-  // never show both — nor, absent a data gap, neither.
+  // The recorded verdict, not current rule settings or partial bars,
+  // determines whether a completed card can identify a winner.
   const problem = variant === 'completed' ? outcomeProblem(proposal) : null;
-  const winnerName = proposal.options?.[proposal.winningOption]?.name || null;
-  const winnerConfirmed = variant === 'completed' && problem === null && !!winnerName;
+  const winnerIndex = variant === 'completed' ? confirmedWinningOption(proposal) : null;
+  const winnerName = winnerIndex == null ? null : proposal.options[winnerIndex].name;
+  const winnerConfirmed = winnerIndex != null;
 
   // The plate is aria-hidden and mobile drops the state word, so the card's own
   // label is what a screen reader actually announces (role="button" makes all
@@ -284,7 +285,7 @@ export function ProposalCard({
   const statusAria =
     variant === 'completed'
       ? [
-          problem || (winnerConfirmed ? `passed, “${winnerName}” won` : 'voting complete'),
+          problem || (winnerConfirmed ? `“${winnerName}” won` : 'voting complete'),
           // The execution chip is visual-only; fold its taxonomy in, without
           // repeating it when the problem sentence already says the same thing.
           executionStatus(proposal).key === 'no_quorum' ? null : executionStatus(proposal).label,
@@ -411,7 +412,7 @@ export function ProposalCard({
             <VStack align="stretch" spacing={2}>
               <ResultBars
                 options={proposal.options}
-                winningIndex={proposal.winningOption}
+                winningIndex={winnerIndex}
                 winnerConfirmed={winnerConfirmed}
                 userIndexes={userIndexes}
                 maxRows={2}

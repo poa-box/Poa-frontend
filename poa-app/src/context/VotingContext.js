@@ -14,7 +14,7 @@ import { useSubgraphClient } from '../util/apolloClient';
 import { useUserActive } from '../hooks/useUserActive';
 import { useAuth } from '@/context/authState';
 import { selectClassSnapshot } from '@poa-box/core/graph/documents/voting-classes';
-import { proposalTallyView } from '@/lib/voting/hostProjection';
+import { proposalTallyView, indexedOutcomeFields } from '@/lib/voting/hostProjection';
 import {
     createVotingStateReducer,
     selectVotingState,
@@ -128,10 +128,7 @@ function transformProposal(proposal, votingTypeId, type, thresholdPct = 0, quoru
         startTimestamp: proposal.startTimestamp,
         endTimestamp: proposal.endTimestamp,
         winningOption: winningOptionNum,
-        isValid: proposal.isValid,
-        wasExecuted: proposal.wasExecuted,
-        executionFailed: proposal.executionFailed === true,
-        executionError: proposal.executionError || null,
+        ...indexedOutcomeFields(proposal),
         status: proposal.status,
         isOngoing,
         isExpired,
