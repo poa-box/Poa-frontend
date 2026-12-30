@@ -1,9 +1,9 @@
 import React from 'react';
-import { Box, Text, Flex, Icon, useColorModeValue } from '@chakra-ui/react';
+import { Box, Text, Flex, Icon } from '@chakra-ui/react';
 import { useDrop } from 'react-dnd';
 import { FaTrashAlt } from 'react-icons/fa';
 
-const TrashBin = ({onDeleteProject}) => {
+const TrashBin = () => {
   const [{ canDrop, isOver, projectName }, drop] = useDrop(() => ({
     accept: 'project',
     drop: () => ({ name: 'TrashBin' }),
@@ -20,13 +20,13 @@ const TrashBin = ({onDeleteProject}) => {
   const getBgColor = () => {
     if (isActive) return 'rgba(229, 62, 62, 0.4)'; // Red when active
     if (canDrop) return 'rgba(229, 62, 62, 0.2)'; // Lighter red when can drop
-    return 'whiteAlpha.50'; // Default
+    return 'transparent'; // Default
   };
   
   const getIconColor = () => {
-    if (isActive) return 'red.300';
-    if (canDrop) return 'red.200';
-    return 'gray.400';
+    if (isActive) return 'red.800';
+    if (canDrop) return 'red.700';
+    return 'var(--commons-muted)';
   };
 
   return (
@@ -53,7 +53,7 @@ const TrashBin = ({onDeleteProject}) => {
         />
         <Text 
           align="center" 
-          color={isActive ? "red.200" : "gray.400"}
+          color={getIconColor()} overflowWrap="anywhere"
           fontSize="xs"
           fontWeight={isActive ? "medium" : "normal"}
         >

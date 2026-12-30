@@ -17,7 +17,7 @@ import {
   Select, Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalFooter,
 } from '@chakra-ui/react';
 import { useWeb3 } from '@/hooks/useWeb3Services';
-import { useDataBaseContext } from '@/context/dataBaseContext';
+import { railWidth, projectRowStyle, workspaceHeight } from '@/components/TaskManager/styles/taskBoardStyles';
 import DraggableProject from './DraggableProject';
 import FolderedProjectList from './FolderedProjectList';
 import PulseLoader from '@/components/shared/PulseLoader';
@@ -31,17 +31,6 @@ import { FiLayers, FiBriefcase } from 'react-icons/fi';
 import { PERMISSION_MESSAGES } from '@/util/permissions';
 import { isTaskMine } from '@/util/taskIndicators';
 
-const glassLayerStyle = {
-  position: 'absolute',
-  width: '100%',
-  height: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(0, 0, 0, .85)',
-  border: '1px solid rgba(255, 255, 255, 0.1)',
-  boxShadow: '0 8px 32px rgba(0, 0, 0, 0.2)',
-};
-
 const ProjectSidebar = ({
   projects,
   selectedProject,
@@ -50,6 +39,7 @@ const ProjectSidebar = ({
   onToggleSidebar,
   folders = [],
   foldersReady = true,
+  retryFolders,
   userIsOrganizer = false,
   onEditFolders,
   onSelectAllTasks,
@@ -107,7 +97,7 @@ const ProjectSidebar = ({
     return { myWorkActive: active, myWorkNeedsYou: needsYou };
   }, [projectsData, accountAddress, userData, graphUsername, getTaskActions]);
 
-  const myWorkSubtitle = userDataLoading ? 'Your tasks and reviews' :
+  const myWorkSubtitle = !accountAddress || userDataLoading ? null :
     myWorkActive > 0 || myWorkNeedsYou > 0
       ? [`${myWorkActive} active`, myWorkNeedsYou > 0 ? `${myWorkNeedsYou} needs you` : null]
           .filter(Boolean)
@@ -184,68 +174,38 @@ const ProjectSidebar = ({
   const filteredProjects = useMemo(() => {
     if (!searchTerm) return projects;
     const lower = searchTerm.toLowerCase();
-    return projects.filter((project) => project.name.toLowerCase().includes(lower));
+    return projects.filter((project) => (project.name || project.title || 'Unnamed project').toLowerCase().includes(lower));
   }, [projects, searchTerm]);
 
   return (
-    <Box
-      w="220px"
-      marginRight={0}
-      display="flex"
-      flexDirection="column"
-      bg="transparent"
-      position="relative"
-      zIndex={1}
-      h="calc(100vh - 80px)"
-      overflowY="auto"
-      overflowX="hidden"
-      borderRight="1px solid rgba(255, 255, 255, 0.08)"
-      css={{
-        '&::-webkit-scrollbar': {
-          width: '4px',
-        },
-        '&::-webkit-scrollbar-track': {
-          width: '6px',
-        },
-        '&::-webkit-scrollbar-thumb': {
-          background: 'rgba(255, 255, 255, 0.3)',
-          borderRadius: '24px',
-        },
-      }}
-      transition="width 0.3s ease, transform 0.3s ease"
-    >
-      <div className="glass" style={glassLayerStyle} />
-      
-      {/* Header with gradient effect */}
-      <Flex 
-        direction="column" 
-        align="center" 
-        pt={5} 
-        pb={3} 
-        background="linear-gradient(180deg, rgba(41, 65, 171, 0.4) 0%, rgba(0, 0, 0, 0) 100%)"
-      >
-        <Flex 
-          width="95%" 
-          align="center" 
-          justify="space-between"
-          gap={2}
-          mb={2}
-        >
-          <Heading
-            textAlign="left"
-            fontSize="22px"
-            color="white"
-            letterSpacing="wider"
-            fontWeight="bold"
-            textTransform="uppercase"
-            textShadow="0 0 10px rgba(100, 149, 237, 0.5)"
-            flex="1"
-            minW={0}
-            noOfLines={1}
-          >
+    <Box as="aside" aria-label="Tasks" w={railWidth} h={workspaceHeight} bg="#f6f7fc"
+      display="flex" flexDirection="column" overflowY="auto" overflowX="hidden"
+      borderRight="1px solid var(--commons-line)" pt={3}>
+      <Box px={3}>
+        {onSelectMyWork && (
+          <Flex as="button" type="button" {...projectRowStyle(myWorkSelected)} align="center"
+            gap={3} aria-pressed={myWorkSelected} onClick={onSelectMyWork}>
+            <FiBriefcase size={16} aria-hidden />
+            <Box as="span">
+              My Work
+              {myWorkSubtitle && <Text as="span" display="block" fontSize="xs" color="var(--commons-muted)">{myWorkSubtitle}</Text>}
+            </Box>
+          </Flex>
+        )}
+        {onSelectAllTasks && (
+          <Flex as="button" type="button" {...projectRowStyle(allTasksSelected)} align="center"
+            gap={3} aria-pressed={allTasksSelected} onClick={onSelectAllTasks}>
+            <FiLayers size={16} aria-hidden />
+            All Tasks
+            <Text as="span" ml="auto" color="var(--commons-muted)">{aggregatedTaskCount}</Text>
+          </Flex>
+        )}
+      </Box>
+      <Flex direction="column" pt={4} px={3} pb={1}>
+        <Flex align="center" justify="space-between" mb={2} pl={3}>
+          <Heading as="h2" fontSize="md" fontFamily="var(--commons-heading)" letterSpacing="-0.02em">
             Projects
           </Heading>
-
           <Flex align="center" gap={1} flexShrink={0}>
             {userIsOrganizer && onEditFolders && (
               <Tooltip
@@ -276,167 +236,24 @@ const ProjectSidebar = ({
             />
           </Flex>
         </Flex>
-        
-        {/* Search input */}
-        <InputGroup size="sm" width="95%" mt={1}>
+
+        <InputGroup size="sm">
           <Input
-            placeholder="Search projects..."
+            aria-label="Search projects"
+            placeholder="Search projects"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            bg="whiteAlpha.100"
-            border="1px solid rgba(255, 255, 255, 0.15)"
+            bg="white"
+            borderColor="gray.300"
             borderRadius="md"
-            color="white"
-            _placeholder={{ color: "whiteAlpha.500" }}
-            _hover={{ borderColor: "blue.300" }}
-            _focus={{ borderColor: "blue.400", boxShadow: "0 0 0 1px rgba(66, 153, 225, 0.6)" }}
+            _placeholder={{ color: 'var(--commons-muted)' }}
+            focusBorderColor="var(--commons-link)"
           />
           <InputRightElement pointerEvents="none">
-            <SearchIcon color="whiteAlpha.500" />
+            <SearchIcon color="var(--commons-muted)" />
           </InputRightElement>
         </InputGroup>
       </Flex>
-      
-      <Divider borderColor="whiteAlpha.200" />
-
-      {/* "My Work" personal shortcut. Sits directly above All Tasks with the
-          same system-view treatment. Clicking it pushes ?projectId=__mine__
-          which MainLayout reads to swap in <MyWorkView />. */}
-      {onSelectMyWork && (
-        <Box px={3} pt={3} pb={0}>
-          <Flex
-            role="button"
-            tabIndex={0}
-            aria-pressed={myWorkSelected}
-            onClick={onSelectMyWork}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelectMyWork();
-              }
-            }}
-            align="center"
-            gap={3}
-            p={2.5}
-            borderRadius="md"
-            cursor="pointer"
-            bg={
-              myWorkSelected
-                ? 'linear-gradient(135deg, rgba(56,178,172,0.35) 0%, rgba(159,122,234,0.22) 100%)'
-                : 'linear-gradient(135deg, rgba(56,178,172,0.12) 0%, rgba(159,122,234,0.06) 100%)'
-            }
-            border="1px solid"
-            borderColor={myWorkSelected ? 'teal.300' : 'whiteAlpha.200'}
-            boxShadow={myWorkSelected ? '0 0 0 1px rgba(56,178,172,0.5)' : 'none'}
-            transition="background 0.15s ease, border-color 0.15s ease, transform 0.15s ease"
-            _hover={{ borderColor: 'teal.300', transform: 'translateY(-1px)' }}
-            _focusVisible={{ outline: 'none', boxShadow: '0 0 0 2px rgba(56,178,172,0.7)' }}
-          >
-            <Flex
-              w="32px"
-              h="32px"
-              align="center"
-              justify="center"
-              borderRadius="md"
-              bg="rgba(56,178,172,0.22)"
-              color="teal.100"
-              flexShrink={0}
-            >
-              <FiBriefcase size={16} />
-            </Flex>
-            <Box minW={0} flex="1">
-              <Text fontSize="sm" fontWeight="700" color="white" noOfLines={1}>
-                My Work
-              </Text>
-              <Text fontSize="2xs" color="whiteAlpha.700" noOfLines={1}>
-                {myWorkSubtitle}
-              </Text>
-            </Box>
-          </Flex>
-        </Box>
-      )}
-
-      {/* "All Tasks" cross-project shortcut. Sits above the per-project
-          list with its own visual treatment so it reads as a system view,
-          not just another project. Clicking it pushes ?projectId=__all__
-          which MainLayout reads to swap in <AllTasksView /> in place of
-          the per-project TaskBoardProvider. */}
-      {onSelectAllTasks && (
-        <Box px={3} pt={3} pb={1}>
-          <Flex
-            role="button"
-            tabIndex={0}
-            aria-pressed={allTasksSelected}
-            onClick={onSelectAllTasks}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelectAllTasks();
-              }
-            }}
-            align="center"
-            gap={3}
-            p={2.5}
-            borderRadius="md"
-            cursor="pointer"
-            bg={
-              allTasksSelected
-                ? 'linear-gradient(135deg, rgba(159,122,234,0.35) 0%, rgba(66,153,225,0.25) 100%)'
-                : 'linear-gradient(135deg, rgba(159,122,234,0.12) 0%, rgba(66,153,225,0.08) 100%)'
-            }
-            border="1px solid"
-            borderColor={allTasksSelected ? 'purple.300' : 'whiteAlpha.200'}
-            boxShadow={allTasksSelected ? '0 0 0 1px rgba(159,122,234,0.5)' : 'none'}
-            transition="background 0.15s ease, border-color 0.15s ease, transform 0.15s ease"
-            _hover={{
-              borderColor: 'purple.300',
-              transform: 'translateY(-1px)',
-            }}
-            _focusVisible={{
-              outline: 'none',
-              boxShadow: '0 0 0 2px rgba(159,122,234,0.7)',
-            }}
-          >
-            <Flex
-              w="32px"
-              h="32px"
-              align="center"
-              justify="center"
-              borderRadius="md"
-              bg="rgba(159,122,234,0.25)"
-              color="purple.100"
-              flexShrink={0}
-            >
-              <FiLayers size={16} />
-            </Flex>
-            <Box minW={0} flex="1">
-              <Text fontSize="sm" fontWeight="700" color="white" noOfLines={1}>
-                All Tasks
-              </Text>
-              <Text fontSize="2xs" color="whiteAlpha.700" noOfLines={1}>
-                {aggregatedTaskCount} task{aggregatedTaskCount === 1 ? '' : 's'} · every project
-              </Text>
-            </Box>
-          </Flex>
-        </Box>
-      )}
-
-      {/* Section divider — labels the per-project list so the All Tasks
-          card above reads as a distinct surface, not the first project. */}
-      {onSelectAllTasks && (
-        <Flex align="center" gap={2} px={4} pt={2} pb={1}>
-          <Text
-            fontSize="2xs"
-            color="whiteAlpha.500"
-            fontWeight="700"
-            letterSpacing="widest"
-            textTransform="uppercase"
-          >
-            Projects
-          </Text>
-          <Box flex="1" h="1px" bg="whiteAlpha.100" />
-        </Flex>
-      )}
 
       {/* Projects list.
           - Until `foldersReady`, hold the layout with a small loader so we
@@ -445,14 +262,20 @@ const ProjectSidebar = ({
           - No folders configured → flat list (matches pre-v4 sidebar).
           - Folders present → grouped via FolderedProjectList (existing
             DraggableProject component reused unchanged). */}
-      <Box flexGrow={1} overflowY="auto" p={3}>
+      <Box flexGrow={1} minH="100px" overflowY="auto" px={3} py={2}>
+        {retryFolders && (
+          <Box role="status" color="var(--commons-muted)" fontSize="sm" mb={2}>
+            Couldn’t update folders.{' '}
+            <Button size="sm" variant="link" color="var(--commons-link)" onClick={retryFolders}>Retry</Button>
+          </Box>
+        )}
         {!foldersReady ? (
-          <VStack spacing={3} width="100%" align="center" pt={6}>
+          <VStack spacing={1} width="100%" align="center" pt={6}>
             <PulseLoader size="sm" color="purple.400" />
           </VStack>
         ) : filteredProjects.length === 0 ? (
-          <VStack spacing={3} width="100%" align="center">
-            <Text color="whiteAlpha.600" fontSize="sm" pt={4}>
+          <VStack spacing={1} width="100%" align="center">
+            <Text color="var(--commons-muted)" fontSize="sm" pt={4}>
               {searchTerm ? 'No projects match your search' : 'No projects available'}
             </Text>
           </VStack>
@@ -467,7 +290,7 @@ const ProjectSidebar = ({
             searchTerm={searchTerm}
           />
         ) : (
-          <VStack spacing={3} width="100%" align="center">
+          <VStack spacing={1} width="100%" align="center">
             {filteredProjects.map((project) => {
               const isSelected = selectedProject && project.id === selectedProject.id;
               return (
@@ -483,23 +306,23 @@ const ProjectSidebar = ({
           </VStack>
         )}
       </Box>
-      
-      <Divider borderColor="whiteAlpha.200" mt={2} />
-      
+
+      <Divider borderColor="var(--commons-line)" mt={2} />
+
       {canManageProjects && <Box p={3}>
         <Button size="sm" variant="outline" width="100%" aria-pressed={manageMode}
-          color="white" borderColor="whiteAlpha.500"
-          _hover={{ bg: 'whiteAlpha.200' }}
-          _focusVisible={{ outline: '2px solid', outlineColor: 'amethyst.200', outlineOffset: '2px' }}
+          color="var(--commons-violet)" borderColor="purple.200"
+          _hover={{ bg: 'purple.50' }}
+          _focusVisible={{ outline: '2px solid', outlineColor: 'amethyst.700', outlineOffset: '2px' }}
           onClick={() => { setManageMode(value => !value); setDeleteSelection(''); }}>
           {manageMode ? 'Done managing' : 'Manage projects'}
         </Button>
         {manageMode && <VStack align="stretch" mt={3} spacing={2}>
-          <Text fontSize="xs" color="whiteAlpha.900">Delete a project</Text>
+          <Text fontSize="xs" color="var(--commons-ink)">Delete a project</Text>
           <Select size="sm" aria-label="Project to delete" value={deleteSelection} placeholder="Choose a project"
-            color="white" bg="whiteAlpha.100" borderColor="whiteAlpha.500"
-            _hover={{ borderColor: 'whiteAlpha.800' }}
-            _focusVisible={{ borderColor: 'amethyst.200', boxShadow: '0 0 0 1px var(--chakra-colors-amethyst-200)' }}
+            color="var(--commons-ink)" bg="white" borderColor="gray.300"
+            _hover={{ borderColor: 'gray.500' }}
+            _focusVisible={{ borderColor: 'amethyst.700', boxShadow: '0 0 0 1px var(--chakra-colors-amethyst-200)' }}
             sx={{ option: { color: 'warmGray.900', background: 'white' } }}
             onChange={event => setDeleteSelection(event.target.value)}>
             {projectsData.filter(project => getTaskActions(null, project).deleteProject.state === 'allowed').map(project =>
@@ -523,24 +346,22 @@ const ProjectSidebar = ({
       </Modal>
 
       {/* Create project section */}
-      <Flex direction="column" p={3} bg="whiteAlpha.050">
+      {onOpenCreateModal && <Flex direction="column" p={3} pt={canManageProjects ? 0 : 3}>
         <Button
           data-tour="create-project-btn"
           onClick={handleCreateProject}
           width="100%"
-          size="md"
-          colorScheme="blue"
-          variant="solid"
-          _hover={{
-            transform: "translateY(-2px)",
-            boxShadow: "0 4px 12px rgba(45, 134, 255, 0.4)"
-          }}
+          size="sm"
+          minH="38px"
+          color="white"
+          bg="var(--commons-violet)"
+          _hover={{ bg: 'purple.700' }}
+          _active={{ bg: 'purple.800' }}
           leftIcon={<AddIcon />}
-          transition="transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease"
         >
           Create Project
         </Button>
-      </Flex>
+      </Flex>}
     </Box>
   );
 };

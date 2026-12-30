@@ -81,6 +81,15 @@ describe('fetchWithTimeout', () => {
     expect((await result).name).toBe('AbortError');
   });
 
+  it.each([400, 401, 403, 404, 409, 422])('does not repeat an unchanged query rejected with HTTP %i', status => {
+    expect(shouldRetryNetworkError({ statusCode: status })).toBe(false);
+    expect(shouldRetryNetworkError({ response: { status } })).toBe(false);
+  });
+
+  it.each([408, 425, 429, 500, 502, 503, 504])('still retries transient HTTP %i failures', statusCode => {
+    expect(shouldRetryNetworkError({ statusCode })).toBe(true);
+  });
+
   it('preserves transient network errors for Apollo retry', async () => {
     const networkError = new TypeError('Failed to fetch');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(networkError));

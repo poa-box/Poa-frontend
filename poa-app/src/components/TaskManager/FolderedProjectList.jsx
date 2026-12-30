@@ -118,24 +118,25 @@ function FolderSection({
       <Flex
         align="center"
         py={1.5}
-        pl={`${depth * 12 + 6}px`}
+        pl={1}
         pr={2}
         my={0.5}
         borderRadius="md"
         borderLeft="3px solid"
-        borderLeftColor={isExpanded ? 'purple.300' : 'whiteAlpha.200'}
-        bg={isExpanded ? 'whiteAlpha.50' : 'transparent'}
+        borderLeftColor={isExpanded ? 'var(--commons-violet)' : 'var(--commons-line)'}
+        bg={isExpanded ? 'white' : 'transparent'}
         cursor={hasContent ? 'pointer' : 'default'}
         onClick={() => hasContent && onToggle(node.id)}
         transition="transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease"
-        _hover={hasContent ? { bg: 'whiteAlpha.100' } : undefined}
+        _hover={hasContent ? { bg: 'gray.100' } : undefined}
       >
         <IconButton
-          aria-label={isExpanded ? 'Collapse folder' : 'Expand folder'}
+          aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name || 'Untitled folder'}`}
+          aria-expanded={isExpanded}
           icon={isExpanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
           size="xs"
           variant="ghost"
-          color="whiteAlpha.700"
+          color="var(--commons-muted)"
           isDisabled={!hasContent}
           mr={1}
           onClick={(e) => {
@@ -145,13 +146,13 @@ function FolderSection({
         />
         <Icon
           as={isExpanded ? FaFolderOpen : FaFolder}
-          color={isExpanded ? 'purple.300' : 'gray.400'}
+          color={isExpanded ? 'var(--commons-violet)' : 'var(--commons-muted)'}
           mr={2}
           boxSize={3.5}
           flexShrink={0}
         />
         <Text
-          color="white"
+          color="var(--commons-ink)"
           fontSize="sm"
           fontWeight={isExpanded ? '600' : '500'}
           flex="1"
@@ -169,10 +170,10 @@ function FolderSection({
             px={2}
             py={0.5}
             borderRadius="full"
-            bg="whiteAlpha.100"
-            color="whiteAlpha.700"
+            bg="gray.100"
+            color="var(--commons-muted)"
             border="1px solid"
-            borderColor="whiteAlpha.200"
+            borderColor="var(--commons-line)"
             fontSize="0.65rem"
             fontWeight="500"
           >
@@ -182,7 +183,7 @@ function FolderSection({
       </Flex>
 
       <Collapse in={isExpanded} animateOpacity unmountOnExit>
-        <Box pl={`${depth * 12 + 18}px`} pr={1} py={1}>
+        <Box pl={3} pr={1} py={1}>
           <VStack spacing={1.5} align="stretch">
             {directProjects.map((project) => (
               <DraggableProject

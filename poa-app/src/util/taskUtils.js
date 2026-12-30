@@ -70,14 +70,14 @@ export const COLUMN_TITLES = {
 };
 
 /**
- * Canonical difficulty palette — green.300 / yellow.300 / orange.300 / red.300.
+ * Difficulty dots on Commons task surfaces.
  * Single source of truth for cards, rows, and gantt rows.
  */
 export const DIFFICULTY_COLORS = {
-    easy: '#68D391',
-    medium: '#F6E05E',
-    hard: '#F6AD55',
-    veryhard: '#FC8181',
+    easy: '#248868',
+    medium: '#c48418',
+    hard: '#bf5928',
+    veryhard: '#b42f49',
 };
 
 /**
@@ -101,8 +101,8 @@ export const DIFFICULTY_DOTS = { easy: 1, medium: 2, hard: 3, veryhard: 4 };
  * views (list groupings, gantt bars) can stay visually consistent.
  */
 export const COLUMN_COLORS = {
-    open: '#68D391',       // green.300
-    inProgress: '#9F7AEA', // purple.400
-    inReview: '#F6E05E',   // yellow.300
-    completed: '#A0AEC0',  // gray.400
+    open: '#62c5aa',
+    inProgress: '#dda83c',
+    inReview: '#a78ce6',
+    completed: '#649bdb',
 };

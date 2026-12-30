@@ -298,8 +298,10 @@ describe('createObjectUrlRegistry', () => {
   it('revokes the oldest URL once the cap is exceeded', () => {
     const { reg, revoked } = registry(2);
     const a = reg.create('a', {});
+    expect(reg.peek('a')).toBe(a);
     reg.create('b', {});
     reg.create('c', {});
+    expect(reg.peek('a')).toBeNull();
     expect(reg.size).toBe(2);
     expect(revoked).toEqual([a]);
   });

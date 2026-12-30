@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { treasuryHistorySummary } from '@/components/treasury/historySummary';
+import { treasuryHistorySummary, treasuryActivityDays } from '@/components/treasury/historySummary';
 const TOKEN = `0x${'1'.repeat(40)}`, OTHER = `0x${'2'.repeat(40)}`;
 const assets = [{ chainId: 100, address: TOKEN, decimals: 6, symbol: 'USDC' }, { chainId: 100, address: OTHER, decimals: 18, symbol: 'MiXeD' }];
 const snapshot = data => ({ source: { chainId: 100, endpoint: 'https://index.invalid', method: 'graphql', indexed: true, snapshot: 'pinned', block: { number: '100' } },
@@ -25,4 +25,16 @@ describe('complete asset-separated treasury summary', () => {
     expect(treasuryHistorySummary(undefined, assets).state).toBe('unknown');
     expect(treasuryHistorySummary({ payments: snapshot([]), distributions: snapshot([]) }, assets)).toMatchObject({ state: 'known', paymentCount: 0, distributionCount: 0, assets: [] });
   });
+});
+
+it('plots a single UTC day without dropping small amounts or backdating claims', () => {
+  const asset = { address: 'abc', decimals: 6 };
+  const timestamp = Date.parse('2026-12-28T00:10:00Z') / 1000;
+  const rows = treasuryActivityDays(asset, [
+    { token: 'ABC', receivedAt: timestamp, amount: '1' },
+    { token: 'abc', receivedAt: timestamp, amount: '2' },
+    { token: 'other', receivedAt: timestamp, amount: '99' },
+  ], [{ payoutToken: 'abc', createdAt: timestamp, totalAmount: '1000000', totalClaimed: '200000' }]);
+  expect(rows).toEqual([{ date: '2026-12-28', label: 'Dec 28, 2026', received: 0.000003, distributed: 1 }]);
+  expect(treasuryActivityDays(asset, [], [])).toEqual([]);
 });

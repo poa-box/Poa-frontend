@@ -2,17 +2,13 @@ import React from "react";
 import Link from "next/link";
 import {
   Box,
-  Flex,
   VStack,
   HStack,
   Text,
   Image,
   SimpleGrid,
-  Icon,
   Container,
 } from "@chakra-ui/react";
-import { FaDiscord } from "react-icons/fa";
-import { FaXTwitter } from "react-icons/fa6";
 
 const FooterLinkGroup = ({ title, links }) => (
   <VStack align={["center", "flex-start"]} spacing={2}>
@@ -88,37 +84,9 @@ const Footer = () => (
         bgGradient="linear(to-r, transparent, #9055E8, #E85D85, transparent)"
       />
 
-      <Flex
-        justify="space-between"
-        align="center"
-        flexWrap="wrap"
-        gap={4}
-        direction={["column", "row"]}
-      >
-        <Text fontSize="xs" color="warmGray.500">
-          &copy; {new Date().getFullYear()} Poa &middot; poa.box. All rights reserved.
-        </Text>
-        <HStack spacing={4}>
-          <Link href="https://discord.gg/9SD6u4QjTt" target="_blank" rel="noopener noreferrer">
-            <Icon
-              as={FaDiscord}
-              boxSize={4}
-              color="warmGray.500"
-              _hover={{ color: "warmGray.300" }}
-              transition="color 0.2s"
-            />
-          </Link>
-          <Link href="https://twitter.com/PoaPerpetual" target="_blank" rel="noopener noreferrer">
-            <Icon
-              as={FaXTwitter}
-              boxSize={4}
-              color="warmGray.500"
-              _hover={{ color: "warmGray.300" }}
-              transition="color 0.2s"
-            />
-          </Link>
-        </HStack>
-      </Flex>
+      <Text fontSize="xs" color="warmGray.400" textAlign={["center", "left"]}>
+        &copy; {new Date().getFullYear()} Poa &middot; poa.box. All rights reserved.
+      </Text>
     </Container>
   </Box>
 );

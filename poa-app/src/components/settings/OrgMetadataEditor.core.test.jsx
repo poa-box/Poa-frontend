@@ -7,7 +7,12 @@ import OrgMetadataEditor from '@/components/settings/OrgMetadataEditor';
 import EmailAllowlistEditor, { StatusPlate } from '@/components/settings/EmailAllowlistEditor';
 
 const fixture = vi.hoisted(() => ({ actions: [], client: null, fetchMetadata: null, upload: null, execute: null, writable: null }));
-vi.mock('@chakra-ui/react', async () => (await import('@/test/mockChakra')).mockChakra(fixture.actions));
+vi.mock('@chakra-ui/react', async importOriginal => {
+  const chakra = (await import('@/test/mockChakra')).mockChakra(fixture.actions);
+  // Keep Chakra's real field ID and label associations while capturing save actions.
+  const { Input, FormLabel, FormControl } = await importOriginal();
+  return Object.assign(chakra, { Input, FormLabel, FormControl });
+});
 vi.mock('@chakra-ui/icons', () => ({ CloseIcon: () => null, AddIcon: () => null }));
 vi.mock('react-dropzone', () => ({ useDropzone: () => ({ getRootProps: () => ({}), getInputProps: () => ({}), isDragActive: false }) }));
 vi.mock('@apollo/client', async importOriginal => ({
@@ -37,9 +42,9 @@ beforeEach(() => {
   fixture.writable = vi.fn(() => ({ marker: 'host-contract' }));
 });
 
-function render(flag, symbol = 'MiXeD') {
+function render(flag, symbol = 'MiXeD', links = [], logo = 'retained-logo') {
   return renderToStaticMarkup(<OrgMetadataEditor orgId={orgId} orgChainId={100} currentName="Café"
-    currentDescription="Changed description" currentLinks={[]} currentLogoHash="retained-logo"
+    currentDescription="Changed description" currentLinks={links} currentLogoHash={logo}
     currentHideTreasury={false} currentUseTokenSymbol={flag} currentTokenSymbol={symbol}
     currentTaskPayoutHoursOnly={true} currentTaskPayoutHourlyRate={12.5} />);
 }
@@ -49,6 +54,9 @@ const save = () => fixture.actions.find(action => action.children === 'Save Chan
 describe('settings editor core adapter integration', () => {
   it.each([[undefined, 'MiXeD', 'Shares'], [false, 'MiXeD', 'Shares'], [true, 'MiXeD', 'MiXeD'], [true, '', 'Shares']])(
     'shows and saves the configured reward label (%s, %s)', async (flag, symbol, label) => {
+      // The untouched reward settings come from the raw document on save.
+      const stored = await fixture.fetchMetadata();
+      fixture.fetchMetadata.mockResolvedValue({ ...stored, useTokenSymbol: flag === true, taskPayoutHoursOnly: true, taskPayoutHourlyRate: 12.5 });
       expect(render(flag, symbol)).toContain(`${label} per hour`);
       expect(save()).toBeDefined();
       await save().onClick();
@@ -61,6 +69,32 @@ describe('settings editor core adapter integration', () => {
     },
   );
 
+  it('keeps the saved logo removable while its verified preview is unavailable', () => {
+    const cid = bytes32ToCidV0(ethers.utils.id('missing-logo'));
+    const html = render(false, 'MiXeD', [], cid);
+    expect(html).not.toContain(`/ipfs/${cid}`);
+    expect(fixture.actions.find(action => action.children === 'Remove logo')?.onClick).toBeTypeOf('function');
+  });
+
+  it('distinguishes repeated links and the two background controls', () => {
+    const html = render(false, '', [
+      { name: 'Home', url: 'https://example.org' },
+      { name: 'News', url: 'https://example.org/news' },
+    ]);
+    const inputs = html.match(/<input [^>]*>/g);
+    const ids = inputs.map(input => input.match(/ id="([^"]+)"/)?.[1]).filter(Boolean);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const label of ['Link 1 name', 'Link 1 URL', 'Link 2 name', 'Link 2 URL', 'Choose background color']) {
+      const matches = inputs.filter(input => input.includes(`aria-label="${label}"`));
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toMatch(/ id="[^"]+"/);
+    }
+    expect(html).toContain('aria-label="Remove link 2"');
+    const background = inputs.find(input => input.includes('linear-gradient'));
+    const id = background.match(/ id="([^"]+)"/)[1];
+    expect(html).toMatch(new RegExp(`<label [^>]*for="${id}"[^>]*>Background Color`));
+  });
+
   it('refuses an unreadable metadata base before the editor uploads or sends', async () => {
     fixture.fetchMetadata.mockResolvedValue(null);
     render(false);
@@ -72,6 +106,8 @@ describe('settings editor core adapter integration', () => {
   it('does not present unresolved invitation reads as an empty editable list', () => {
     const html = renderToStaticMarkup(<EmailAllowlistEditor orgId={orgId} orgChainId={100} currentName="Café" />);
     expect(html).toContain('Checking invitation status');
+    expect(html).toContain('aria-label="Invitation type"');
+    expect(html).toContain('aria-label="Email domain"');
     expect(html).toContain('Loading the current invite list');
     const action = fixture.actions.find(item => item.children === 'Save the list');
     expect(action.isDisabled).toBe(true);

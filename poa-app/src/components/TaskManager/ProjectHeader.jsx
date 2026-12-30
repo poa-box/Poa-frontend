@@ -7,15 +7,12 @@ import dynamic from 'next/dynamic';
  */
 
 import {
-  Box,
-  Flex,
-  Text,
   IconButton,
   Tooltip,
   useDisclosure,
 } from '@chakra-ui/react';
 import { InfoIcon } from '@chakra-ui/icons';
-import { FaProjectDiagram } from 'react-icons/fa';
+import TaskViewHeader from '@/components/TaskManager/TaskViewHeader';
 import { useDataBaseContext } from '@/context/dataBaseContext';
 import { usePOContext } from '@/context/POContext';
 import { useProjectContext } from '@/context/ProjectContext';
@@ -36,60 +33,15 @@ const ProjectHeader = ({ projectName, sidebarVisible, toggleSidebar }) => {
 
   return (
     <>
-      <Box
-        bg="purple.300"
-        w="100%"
-        p={2}
-        height="auto"
-      >
-        <Flex align="center" justify="space-between" h="100%">
-          <Flex align="center" h="100%">
-            {!sidebarVisible && (
-              <Tooltip label="Show projects sidebar" placement="right" hasArrow>
-                <IconButton
-                  aria-label="Show projects sidebar"
-                  icon={<FaProjectDiagram size="16px" />}
-                  size="sm"
-                  variant="ghost"
-                  colorScheme="blackAlpha"
-                  mr={2}
-                  onClick={toggleSidebar}
-                  _hover={{
-                    bg: "blackAlpha.200",
-                    transform: "scale(1.1)"
-                  }}
-                  transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-                />
-              </Tooltip>
-            )}
-            <Text
-              fontSize="2xl"
-              fontWeight="bold"
-              color="black"
-              lineHeight="normal"
-            >
-              {projectName}
-            </Text>
-            <Tooltip label="View project info" placement="right" hasArrow>
-              <IconButton
-                aria-label="View project info"
-                icon={<InfoIcon />}
-                size="sm"
-                variant="ghost"
-                colorScheme="blackAlpha"
-                ml={2}
-                onClick={onOpen}
-                _hover={{
-                  bg: "blackAlpha.200",
-                  transform: "scale(1.1)"
-                }}
-                transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-              />
-            </Tooltip>
-          </Flex>
-          <ViewSwitcher isMobile={false} />
-        </Flex>
-      </Box>
+      <TaskViewHeader title={projectName} sidebarVisible={sidebarVisible} toggleSidebar={toggleSidebar}
+        info={(
+          <Tooltip label="View project info" placement="right" hasArrow>
+            <IconButton aria-label="View project info" icon={<InfoIcon />} size="sm"
+              variant="ghost" color="var(--commons-muted)" onClick={onOpen} />
+          </Tooltip>
+        )}>
+        <ViewSwitcher isMobile={false} />
+      </TaskViewHeader>
 
       {/* Mounted only when open so useOrgStructure's query is deferred until first use */}
       <DialogContext.Provider value={{ isOpen, onClose, title: 'Project details' }}>

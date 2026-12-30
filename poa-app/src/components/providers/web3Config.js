@@ -15,6 +15,7 @@ import { defineChain } from 'viem';
 import { base } from 'viem/chains';
 import { NETWORKS } from '@/config/networks';
 import { burnerConnector } from '@/services/e2e/burnerConnector';
+import { E2E_AS } from '@/services/e2e/e2eMode';
 import { deferEmptyCoinbaseProbe } from '@/lib/wallet/coinbaseStartup';
 
 // Base is included for the cash-out withdrawal flow, but intentionally stays
@@ -48,11 +49,14 @@ const transports = Object.fromEntries(
 );
 
 export const wagmiConfig = createConfig({
-  connectors: process.env.NEXT_PUBLIC_E2E_MODE === 'true' ? [burnerConnector()] : connectors.map((connector) => deferEmptyCoinbaseProbe(
-    connector,
-    () => wagmiConfig.state,
-    () => typeof window === 'undefined' ? undefined : window,
-  )),
+  // Wagmi probes registered connectors on startup, even when E2EAutoConnect skips them.
+  connectors: process.env.NEXT_PUBLIC_E2E_MODE === 'true'
+    ? (E2E_AS === 'passkey' ? [] : [burnerConnector()])
+    : connectors.map((connector) => deferEmptyCoinbaseProbe(
+      connector,
+      () => wagmiConfig.state,
+      () => typeof window === 'undefined' ? undefined : window,
+    )),
   chains,
   transports,
   ssr: true,

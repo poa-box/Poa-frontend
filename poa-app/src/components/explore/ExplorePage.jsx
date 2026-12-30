@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
 import { useAccount } from "@/context/WalletContext";
 import { useConnectModal } from "@/context/WalletContext";
@@ -20,6 +21,8 @@ import { useTour } from "@/features/tour";
 import { useGlobalAccount } from "@/hooks/useGlobalAccount";
 import { getNetworkByChainId } from '@/config/networks';
 import { isHiddenOrg } from "@/util/hiddenOrgs";
+
+const SignupModal = dynamic(() => import("@/components/account/SignupModal"), { ssr: false });
 
 const AVATAR_COLORS = [
   ["#F5E6DB", "#8C492E"],
@@ -126,7 +129,7 @@ function OrgCard({ org, onAbout }) {
           <Icon as={FiArrowUpRight} boxSize={5} />
         </Flex>
       </Flex>
-      <Heading as="h3" fontSize="21px" fontWeight="600" letterSpacing="-0.025em" lineHeight="1.3" mb={2}>
+      <Heading as="h2" fontSize="21px" fontWeight="600" letterSpacing="-0.025em" lineHeight="1.3" mb={2}>
         <LinkOverlay as={Link} href={getVisitUrlForOrg(org.id)} overflowWrap="anywhere">
           {org.id}
         </LinkOverlay>
@@ -187,6 +190,7 @@ export default function ExplorePage() {
   const [selectedOrg, setSelectedOrg] = useState(null);
   const [mounted, setMounted] = useState(false);
   const { isOpen, onOpen, onClose } = useDisclosure();
+  const signup = useDisclosure();
   const { isOpen: isSignInOpen, onOpen: onSignInOpen, onClose: onSignInClose } = useDisclosure();
 
   useEffect(() => { setMounted(true); }, []);
@@ -195,10 +199,10 @@ export default function ExplorePage() {
     if (!isAuthHydrated) return { text: "Account", onClick: onSignInOpen };
     if (mounted && isPasskeyUser) return { text: "My Account", onClick: () => router.push("/account") };
     if (!isConnected) return { text: "Connect Wallet", onClick: openConnectModal };
-    if (isAccountLoading) return { text: "Loading...", onClick: () => {} };
-    if (isAccountUnavailable && !hasAccount) return { text: "Retry Account", onClick: refetchAccount };
+    if (isAccountLoading) return { text: "Loading…" };
+    if ((isAccountUnavailable || hasAccount == null) && !hasAccount) return { text: "Retry Account", onClick: refetchAccount };
     if (hasAccount) return { text: "My Account", onClick: () => router.push("/account") };
-    return { text: "Sign Up", onClick: () => {} };
+    return { text: "Sign Up", onClick: signup.onOpen };
   };
 
   const query = searchTerm.trim().toLowerCase();
@@ -206,6 +210,11 @@ export default function ExplorePage() {
   const filteredOrganizations = organizations.filter((org) =>
     org.id.toLowerCase().includes(query) || org.aboutInfo?.description?.toLowerCase().includes(query)
   );
+
+  const totalLabel = `${organizations.length} ${organizations.length === 1 ? "organization" : "organizations"}`;
+  const resultCount = isComplete
+    ? (query ? `${filteredOrganizations.length} of ${totalLabel}` : totalLabel)
+    : `${filteredOrganizations.length} available`;
 
   const openAbout = (org) => {
     setSelectedOrg(org);
@@ -225,38 +234,22 @@ export default function ExplorePage() {
           mounted={mounted} isAuthHydrated={isAuthHydrated} isPasskeyUser={isPasskeyUser} isConnected={isConnected}
           isAuthenticated={isAuthenticated} accountMenuItem={getAccountMenuItem()} onSignInOpen={onSignInOpen}
         />
+        {signup.isOpen && <SignupModal isOpen onClose={signup.onClose} />}
         <SignInModal isOpen={isSignInOpen} onClose={onSignInClose} />
 
-        <Container as="main" maxW="1160px" px={{ base: 5, md: 8 }} pt={{ base: "116px", md: "152px" }} pb={{ base: 12, md: 20 }}>
-          <Box as="header" mb={{ base: 9, md: 12 }}>
-            <HStack spacing={2.5} mb={4}>
-              <Box w="7px" h="7px" borderRadius="full" bg="coral.500" aria-hidden="true" />
-              <Text fontFamily="mono" fontSize="11px" letterSpacing="0.12em" textTransform="uppercase" color="warmGray.600">
-                Explore
-              </Text>
-            </HStack>
-            <Heading
-              as="h1" fontFamily="'Archivo', sans-serif" fontSize={{ base: "40px", sm: "52px", md: "64px" }}
-              fontWeight="550" lineHeight="1.08" letterSpacing="-0.045em" mb={4}
-            >
-              Find your people.
-            </Heading>
-            <Text fontSize={{ base: "15px", md: "17px" }} color="warmGray.600" lineHeight="1.6">
-              Community-owned. Built together.
-            </Text>
-          </Box>
-
+        <Container as="main" maxW="1160px" px={{ base: 5, md: 8 }} pt={{ base: 24, md: 28 }} pb={{ base: 12, md: 20 }}>
           <Box as="section" aria-labelledby="organizations-heading" aria-busy={isOrgsLoading}>
             <Flex
-              direction={{ base: "column-reverse", md: "row" }} align={{ base: "stretch", md: "center" }}
-              justify="space-between" gap={5} pb={5} mb={6} borderBottom="1px solid" borderColor="warmGray.200"
+              direction={{ base: "column", md: "row" }} align={{ base: "stretch", md: "center" }}
+              justify="space-between" gap={4} mb={4}
             >
-              <HStack spacing={2.5}>
-                <Heading as="h2" id="organizations-heading" fontSize="15px" fontWeight="600">Organizations</Heading>
-                <Text role="status" fontFamily="mono" fontSize="12px" color="warmGray.600">
-                  {isOrgsLoading ? "Loading…" : isComplete ? (query ? `${filteredOrganizations.length} of ${organizations.length}` : organizations.length) : `${filteredOrganizations.length} available`}
-                </Text>
-              </HStack>
+              <Heading
+                as="h1" id="organizations-heading" fontFamily="'Archivo', sans-serif"
+                fontSize={{ base: "2xl", md: "3xl", lg: "4xl" }} fontWeight="600"
+                lineHeight="1.2" letterSpacing="-0.03em"
+              >
+                Find your people.
+              </Heading>
               <InputGroup w={{ base: "100%", md: "320px" }}>
                 <InputLeftElement h="44px" pointerEvents="none" color="warmGray.500">
                   <Icon as={FiSearch} boxSize="17px" />
@@ -281,6 +274,9 @@ export default function ExplorePage() {
               </InputGroup>
             </Flex>
 
+            <Text role="status" fontSize="sm" color="warmGray.700" mb={3}>
+              {isOrgsLoading ? "Loading…" : resultCount}
+            </Text>
             {!isComplete && (!isOrgsLoading || organizations.length > 0) && (
               <HStack mb={6} spacing={3} role="status">
                 <Text fontSize="14px" color="warmGray.600">
@@ -289,7 +285,7 @@ export default function ExplorePage() {
                 <Button size="sm" variant="outline" onClick={refetch} isLoading={isOrgsLoading}>Try again</Button>
               </HStack>
             )}
-            {isOrgsLoading && organizations.length === 0 ? (
+            {isOrgsLoading && filteredOrganizations.length === 0 ? (
               <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
                 {Array.from({ length: 6 }, (_, index) => <OrgSkeleton key={index} />)}
               </SimpleGrid>
@@ -304,7 +300,7 @@ export default function ExplorePage() {
                 <Flex w="48px" h="48px" align="center" justify="center" bg="warmGray.100" borderRadius="full" mb={5} color="warmGray.600">
                   <Icon as={FiSearch} boxSize={5} aria-hidden="true" />
                 </Flex>
-                <Heading as="h3" fontSize="20px" fontWeight="600" mb={2}>
+                <Heading as="h2" fontSize="20px" fontWeight="600" mb={2}>
                   {!isComplete ? "Organizations unavailable" : query ? "No matches yet" : "No organizations yet"}
                 </Heading>
                 <Text fontSize="14px" color="warmGray.600" mb={5}>

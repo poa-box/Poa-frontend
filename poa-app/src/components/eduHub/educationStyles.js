@@ -1,4 +1,4 @@
-import { glassLayerStyle, inputStyles } from '@/components/shared/glassStyles';
+import { inputStyles } from '@/components/shared/glassStyles';
 
 // Match the dark task and voting dialogs while sharing their form controls.
 export const educationDialogStyle = {
@@ -20,8 +20,17 @@ export const educationFieldStyle = {
 };
 
 export const educationCardStyle = {
-  bg: glassLayerStyle.backgroundColor,
-  border: '1px solid rgba(255, 255, 255, 0.14)',
-  borderRadius: '2xl',
+  bg: 'white',
+  border: '1px solid var(--commons-line)',
+  borderRadius: '14px',
+  color: 'var(--commons-ink)',
+};
+
+export const learningActionStyle = {
+  variant: 'solid',
+  bg: 'var(--commons-violet)',
   color: 'white',
+  fontWeight: 'semibold',
+  _hover: { bg: 'purple.700' },
+  _active: { bg: 'purple.800' },
 };

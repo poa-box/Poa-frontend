@@ -50,8 +50,8 @@ describe('executionStatus — a failed execution explains itself in English', ()
   });
 
   it('keeps the generic line when there is no reason at all', () => {
-    expect(failed(null).explain).toBe("The winning option's on-chain action failed to run — it can be retried.");
-    expect(failed(undefined).explain).toBe("The winning option's on-chain action failed to run — it can be retried.");
+    expect(failed(null).explain).toBe("The winning action failed. It can be retried.");
+    expect(failed(undefined).explain).toBe("The winning action failed. It can be retried.");
   });
 
   it('a successful retry takes precedence over an old error still latched in the index', () => {

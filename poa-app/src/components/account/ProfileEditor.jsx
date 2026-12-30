@@ -1,192 +1,227 @@
-/**
- * ProfileEditor
- * Edit form for user profile metadata (bio, avatar, GitHub, website).
- * Handles IPFS upload + on-chain setProfileMetadata for both EOA and passkey users.
- */
-
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  VStack,
-  HStack,
-  FormControl,
-  FormLabel,
-  Input,
-  Textarea,
-  Button,
-  Text,
-  Alert,
-  AlertIcon,
-  Spinner,
-  Divider,
-  useToast,
+  VStack, HStack, SimpleGrid, FormControl, FormLabel, FormErrorMessage,
+  Input, Textarea, Button, Text, Alert, AlertIcon, useToast,
 } from '@chakra-ui/react';
+import { requireValidUsername } from '@poa-box/core/validation';
 import { useProfileUpdate } from '@/hooks/useProfileUpdate';
+import { useWeb3 } from '@/hooks/useWeb3Services';
+import { notificationIdentity, transactionMemberMessage } from '@/hooks/transactionNotificationLifecycle';
 import { useAuth } from '@/context/authState';
-import { useRef } from 'react';
+import { usePOContext } from '@/context/POContext';
+import { RefreshEvent } from '@/context/RefreshContext';
 import AvatarUpload from '@/components/account/AvatarUpload';
+import EditProfileModal from '@/components/profile/EditProfileModal';
 
+const PROFILE_FIELDS = ['bio', 'avatar', 'github', 'twitter', 'website'];
 const STEP_LABELS = {
-  idle: '',
-  uploading: 'Saving your profile...',
-  building: 'Building transaction...',
-  signing: 'Sign to confirm...',
-  submitting: 'Submitting...',
-  confirming: 'Confirming...',
-  success: 'Profile updated!',
-  error: 'Something went wrong.',
+  uploading: 'Saving your profile…',
+  signing: 'Confirm to save…',
+  submitting: 'Submitting…',
+  confirming: 'Confirming…',
 };
 
-const ProfileEditor = ({ currentMetadata, onSuccess }) => {
-  const toast = useToast();
-  const { updateProfile, isUpdating, error, step } = useProfileUpdate();
+function usernameError(name) {
+  try {
+    requireValidUsername(name);
+    return '';
+  } catch {
+    return 'Use 3–32 letters, numbers or underscores.';
+  }
+}
+
+// Keep the write hooks mounted after the dialog closes so both indexed refreshes
+// reach account readers. A session or organization switch discards the whole draft.
+export default function ProfileEditor(props) {
   const auth = useAuth();
-  const currentIdentity = useRef(null);
-  currentIdentity.current = `${auth.accountAddress}:${auth.authType}:${auth.sessionGeneration}`;
+  const po = usePOContext();
+  return <ProfileForm key={notificationIdentity({ auth, po })} auth={auth} {...props} />;
+}
 
-  const [bio, setBio] = useState('');
-  const [github, setGithub] = useState('');
-  const [twitter, setTwitter] = useState('');
-  const [website, setWebsite] = useState('');
-  const [avatarCid, setAvatarCid] = useState('');
-  const [avatarPreview, setAvatarPreview] = useState(null);
-
-  // Initialize form with current metadata
+function ProfileForm({ auth, account, onUsernameChange, isOpen, onClose }) {
+  const { globalUsername, profileMetadata, hasAccount, isLoading, isUnavailable, refetchAccount, applyConfirmedProfile } = account;
+  const { user, executeWithNotification, isReady, getNotReadyMessage } = useWeb3();
+  const { updateProfile, step } = useProfileUpdate();
+  const toast = useToast();
+  const mounted = useRef(true);
   useEffect(() => {
-    if (currentMetadata) {
-      setBio(currentMetadata.bio || '');
-      setGithub(currentMetadata.github || '');
-      setTwitter(currentMetadata.twitter || '');
-      setWebsite(currentMetadata.website || '');
-      setAvatarCid(currentMetadata.avatar || '');
-      setAvatarPreview(null);
-    }
-  }, [currentMetadata]);
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const isCurrent = () => mounted.current && auth.isSessionCurrent?.() !== false;
+
+  // Overlay just the edited fields. A username refresh can arrive while another
+  // field is still being saved, or after the member has started a new draft.
+  const [draft, setDraft] = useState({});
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const [error, setError] = useState('');
+
+  const originalName = globalUsername ?? '';
+  const savedValue = key => typeof profileMetadata?.[key] === 'string' ? profileMetadata[key] : '';
+  const value = key => draft[key] ?? savedValue(key);
+  const username = draft.username ?? originalName;
+  const newName = username.trim();
+  const rename = newName !== originalName;
+  const invalidName = rename && usernameError(newName);
+  const editProfile = PROFILE_FIELDS.some(key => draft[key] !== undefined && draft[key].trim() !== savedValue(key));
+  const unavailable = isUnavailable || hasAccount !== true || !auth.accountAddress || auth.isAuthHydrated === false;
+  const disabled = saving || unavailable || isLoading;
+  const canSave = !disabled && !invalidName && (rename || editProfile);
+
+  const edit = changes => {
+    setError('');
+    setDraft(previous => ({ ...previous, ...changes }));
+  };
+  const field = key => ({
+    value: value(key),
+    onChange: event => edit({ [key]: event.target.value }),
+    isDisabled: disabled,
+  });
+  const close = () => {
+    if (submitting.current) return;
+    setDraft({});
+    setError('');
+    onClose();
+  };
 
   const handleSubmit = async () => {
-    const identity = currentIdentity.current;
+    if (!canSave || submitting.current || !isCurrent()) return;
+    if (rename && (!user || !isReady)) {
+      setError(getNotReadyMessage());
+      return;
+    }
+    submitting.current = true;
+    setSaving(true);
+    setError('');
+    let renamed = false;
     try {
-      const profileData = {};
-      if (bio.trim()) profileData.bio = bio.trim();
-      if (avatarCid) profileData.avatar = avatarCid;
-      if (github.trim()) profileData.github = github.trim();
-      if (twitter.trim()) profileData.twitter = twitter.trim();
-      if (website.trim()) profileData.website = website.trim();
+      // The username and profile can live on different registrations. Commit
+      // the name first and remember it even if the second confirmation fails.
+      if (rename) {
+        let writeSource;
+        const result = await executeWithNotification(
+          () => user.changeUsername(newName, { onWriteSource: source => { writeSource = source; } }),
+          {
+            pendingMessage: 'Updating username…',
+            successMessage: 'Username updated',
+            errorMessage: 'Your username could not be saved. Please try again.',
+            refreshEvent: RefreshEvent.USERNAME_CHANGED,
+            refreshData: { address: auth.accountAddress },
+            writeSource: () => writeSource,
+          }
+        );
+        if (!isCurrent()) return;
+        if (!result?.success) {
+          setError(transactionMemberMessage(result?.error, 'Your username could not be saved. Please try again.'));
+          return;
+        }
+        renamed = true;
+        applyConfirmedProfile({ username: newName });
+        // A delayed read may still return the old name. Only unsaved fields
+        // belong in the draft if the second confirmation needs a retry.
+        setDraft(previous => ({ ...previous, username: undefined }));
+        onUsernameChange?.(newName);
+      }
 
-      await updateProfile(profileData);
-
-      if (identity !== currentIdentity.current || auth.isSessionCurrent?.() === false) return;
-      toast({
-        title: 'Profile updated',
-        description: 'Your profile has been saved.',
-        status: 'success',
-        duration: 5000,
-        isClosable: true,
-      });
-
-      if (onSuccess) onSuccess();
-    } catch (err) {
-      if (identity !== currentIdentity.current || auth.isSessionCurrent?.() === false) return;
-      toast({
-        title: 'Profile update failed',
-        description: err.message || 'Unknown error',
-        status: 'error',
-        duration: 8000,
-        isClosable: true,
-      });
+      if (editProfile) {
+        const profile = Object.fromEntries(PROFILE_FIELDS.map(key => [key, value(key).trim()]).filter(([, text]) => text));
+        await updateProfile(profile);
+        if (!isCurrent()) return;
+        applyConfirmedProfile({ profileMetadata: profile });
+        toast({ title: 'Profile updated', status: 'success', duration: 4000, isClosable: true });
+      }
+      setDraft({});
+      onClose?.();
+    } catch (cause) {
+      if (!isCurrent()) return;
+      const message = cause?.message || 'Your profile could not be saved. Please try again.';
+      setError(renamed ? `Your username was saved. ${message}` : message);
+    } finally {
+      submitting.current = false;
+      if (isCurrent()) setSaving(false);
     }
   };
 
-  const hasChanges = (
-    (bio.trim() || '') !== (currentMetadata?.bio || '') ||
-    (avatarCid || '') !== (currentMetadata?.avatar || '') ||
-    (github.trim() || '') !== (currentMetadata?.github || '') ||
-    (twitter.trim() || '') !== (currentMetadata?.twitter || '') ||
-    (website.trim() || '') !== (currentMetadata?.website || '')
-  );
-
-  return (
+  const fields = (
     <VStack spacing={4} align="stretch">
-      <VStack spacing={2}>
+      <HStack spacing={{ base: 3, md: 6 }} align="center">
         <AvatarUpload
-          avatarCid={avatarCid}
-          localPreview={avatarPreview}
-          onUpload={(cid, preview) => { setAvatarCid(cid); setAvatarPreview(preview); }}
-          onRemove={() => { setAvatarCid(''); setAvatarPreview(null); }}
-          isDisabled={isUpdating}
+          avatarCid={value('avatar')}
+          localPreview={draft.preview}
+          onUpload={(avatar, preview) => edit({ avatar, preview })}
+          onRemove={() => edit({ avatar: '', preview: null })}
+          isDisabled={disabled}
         />
-      </VStack>
-
-      <Divider borderColor="whiteAlpha.200" />
-
+        <FormControl isInvalid={!!invalidName} minW={0}>
+          <FormLabel fontSize="sm">Username</FormLabel>
+          <Input
+            value={username}
+            onChange={event => edit({ username: event.target.value })}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            isDisabled={disabled}
+          />
+          <FormErrorMessage>{invalidName}</FormErrorMessage>
+        </FormControl>
+      </HStack>
       <FormControl>
-        <FormLabel fontSize="sm" color="gray.400">Bio</FormLabel>
-        <Textarea
-          value={bio}
-          onChange={(e) => setBio(e.target.value)}
-          placeholder="Tell us about yourself..."
-          maxLength={280}
-          rows={3}
-          isDisabled={isUpdating}
-        />
-        <Text fontSize="xs" color="gray.500" mt={1}>{bio.length}/280</Text>
-      </FormControl>
-
-      <FormControl>
-        <FormLabel fontSize="sm" color="gray.400">GitHub</FormLabel>
-        <Input
-          value={github}
-          onChange={(e) => setGithub(e.target.value)}
-          placeholder="username"
-          isDisabled={isUpdating}
-        />
-      </FormControl>
-
-      <FormControl>
-        <FormLabel fontSize="sm" color="gray.400">Twitter / X</FormLabel>
-        <Input
-          value={twitter}
-          onChange={(e) => setTwitter(e.target.value)}
-          placeholder="@username"
-          isDisabled={isUpdating}
-        />
-      </FormControl>
-
-      <FormControl>
-        <FormLabel fontSize="sm" color="gray.400">Website</FormLabel>
-        <Input
-          value={website}
-          onChange={(e) => setWebsite(e.target.value)}
-          placeholder="https://..."
-          isDisabled={isUpdating}
-        />
-      </FormControl>
-
-      {error && (
-        <Alert status="error" borderRadius="md" fontSize="sm">
-          <AlertIcon />
-          {error.message || 'Failed to update profile'}
-        </Alert>
-      )}
-
-      {isUpdating && step !== 'idle' && (
-        <HStack spacing={2}>
-          <Spinner size="sm" color="purple.400" />
-          <Text fontSize="sm" color="gray.400">{STEP_LABELS[step]}</Text>
+        <HStack justify="space-between" mb={2}>
+          <FormLabel fontSize="sm" mb={0}>Bio</FormLabel>
+          <Text fontSize="xs" color="var(--profile-muted, var(--chakra-colors-gray-400))">{value('bio').length}/280</Text>
         </HStack>
-      )}
-
-      <Button
-        colorScheme="purple"
-        onClick={handleSubmit}
-        isLoading={isUpdating}
-        loadingText="Saving..."
-        isDisabled={!hasChanges || isUpdating}
-        size="md"
-      >
-        Save Profile
-      </Button>
+        <Textarea {...field('bio')} placeholder="Tell us about yourself…" maxLength={280} rows={3} />
+      </FormControl>
+      <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4}>
+        <FormControl>
+          <FormLabel fontSize="sm">GitHub</FormLabel>
+          <Input {...field('github')} placeholder="username" />
+        </FormControl>
+        <FormControl>
+          <FormLabel fontSize="sm">Twitter / X</FormLabel>
+          <Input {...field('twitter')} placeholder="@username" />
+        </FormControl>
+      </SimpleGrid>
+      <FormControl>
+        <FormLabel fontSize="sm">Website</FormLabel>
+        <Input {...field('website')} placeholder="https://…" />
+      </FormControl>
     </VStack>
   );
-};
 
-export default ProfileEditor;
+  const actions = (
+    <VStack align="stretch" w="full" spacing={3}>
+      {unavailable && !isLoading && onClose ? (
+        <Alert status="warning" borderRadius="md" fontSize="sm">
+          <AlertIcon />Profile details are unavailable.
+          <Button ml="auto" size="sm" onClick={refetchAccount}>Try again</Button>
+        </Alert>
+      ) : error ? (
+        <Alert status="error" borderRadius="md" fontSize="sm"><AlertIcon />{error}</Alert>
+      ) : rename && editProfile && !invalidName && (
+        <Text fontSize="sm">You may need to confirm your username and profile separately.</Text>
+      )}
+      <HStack justify="flex-end">
+        {onClose && <Button variant="ghost" isDisabled={saving} onClick={close}>Cancel</Button>}
+        <Button
+          colorScheme="purple"
+          onClick={handleSubmit}
+          isLoading={saving}
+          loadingText={STEP_LABELS[step] || 'Saving…'}
+          isDisabled={!canSave}
+        >
+          Save changes
+        </Button>
+      </HStack>
+    </VStack>
+  );
+
+  return onClose ? (
+    <EditProfileModal isOpen={isOpen} onClose={close} isSaving={saving} actions={actions}>
+      {fields}
+    </EditProfileModal>
+  ) : (
+    <VStack spacing={5} align="stretch">{fields}{actions}</VStack>
+  );
+}

@@ -9,10 +9,10 @@ const light = {
   line: 'warmGray.200',
   soft: 'amethyst.50',
   accent: 'amethyst.600',
-  primary: 'amethyst.600',
+  primary: '#044fb3',
   primaryText: 'white',
-  hover: 'amethyst.700',
-  link: 'amethyst.700',
+  hover: '#083f87',
+  link: '#044fb3',
   focusRing: '0 0 0 3px var(--chakra-colors-amethyst-200)',
   inputFocusRing: '0 0 0 1px var(--chakra-colors-amethyst-600)',
 };

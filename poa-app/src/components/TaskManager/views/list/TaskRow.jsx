@@ -1,3 +1,6 @@
+import React from 'react';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import { taskOpenProps } from '@/components/TaskManager/taskOpenProps';
 import {
   Box,
   Flex,
@@ -24,7 +27,7 @@ import {
 } from '@/util/deadlineUtils';
 import { useNow } from '@/hooks/useNow';
 import { useTaskIndicators } from '@/hooks/useTaskIndicators';
-import { getProjectNavigationQuery } from '../../taskViewIds';
+import { getProjectNavigationQuery } from '@/components/TaskManager/taskViewIds';
 import UserIdentity from '@/components/common/UserIdentity';
 import { usePOContext } from '@/context/POContext';
 import { useOrgName } from '@/hooks/useOrgName';
@@ -45,11 +48,11 @@ export const TASK_ROW_COLUMNS = {
 };
 
 const TIMING_COLORS = {
-  red: 'red.300',
-  orange: 'orange.300',
-  yellow: 'yellow.200',
-  green: 'green.300',
-  gray: 'whiteAlpha.700',
+  red: 'red.700',
+  orange: 'orange.700',
+  yellow: 'yellow.800',
+  green: 'green.700',
+  gray: 'var(--commons-muted)',
 };
 
 const humanizeDifficulty = (difficulty) => {
@@ -63,7 +66,7 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
   const router = useRouter();
   const userDAO = useOrgName();
   const poContext = usePOContext();
-  const tokenLabel = poContext?.tokenLabel || 'Shares';
+  const tokenLabel = poContext?.tokenLabel || DEFAULT_TOKEN_LABEL;
   const { isMine, needsMyReview } = useTaskIndicators(task);
 
   const {
@@ -106,6 +109,7 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
     );
   };
 
+  const { onContainerClick, titleProps } = taskOpenProps(openTask, `Open task ${name || id}`);
   const difficultyLabel = humanizeDifficulty(difficulty);
   const difficultyColor = getDifficultyColor(difficulty);
   const statusLabel = needsMyReview
@@ -155,19 +159,19 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
       }
     : null;
 
-  const attentionColor = needsMyReview ? 'orange.300' : isMine ? 'teal.300' : 'transparent';
+  const attentionColor = needsMyReview ? 'orange.700' : isMine ? 'teal.300' : 'transparent';
 
   const reward = hasReward ? (
     <VStack align="start" spacing={0.5} minW={0}>
       {hasSharesReward && (
         <HStack spacing={1.5} minW={0}>
-          <Text color="purple.100" fontSize="xs" fontWeight="700" whiteSpace="nowrap">
+          <Text color="var(--commons-violet)" fontFamily="var(--commons-mono)" fontSize="xs" fontWeight="500" overflowWrap="anywhere">
             {Payout} {tokenLabel}
           </Text>
         </HStack>
       )}
       {hasTokenBounty && tokenInfo && (
-        <Tooltip label={`Token bounty: ${tokenInfo.name}`} placement="top">
+        <Tooltip label={`Extra reward: ${tokenInfo.name}`} placement="top">
           <HStack spacing={1.5} minW={0}>
             {tokenInfo.logo && (
               <Image
@@ -179,7 +183,7 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
                 fallback={<></>}
               />
             )}
-            <Text color="green.200" fontSize="0.7rem" fontWeight="600" whiteSpace="nowrap">
+            <Text color="green.700" fontSize="xs" fontWeight="600" overflowWrap="anywhere">
               +{bountyPayout} {tokenInfo.symbol}
             </Text>
           </HStack>
@@ -187,14 +191,14 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
       )}
     </VStack>
   ) : (
-    <Text color="whiteAlpha.300" fontSize="sm">
+    <Text color="var(--commons-muted)" fontSize="sm">
       —
     </Text>
   );
 
   const timing = deadline ? (
     <Tooltip label={deadline.tip} placement="top">
-      <HStack spacing={1.5} color={TIMING_COLORS[deadline.scheme] || 'whiteAlpha.700'}>
+      <HStack spacing={1.5} color={TIMING_COLORS[deadline.scheme] || 'var(--commons-muted)'}>
         <CalendarIcon boxSize={3} flexShrink={0} />
         <Text fontSize="xs" fontWeight={deadline.scheme === 'gray' ? '500' : '700'} noOfLines={1}>
           {deadline.label}
@@ -206,7 +210,7 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
       label="Once claimed, submit within this time or the task opens for takeover"
       placement="top"
     >
-      <HStack spacing={1.5} color="whiteAlpha.600">
+      <HStack spacing={1.5} color="var(--commons-muted)">
         <TimeIcon boxSize={3} flexShrink={0} />
         <Text fontSize="xs" fontWeight="500" noOfLines={1}>
           {completionWindow}
@@ -214,7 +218,7 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
       </HStack>
     </Tooltip>
   ) : (
-    <Text color="whiteAlpha.300" fontSize="sm">
+    <Text color="var(--commons-muted)" fontSize="sm">
       —
     </Text>
   );
@@ -222,28 +226,14 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
   return (
     <Box
       data-tour="task-row"
-      role="button"
-      tabIndex={0}
-      aria-label={`Open task ${name || id}`}
+      onClick={onContainerClick}
       cursor="pointer"
       borderBottom="1px solid"
-      borderBottomColor="whiteAlpha.100"
+      borderBottomColor="var(--commons-line)"
       borderLeft="3px solid"
       borderLeftColor={attentionColor}
       transition="background 0.15s ease, border-color 0.15s ease"
-      _hover={{ bg: 'rgba(255, 255, 255, 0.055)' }}
-      _focusVisible={{
-        outline: 'none',
-        bg: 'whiteAlpha.100',
-        boxShadow: 'inset 0 0 0 2px rgba(159,122,234,0.8)',
-      }}
-      onClick={openTask}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          openTask();
-        }
-      }}
+      _hover={{ bg: '#f6f7fc' }}
     >
       {!isMobile ? <Grid
         display={{ base: 'none', md: 'grid' }}
@@ -257,7 +247,8 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
         <Box minW={0}>
           <Flex align="baseline" gap={2} minW={0}>
             <Text
-              color="whiteAlpha.900"
+              {...titleProps}
+              color="var(--commons-ink)"
               fontSize="sm"
               fontWeight="700"
               lineHeight="short"
@@ -267,11 +258,11 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
             </Text>
             {showProject && projectName && (
               <Text
-                color="purple.200"
-                fontSize="0.7rem"
+                color="var(--commons-violet)"
+                fontSize="xs"
                 fontWeight="600"
                 noOfLines={1}
-                flexShrink={0}
+                maxW="45%"
                 title={projectName}
               >
                 {projectName}
@@ -280,15 +271,15 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
           </Flex>
           <HStack spacing={2} mt={1} minW={0}>
             {description && (
-              <Text color="whiteAlpha.600" fontSize="xs" noOfLines={1} minW={0}>
+              <Text color="var(--commons-muted)" fontSize="xs" noOfLines={1} minW={0}>
                 {description}
               </Text>
             )}
             {rejectionCount > 0 && columnId !== 'completed' && (
               <Tooltip label={`Rejected ${rejectionCount} time${rejectionCount > 1 ? 's' : ''}`} placement="top">
-                <HStack spacing={1} color="red.300" flexShrink={0}>
+                <HStack spacing={1} color="red.700" flexShrink={0}>
                   <WarningIcon boxSize={2.5} />
-                  <Text fontSize="0.65rem" fontWeight="600">
+                  <Text fontSize="xs" fontWeight="600">
                     Rejected
                   </Text>
                 </HStack>
@@ -296,9 +287,9 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
             )}
             {requiresApplication && columnId === 'open' && applicants?.length > 0 && (
               <Tooltip label={`${applicants.length} applicant${applicants.length > 1 ? 's' : ''}`} placement="top">
-                <HStack spacing={1} color="purple.200" flexShrink={0}>
+                <HStack spacing={1} color="var(--commons-violet)" flexShrink={0}>
                   <InfoIcon boxSize={2.5} />
-                  <Text fontSize="0.65rem" fontWeight="600">
+                  <Text fontSize="xs" fontWeight="600">
                     {applicants.length}
                   </Text>
                 </HStack>
@@ -309,7 +300,7 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
 
         <HStack spacing={2} minW={0}>
           <Box w={2} h={2} borderRadius="full" bg={statusColor} flexShrink={0} />
-          <Text color="whiteAlpha.800" fontSize="xs" fontWeight="600" noOfLines={1}>
+          <Text color="var(--commons-muted)" fontSize="xs" fontWeight="600" noOfLines={1}>
             {statusLabel}
           </Text>
         </HStack>
@@ -318,23 +309,23 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
           {difficultyLabel && (
             <>
               <Box w={1.5} h={1.5} borderRadius="full" bg={difficultyColor} flexShrink={0} />
-              <Text color="whiteAlpha.700" fontSize="xs" whiteSpace="nowrap">
+              <Text color="var(--commons-muted)" fontSize="xs" whiteSpace="nowrap">
                 {difficultyLabel}
               </Text>
             </>
           )}
           {difficultyLabel && estLabel && (
-            <Text color="whiteAlpha.300" fontSize="xs">
+            <Text color="var(--commons-muted)" fontSize="xs">
               ·
             </Text>
           )}
           {estLabel && (
-            <Text color="whiteAlpha.600" fontSize="xs" whiteSpace="nowrap">
+            <Text color="var(--commons-muted)" fontSize="xs" whiteSpace="nowrap">
               {estLabel}
             </Text>
           )}
           {!difficultyLabel && !estLabel && (
-            <Text color="whiteAlpha.300" fontSize="sm">
+            <Text color="var(--commons-muted)" fontSize="sm">
               —
             </Text>
           )}
@@ -355,7 +346,7 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
               showName={false}
             />
           ) : (
-            <Text color="whiteAlpha.300" fontSize="sm">
+            <Text color="var(--commons-muted)" fontSize="sm">
               —
             </Text>
           )}
@@ -364,7 +355,8 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
         <Flex justify="space-between" align="flex-start" gap={3}>
           <Box minW={0} flex="1">
             <Text
-              color="whiteAlpha.900"
+              {...titleProps}
+              color="var(--commons-ink)"
               fontSize="0.95rem"
               fontWeight="700"
               lineHeight="short"
@@ -373,21 +365,21 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
               {name || id}
             </Text>
             {showProject && projectName && (
-              <Text color="purple.200" fontSize="0.7rem" fontWeight="600" noOfLines={1} mt={0.5}>
+              <Text color="var(--commons-violet)" fontSize="xs" fontWeight="600" noOfLines={1} mt={0.5}>
                 {projectName}
               </Text>
             )}
           </Box>
           <HStack spacing={1.5} flexShrink={0} pt={0.5}>
             <Box w={2} h={2} borderRadius="full" bg={statusColor} />
-            <Text color="whiteAlpha.800" fontSize="0.7rem" fontWeight="600">
+            <Text color="var(--commons-muted)" fontSize="xs" fontWeight="600">
               {statusLabel}
             </Text>
           </HStack>
         </Flex>
 
         {description && (
-          <Text color="whiteAlpha.600" fontSize="xs" lineHeight="short" noOfLines={1}>
+          <Text color="var(--commons-muted)" fontSize="xs" lineHeight="short" noOfLines={1}>
             {description}
           </Text>
         )}
@@ -399,24 +391,24 @@ const TaskRow = ({ task, showProject = false, isMobile = false }) => {
                 {difficultyLabel && (
                   <Box w={1.5} h={1.5} borderRadius="full" bg={difficultyColor} flexShrink={0} />
                 )}
-                <Text color="whiteAlpha.600" fontSize="xs" whiteSpace="nowrap">
+                <Text color="var(--commons-muted)" fontSize="xs" whiteSpace="nowrap">
                   {[difficultyLabel, estLabel].filter(Boolean).join(' · ')}
                 </Text>
               </HStack>
             )}
             {(deadline || completionWindow) && <Box minW={0}>{timing}</Box>}
             {rejectionCount > 0 && columnId !== 'completed' && (
-              <HStack spacing={1} color="red.300">
+              <HStack spacing={1} color="red.700">
                 <WarningIcon boxSize={2.5} />
-                <Text fontSize="0.65rem" fontWeight="600">
+                <Text fontSize="xs" fontWeight="600">
                   Rejected
                 </Text>
               </HStack>
             )}
             {requiresApplication && columnId === 'open' && applicants?.length > 0 && (
-              <HStack spacing={1} color="purple.200">
+              <HStack spacing={1} color="var(--commons-violet)">
                 <InfoIcon boxSize={2.5} />
-                <Text fontSize="0.65rem" fontWeight="600">
+                <Text fontSize="xs" fontWeight="600">
                   {applicants.length} applicant{applicants.length > 1 ? 's' : ''}
                 </Text>
               </HStack>

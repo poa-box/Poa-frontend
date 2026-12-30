@@ -1,35 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { keyframes } from '@emotion/react';
 import {
-  Accordion,
-  AccordionButton,
-  AccordionIcon,
-  AccordionItem,
-  AccordionPanel,
-  Alert,
-  AlertIcon,
-  Badge,
-  Box,
-  Button,
-  Code,
-  Heading,
-  HStack,
-  Input,
-  Link as ChakraLink,
-  Progress,
-  SlideFade,
-  Spinner,
-  Text,
-  useClipboard,
-  useDisclosure,
-  VStack,
-  Wrap,
-  WrapItem,
+  Box, Button, Input, Progress, Text, useClipboard, useDisclosure,
 } from '@chakra-ui/react';
+import Link from 'next/link';
+import { FiArrowLeft, FiArrowUpRight, FiCheck, FiCopy, FiMail, FiUpload } from 'react-icons/fi';
+import styles from '@/components/zkEmail/Claim.module.css';
 import { useRouter } from 'next/router';
 import { useWalletUI } from '@/context/WalletContext';
 import WalletActionButton from '@/components/common/WalletActionButton';
-import { FaCopy, FaCheck } from 'react-icons/fa';
 import { gql } from '@apollo/client';
 import { useAuth } from '@/context/authState';
 import { usePOContext } from '@/context/POContext';
@@ -80,13 +59,13 @@ function friendlyRetryMessage(error) {
   // PaymasterHubErrors (gas budget) and BudgetLib (project token budget), so the
   // shared selector map's copy would be wrong here.
   if (/AA33|paymaster|Ineligible|BudgetExceeded/i.test(raw)) {
-    return 'The gas sponsor declined this attempt (it may be briefly out of budget). Your proof is saved — try again in a moment.';
+    return 'The organization couldn’t cover the fee this time. Your verification is saved. Try again in a moment.';
   }
   if (/AA31|prefund|insufficient funds/i.test(raw)) {
-    return 'Gas sponsorship hiccup — your proof is saved, just try again.';
+    return 'The fee couldn’t be covered. Your verification is saved. Try again shortly.';
   }
   if (/timeout|timed out|network|fetch/i.test(raw)) {
-    return 'Network hiccup while submitting — your proof is saved, try again.';
+    return 'We lost the connection. Your verification is saved. Please try again.';
   }
 
   // Everything else: decode the revert bytes the bundler wrapped. The name-based
@@ -168,276 +147,182 @@ function ConfettiBurst() {
 function ClaimWelcome({ tokenLabel = DEFAULT_TOKEN_LABEL, org, username, accountAddress, roleNames, verifiedAs, profileReady, onProfile, onClaimAnother }) {
   const short = accountAddress ? `${accountAddress.slice(0, 6)}…${accountAddress.slice(-4)}` : '';
   return (
-    <VStack py={4} spacing={4} align="stretch">
-      <VStack spacing={1} textAlign="center">
-        <Heading size="lg">🎉 Welcome to {org}!</Heading>
-        <Text fontSize="sm" color="gray.600">
-          {username ? `You’re in, ${username}.` : 'You’re in.'}
-        </Text>
-      </VStack>
-
-      <Box borderWidth="1px" borderRadius="lg" p={4} bg="teal.50" borderColor="teal.200">
-        <VStack align="stretch" spacing={2} fontSize="sm">
-          {roleNames.length > 0 && (
-            <HStack>
-              <Text color="gray.600" flexShrink={0}>
-                Your role{roleNames.length > 1 ? 's' : ''}:
-              </Text>
-              <Wrap spacing={1}>
-                {roleNames.map((n) => (
-                  <WrapItem key={n}>
-                    <Badge colorScheme="teal">{n}</Badge>
-                  </WrapItem>
-                ))}
-              </Wrap>
-            </HStack>
-          )}
-          {verifiedAs && (
-            <HStack>
-              <Text color="gray.600" flexShrink={0}>
-                Verified as:
-              </Text>
-              <Code fontSize="xs">{verifiedAs}</Code>
-            </HStack>
-          )}
-          {short && (
-            <HStack>
-              <Text color="gray.600" flexShrink={0}>
-                Your account:
-              </Text>
-              <Code fontSize="xs">{short}</Code>
-            </HStack>
-          )}
-        </VStack>
-      </Box>
-
-      <Box fontSize="sm" color="gray.600">
-        <Text fontWeight="600" mb={1} color="gray.700">
-          What you can do now
-        </Text>
-        <VStack align="stretch" spacing={1}>
-          <Text>
-            •{' '}
-            <ChakraLink color="teal.600" href={orgUrl(org, 'tasks')}>
-              Pick up a task
-            </ChakraLink>{' '}
-            and earn {tokenLabel}
-          </Text>
-          <Text>
-            •{' '}
-            <ChakraLink color="teal.600" href={orgUrl(org, 'voting')}>
-              Vote
-            </ChakraLink>{' '}
-            on active proposals
-          </Text>
-          <Text>
-            •{' '}
-            <ChakraLink color="teal.600" href={orgUrl(org, 'learn')}>
-              Learn &amp; earn
-            </ChakraLink>{' '}
-            with the org’s modules
-          </Text>
-        </VStack>
-      </Box>
-
-      <HStack fontSize="xs" color={profileReady ? 'green.600' : 'gray.500'} justify="center">
-        {profileReady ? (
-          <>
-            <FaCheck />
-            <Text>Your profile is ready.</Text>
-          </>
-        ) : (
-          <>
-            <Spinner size="xs" />
-            <Text>Setting up your profile — this takes a few seconds…</Text>
-          </>
-        )}
-      </HStack>
-
-      <HStack justify="center">
-        <Button colorScheme="teal" onClick={onProfile} isDisabled={!org}>
-          Go to your profile →
-        </Button>
-        <Button variant="outline" onClick={onClaimAnother}>
+    <>
+      <h2>{username ? `You’re in, ${username}.` : 'You’re in.'}</h2>
+      <dl className={styles.receipt}>
+        {roleNames.length > 0 && <><dt>Your role{roleNames.length > 1 ? 's' : ''}:</dt><dd>{roleNames.join(', ')}</dd></>}
+        {verifiedAs && <><dt>Verified as</dt><dd>{verifiedAs}</dd></>}
+        {short && <><dt>Your account</dt><dd>{short}</dd></>}
+      </dl>
+      <p role="status">{profileReady ? 'Your profile is ready.' : 'Setting up your profile…'}</p>
+      <Button color="white" bg="var(--commons-link)" _hover={{ bg: '#083f87' }}
+        w="full" h="46px" mt={4} onClick={onProfile} isDisabled={!org}>
+        Go to your profile →
+      </Button>
+      <div className={styles.links}>
+        <Link href={orgUrl(org, 'tasks')}>Pick up a task and earn {tokenLabel}</Link>
+        <Link href={orgUrl(org, 'voting')}>Vote on active proposals</Link>
+        <Link href={orgUrl(org, 'learn')}>Learn &amp; Earn</Link>
+        <Button variant="link" minH="44px" color="var(--commons-link)" onClick={onClaimAnother}>
           Claim another
         </Button>
-      </HStack>
-    </VStack>
-  );
-}
-
-/** Verified who-can-join summary (domains + roles from the root-matched allowlist file). */
-function InviteSummary({ summary }) {
-  const { status, domains, emailCount, refresh } = summary;
-
-  if (status === 'loading') {
-    return (
-      <HStack fontSize="sm" color="gray.500">
-        <Spinner size="xs" />
-        <Text>Checking this organization’s invite list…</Text>
-      </HStack>
-    );
-  }
-  if (status === 'unknown') {
-    // Chain read failed: liveness is NOT known (could be dormant) — don't claim invites are active.
-    return (
-      <Alert status="warning" borderRadius="lg" fontSize="sm">
-        <AlertIcon />
-        <HStack justify="space-between" w="full">
-          <Text>Couldn’t check this organization’s invite list right now (network hiccup).</Text>
-          <Button size="xs" onClick={refresh} flexShrink={0}>
-            Re-check
-          </Button>
-        </HStack>
-      </Alert>
-    );
-  }
-  if (status === 'degraded') {
-    return (
-      <Alert status="warning" borderRadius="lg" fontSize="sm">
-        <AlertIcon />
-        <HStack justify="space-between" w="full">
-          <Text>
-            Email invites are active, but the invite list couldn’t be loaded right now. You can still try
-            to claim — your eligibility is checked against the organization’s current list when you upload your email.
-          </Text>
-          <Button size="xs" onClick={refresh} flexShrink={0}>
-            Re-check
-          </Button>
-        </HStack>
-      </Alert>
-    );
-  }
-  if (status !== 'active') return null;
-
-  return (
-    <Box p={3} borderWidth="1px" borderRadius="lg" bg="blackAlpha.50">
-      <Wrap spacing={2} align="center">
-        <WrapItem>
-          <Text fontWeight="semibold" fontSize="sm">
-            Who can claim:
-          </Text>
-        </WrapItem>
-        {domains.map(({ domain, roleNames }) => (
-          <WrapItem key={domain}>
-            <Badge px={2} py={1} borderRadius="md" colorScheme="teal" textTransform="none">
-              @{domain}
-              {roleNames.length > 0 ? ` → ${roleNames.join(', ')}` : ''}
-            </Badge>
-          </WrapItem>
-        ))}
-      </Wrap>
-      {emailCount > 0 && (
-        <Text fontSize="xs" color="gray.600" mt={2}>
-          Some invites go to a specific address and aren’t listed — if you were told you’re invited,
-          your email works.
-        </Text>
-      )}
-    </Box>
-  );
-}
-
-/** Numbered progress header. Step 1 renders as already-done for signed-in users. */
-function StepHeader({ phase, skipAccount }) {
-  const labels = ['Account', 'Send email', 'Verify', 'Finish'];
-  const pct = phase >= 5 ? 100 : Math.max(0, ((phase - 1) / labels.length) * 100);
-  return (
-    <Box mb={5}>
-      <HStack justify="space-between" mb={2}>
-        {labels.map((label, i) => {
-          const n = i + 1;
-          const done = phase > n || (n === 1 && skipAccount);
-          const active = phase === n;
-          return (
-            <HStack key={label} spacing={1} opacity={done || active ? 1 : 0.45}>
-              <Box
-                w="18px"
-                h="18px"
-                borderRadius="full"
-                bg={done ? 'teal.500' : active ? 'teal.100' : 'gray.200'}
-                color={done ? 'white' : 'gray.700'}
-                fontSize="11px"
-                fontWeight="bold"
-                display="flex"
-                alignItems="center"
-                justifyContent="center"
-              >
-                {done ? '✓' : n}
-              </Box>
-              <Text fontSize="xs" fontWeight={active ? 'bold' : 'normal'} display={{ base: active ? 'block' : 'none', md: 'block' }}>
-                {label}
-              </Text>
-            </HStack>
-          );
-        })}
-      </HStack>
-      <Progress value={pct} size="xs" colorScheme="teal" borderRadius="full" />
-    </Box>
-  );
-}
-
-/** The manual .eml path — the permissionless fallback. All the export pathology guidance lives here. */
-function ManualUpload({ onPick, busy, fileName, expandedByDefault, isAuthenticated }) {
-  const body = (
-    <>
-      <Text fontSize="sm" color="gray.600" mt={1}>
-        Download the <b>received copy</b> of your email (not your Sent folder — that copy is unsigned,
-        and a self-send to the same account is never signed). Mobile apps and third-party mail apps
-        (Spark, etc.) can’t export it — use the provider’s <b>website</b>:
-      </Text>
-      <Box fontSize="sm" color="gray.600" pl={4} my={2}>
-        <Text>
-          • <b>Gmail</b> — mail.google.com → open the message → ⋮ → <b>Show original</b> →{' '}
-          <b>Download original</b>
-        </Text>
-        <Text mt={1}>
-          • <b>Outlook</b> — outlook.com → open the message → ⋯ → <b>Save as</b> (.eml)
-        </Text>
-        <Text mt={1}>
-          • <b>Apple Mail</b> (Mac) — select the message → File → Save As… → <b>Raw Message Source</b>
-        </Text>
-      </Box>
-      <Text fontSize="sm" color="gray.600" mb={2}>
-        Forwarded copies, screenshots, or PDFs won’t verify.{' '}
-        {!isAuthenticated && 'Your account, username, and role are all created in this one step.'}
-      </Text>
-      <Button onClick={onPick} isDisabled={busy} size="sm">
-        {fileName || 'Choose .eml file'}
-      </Button>
+      </div>
     </>
   );
+}
 
-  if (expandedByDefault) {
-    return (
-      <Box>
-        <Text fontWeight="semibold">Then upload the raw email here</Text>
-        {body}
-      </Box>
-    );
+/** Only use eligibility details from an invite list verified for this organization. */
+function Eligibility({ summary }) {
+  if (summary.status !== 'active') return null;
+  const { domains, emailCount } = summary;
+  const groups = new Map();
+  for (const { domain, roleNames } of domains) {
+    const roles = roleNames.join(', ');
+    if (!groups.has(roles)) groups.set(roles, []);
+    groups.get(roles).push(`@${domain}`);
   }
+  if (!groups.size) return <p>Use the address that received your invitation.</p>;
+
+  const rows = Array.from(groups, ([roles, names]) => (
+    <li key={roles}>
+      <strong>{names.join(', ')}</strong>
+      {roles && <span>Join as {roles}</span>}
+    </li>
+  ));
+
+  const addresses = (
+    <>
+      <ul className={styles.domains}>{rows}</ul>
+      {emailCount > 0 && <p>Personal invitations also work. Use the address that received yours.</p>}
+    </>
+  );
+  return domains.length > 4
+    ? <details><summary>Eligible email addresses</summary>{addresses}</details>
+    : <><p>Use an email address ending in</p>{addresses}</>;
+}
+
+function InviteStatus({ summary }) {
+  const messages = {
+    unknown: 'We couldn’t check the invitation list. Try again in a moment.',
+    degraded: 'Email invitations are active. We couldn’t load the list, but you can still verify an invited address.',
+    dormant: 'This organization hasn’t activated email invitations yet.',
+    absent: 'Email invitations are unavailable for this organization.',
+  };
+  if (summary.status === 'active') return null;
   return (
-    <Accordion allowToggle mt={2}>
-      <AccordionItem border="none">
-        <AccordionButton px={0} _hover={{ bg: 'transparent' }}>
-          <Text fontSize="xs" color="gray.500">
-            Prefer not to use the claim inbox? Upload the raw email yourself
-          </Text>
-          <AccordionIcon color="gray.500" />
-        </AccordionButton>
-        <AccordionPanel px={0}>{body}</AccordionPanel>
-      </AccordionItem>
-    </Accordion>
+    <div role="status" className={styles.notice}>
+      <p>{messages[summary.status] || 'Checking email invitations…'}</p>
+      {messages[summary.status] && <Button variant="link" minH="44px" color="var(--commons-link)" onClick={summary.refresh}>Check again</Button>}
+    </div>
+  );
+}
+
+// The member only makes three decisions. The automatic checks belong to the
+// email step, and signing/submitting must keep the last step selected.
+function Steps({ phase, submitting }) {
+  const current = phase === 1 ? 0 : phase === 4 || submitting ? 2 : 1;
+  return (
+    <ol aria-label="Email verification progress" className={styles.steps}>
+      {['Account', 'Email', 'Claim'].map((label, index) => (
+        <li key={label} aria-current={index === current ? 'step' : undefined} data-done={index < current}>
+          <span>{index < current ? '✓' : index + 1}</span> {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function CopyLine({ label, value, clip, copyLabel }) {
+  return (
+    <div className={styles.line}>
+      <span>{label}</span>
+      <code>{value}</code>
+      <Button size="sm" minH="40px" minW="40px" variant="ghost" color="var(--commons-link)"
+        onClick={clip.onCopy} aria-label={copyLabel} title={copyLabel}>
+        {clip.hasCopied ? <FiCheck /> : <FiCopy />}
+      </Button>
+      {clip.hasCopied && <span role="status" className={styles.srOnly}>{label} copied</span>}
+    </div>
+  );
+}
+
+function ManualUpload({ onPick, busy, fileName }) {
+  return (
+    <div className={styles.upload}>
+      <h3>Use the received copy</h3>
+      <p>Open the second inbox on a computer. Download the original message as an <b>.eml</b> file.</p>
+      <details>
+        <summary>How do I download it?</summary>
+        <ul>
+          <li><b>Gmail on the web</b> — open the email → More (⋮) → Show original → Download original.</li>
+          <li><b>Outlook on the web</b> — open the email → More (⋯) → Save as (.eml).</li>
+          <li><b>Apple Mail on Mac</b> — select the email → File → Save As → Raw Message Source.</li>
+        </ul>
+        <p>Sent copies, forwarded messages, screenshots and PDFs won’t work.</p>
+      </details>
+      <Button onClick={onPick} isDisabled={busy} variant="outline" color="var(--commons-link)" borderColor="#b0bdcf"
+        width="100%" minH="46px" leftIcon={<FiUpload />}>
+        {fileName ? 'Choose another .eml file' : 'Choose .eml file'}
+      </Button>
+      {fileName && <p className={styles.note}>Last file · {fileName}</p>}
+    </div>
+  );
+}
+
+function SendEmail({ claimer, busy, fileName, onPick, pollTimedOut, restartPoll, onCompose }) {
+  const subject = buildCommand(claimer);
+  const to = INBOX_ENABLED ? CLAIM_INBOX : '';
+  const subjectClip = useClipboard(subject);
+  const inboxClip = useClipboard(to);
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}`;
+  const upload = <ManualUpload onPick={onPick} busy={busy} fileName={fileName} />;
+  return (
+    <>
+      <h2>Send a verification email</h2>
+      <p>
+        {INBOX_ENABLED
+          ? <>Send from your invited address to <b>{to}</b>. Keep the prefilled subject unchanged, then return here.</>
+          : <>Send from your invited address to <b>a different inbox you can open</b>. Use your provider’s website or official app. Keep the prefilled subject unchanged.</>}
+      </p>
+      <p className={styles.note}>First use may download about 640 MB per verification file. Wi-Fi is best.</p>
+      <div className={styles.compose}>
+        <a className={styles.primary} href={buildMailto({ to, claimer })} onClick={onCompose}>
+          Open my mail app <FiArrowUpRight />
+        </a>
+        <a href={gmail} target="_blank" rel="noopener noreferrer" onClick={onCompose}>
+          Open Gmail <FiArrowUpRight />
+        </a>
+      </div>
+      <details className={styles.message}>
+        <summary>{INBOX_ENABLED ? 'Copy the address or subject' : 'Copy the subject manually'}</summary>
+        {INBOX_ENABLED && <CopyLine label="To" value={to} clip={inboxClip} copyLabel="Copy address" />}
+        <CopyLine label="Subject" value={subject} clip={subjectClip} copyLabel="Copy full subject" />
+      </details>
+      {INBOX_ENABLED ? (
+        <>
+          <div role="status" className={styles.wait}>
+            {pollTimedOut ? (
+              <>
+                <p>Haven’t seen your email yet. Check your Outbox, sender and subject. You can safely send it again.</p>
+                <Button variant="link" color="var(--commons-link)" minH="44px" onClick={restartPoll}>Keep watching</Button>
+              </>
+            ) : <p>Waiting for your email. This can take a minute.</p>}
+          </div>
+          <details className={styles.fallback}>
+            <summary>Use an .eml file instead</summary>
+            <p>To skip the claim inbox, send the same subject to another inbox you control.</p>
+            {upload}
+          </details>
+        </>
+      ) : upload}
+    </>
   );
 }
 
 /**
- * The client-side ZK Email claim flow, as a guided stepper:
- *   1 Account  — pick a username, passkey created locally (skipped when signed in)
- *   2 Send     — send the pre-filled email; the page picks up the delivered copy automatically
- *                (manual .eml upload collapsed underneath as the permissionless fallback)
- *   3 Verify   — allowlist check + in-browser ZK proof (+ signing states)
- *   4 Finish   — one click → passkey → account + username + role in a single gasless transaction
- * Render only when `zkEmailInvitesEnabled`.
+ * Keep the visible Account → Email → Claim steps derived from the hook.
+ * Verification can receive mail automatically or from a downloaded file.
+ * Signing always needs a fresh user action after verification.
  */
 export default function ZkEmailClaimFlow() {
   const { account, openConnectModal, openAccountModal } = useWalletUI();
@@ -466,7 +351,7 @@ export default function ZkEmailClaimFlow() {
   // A failed claim must be impossible to miss (live feedback: an error went unnoticed).
   useEffect(() => {
     if (step === ZK_CLAIM_STEPS.ERROR && errorAlertRef.current) {
-      errorAlertRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      errorAlertRef.current.scrollIntoView?.({ block: 'nearest' });
     }
   }, [step]);
   const { orgId, subgraphUrl, roleNames: roleNamesMap, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
@@ -486,15 +371,16 @@ export default function ZkEmailClaimFlow() {
   const claimCallback = useRef(claim);
   claimCallback.current = claim;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const usernameId = useId();
   const [username, setUsername] = useState('');
   const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   const [pollTick, setPollTick] = useState(0); // bump to restart a timed-out poll window
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const lastInboxEmlRef = useRef(null); // don't re-claim an inbox eml that already failed
   const errorAlertRef = useRef(null); // scroll failures into view — testers missed the bottom alert
   const signInDisclosure = useDisclosure();
-  const subjectClip = useClipboard(claimerAddress ? buildCommand(claimerAddress) : '');
-  const inboxClip = useClipboard(CLAIM_INBOX);
+  const panelRef = useRef(null);
 
   const busy = readingFile ||
     step === ZK_CLAIM_STEPS.CHECKING ||
@@ -601,7 +487,7 @@ export default function ZkEmailClaimFlow() {
     if (hasClaimTarget) return 2;
     return 1;
   }, [step, ready, busy, hasClaimTarget]);
-  const sendPhase = phase === 2;
+  const sendPhase = phase === 2 && !profileReturn;
   const circuitToWarm = summary.domains?.length ? 'domain' : 'email';
 
   useEffect(() => {
@@ -635,23 +521,31 @@ export default function ZkEmailClaimFlow() {
   );
 
   const onCreatePasskey = useCallback(async () => {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
     try {
       await prepareNewPasskey(username);
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   }, [prepareNewPasskey, username]);
 
-  // Warm the proving key while the user is off sending their email: the ~640 MB chunked download
-  // (first visit) runs during mail-delivery dead time instead of blocking the Verify step, and repeat
-  // visits resolve instantly from the IndexedDB cache. Which circuit: a domain entry proves v1
-  // (PopRoleClaim); an allowlist with ONLY specific-address entries proves v2. Mixed allowlists warm
-  // v1 (one ~640 MB key in memory is plenty) — a v2 claim then downloads on demand as before.
-  useEffect(() => {
-    if (!(sendPhase && stepsLive)) return;
+  // A single file can be ~640 MB. Start warming only after an explicit
+  // compose action, never when opening the page or returning from sign-in.
+  // For mixed lists the email itself tells us which file is needed.
+  const onCompose = () => {
+    if (summary.status !== 'active' || (summary.emailCount && summary.domains.length)) return;
+    if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return;
     prefetchCircuitArtifacts(circuitToWarm);
-  }, [sendPhase, stepsLive, circuitToWarm]);
+  };
+
+  const lastPhase = useRef(phase);
+  useEffect(() => {
+    if (phase !== lastPhase.current) panelRef.current?.focus?.();
+    lastPhase.current = phase;
+  }, [phase]);
 
   // Inbox responses and manual files share a scope and a synchronous read lock. A stale
   // response cannot poison deduplication or invoke a new session's claim callback.
@@ -663,7 +557,8 @@ export default function ZkEmailClaimFlow() {
     const controller = new AbortController();
     const current = () => alive && mounted.current && currentIoScope.current === ioScope && !manualRead.current;
     setPollTimedOut(false);
-    const deadline = Date.now() + POLL_WINDOW_MS;
+    const startTime = Date.now();
+    const deadline = startTime + POLL_WINDOW_MS;
     (async () => {
       while (current() && Date.now() < deadline) {
         try {
@@ -672,14 +567,22 @@ export default function ZkEmailClaimFlow() {
           if (!current()) return;
           if (eml && eml !== lastInboxEmlRef.current) {
             lastInboxEmlRef.current = eml;
-            setFileName('(picked up from the claim inbox)');
+            setFileName('');
             await claimCallback.current(eml);
           }
         } catch (_) {
           // A failed convenience inbox never disables the manual file fallback.
         }
         if (!current()) return;
-        await new Promise(resolve => { wake = resolve; timer = setTimeout(resolve, Math.min(POLL_INTERVAL_MS, Math.max(0, deadline - Date.now()))); });
+        if (Date.now() >= deadline) break;
+        // Keep the fast path for prompt delivery. An idle inbox doesn't
+        // need a network request every two seconds for all ten minutes.
+        const elapsed = Date.now() - startTime;
+        const interval = elapsed < 30_000 ? POLL_INTERVAL_MS : elapsed < 120_000 ? 5_000 : 10_000;
+        await new Promise(resolve => {
+          wake = resolve;
+          timer = setTimeout(resolve, Math.min(interval, Math.max(0, deadline - Date.now())));
+        });
       }
       if (current()) setPollTimedOut(true);
     })();
@@ -689,350 +592,150 @@ export default function ZkEmailClaimFlow() {
   const enrollmentRecoveryNotice = <EnrollmentRecoveryNotice enrollment={{ hasPendingEnrollment, pendingEnrollment,
     checkPendingEnrollment, isChecking, recoveryError, recoveryStatus, canRestart, restartExistingAccount }} />;
 
-  if (profileReturn) return <OrgProfileReturnStatus result={profileReturn} />;
+  if (profileReturn) return <div className={styles.status}><OrgProfileReturnStatus result={profileReturn} /></div>;
 
-  // Module deployed but no allowlist activated: every claim would revert AllowlistNotActive —
-  // say so instead of walking the user through steps that cannot succeed.
-  if (summary.status === 'dormant') {
-    return (
-      <VStack spacing={4} align="stretch">
-        <Heading size="md">Claim a role with your email</Heading>
-        <Alert status="info" borderRadius="lg">
-          <AlertIcon />
-          <HStack justify="space-between" w="full">
-            <Text>
-              This organization has email invites set up but hasn’t activated an invite list yet. Check
-              back once governance activates it.
-            </Text>
-            <Button size="xs" onClick={summary.refresh} flexShrink={0}>
-              Re-check
-            </Button>
-          </HStack>
-        </Alert>
-        {enrollmentRecoveryNotice}
-        {!isAuthenticated && pendingAccount && (
-          <Alert status="info" borderRadius="lg" fontSize="sm">
-            <AlertIcon />
-            <HStack justify="space-between" w="full" align="start">
-              <Text>
-                You have a pending claim account (<b>{pendingAccount.username}</b>,{' '}
-                <Code fontSize="xs">{pendingAccount.accountAddress}</Code>) — it stays usable once the
-                invite list is activated.
-              </Text>
-              <Button size="xs" variant="outline" onClick={discardPendingPasskey} flexShrink={0}>
-                Start over
-              </Button>
-            </HStack>
-          </Alert>
-        )}
-      </VStack>
-    );
-  }
+  const restartPoll = () => {
+    lastInboxEmlRef.current = null;
+    setPollTick(t => t + 1);
+  };
+  const submitting = step === ZK_CLAIM_STEPS.SIGNING || step === ZK_CLAIM_STEPS.SUBMITTING;
+  const failed = step === ZK_CLAIM_STEPS.ERROR && error;
+  const canCreate = newAccountReady && !hasPendingEnrollment && username.trim().length >= 3 && !creating;
 
   return (
-    <VStack spacing={5} align="stretch">
-      <Heading size="md">
-        Claim a role with your email{org ? ` for ${org}` : ''}
-      </Heading>
-
-      {enrollmentRecoveryNotice}
-      {existingAccountRecovery && <SubmissionRecovery {...existingAccountRecovery} />}
-
-      {(phase === 1 || summary.status !== 'active') && <InviteSummary summary={summary} />}
-
-      {stepsLive && (
-        <Box borderWidth="1px" borderRadius="xl" p={{ base: 4, md: 6 }} boxShadow="sm">
-          <StepHeader phase={phase} skipAccount={isAuthenticated} />
-
-          <SlideFade key={phase} in offsetY="10px">
-          {/* ── Step 1: Account ── */}
-          {phase === 1 && (
-            <Box>
-              <Text fontWeight="semibold">Pick a username</Text>
-              <Text fontSize="sm" color="gray.600" mt={1} mb={3}>
-                Face ID or fingerprint becomes your account — no password needed.
-              </Text>
-              <HStack spacing={3} align="stretch" flexWrap="wrap">
-                <Input
-                  placeholder="Choose a username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  size="sm"
-                  maxW="240px"
-                />
-                <Button
-                  colorScheme="teal"
-                  size="sm"
-                  onClick={onCreatePasskey}
-                  isLoading={creating}
-                  isDisabled={!newAccountReady || hasPendingEnrollment || username.trim().length < 3}
-                >
-                  Create passkey &amp; continue
-                </Button>
-              </HStack>
-              <HStack mt={4} spacing={2} flexWrap="wrap" fontSize="xs" color="gray.500">
-                <Text>Already have an account?</Text>
-                <Button variant="link" size="xs" colorScheme="teal" onClick={signInDisclosure.onOpen}>
-                  Sign in with passkey
-                </Button>
-                <Text>·</Text>
-                <WalletActionButton
-                  variant="link" size="xs" colorScheme="teal"
-                  action={account ? openAccountModal : openConnectModal}
-                >
-                  {account ? account.displayName : 'Connect a wallet'}
-                </WalletActionButton>
-              </HStack>
-            </Box>
-          )}
-
-          {/* ── Step 2: Send the email (auto-pickup) ── */}
-          {phase === 2 && (
-            <Box>
-              {fileError && <Alert status="error" borderRadius="lg" fontSize="sm" mb={4}><AlertIcon />{fileError}</Alert>}
-              {step === ZK_CLAIM_STEPS.ERROR && error && (
-                <Alert ref={errorAlertRef} status="error" borderRadius="lg" fontSize="sm" mb={4}>
-                  <AlertIcon />
-                  <VStack align="start" spacing={2} w="full">
-                    <Text fontWeight="600">That try didn’t go through</Text>
-                    <Text>{claimSubmissionUnconfirmed(error) ? friendlyRetryMessage(error) : error.message || 'Something went wrong.'}</Text>
-                    {INBOX_ENABLED && lastInboxEmlRef.current && (
-                      <Button
-                        size="xs"
-                        onClick={() => {
-                          lastInboxEmlRef.current = null;
-                          setPollTick((t) => t + 1);
-                        }}
-                      >
-                        Retry with the received email
-                      </Button>
-                    )}
-                  </VStack>
-                </Alert>
+    <div className={styles.page}>
+      <div className={styles.layout}>
+        <header className={styles.intro}>
+          {!done && <FiMail className={styles.envelope} aria-hidden />}
+          <h1>{done ? `Welcome to ${org}!` : 'Claim a role with your email'}</h1>
+          {!done && (
+            <>
+              <p>{org}</p>
+              {phase <= 2 && <Eligibility summary={summary} />}
+              {phase === 1 && stepsLive && (
+                <p>{INBOX_ENABLED
+                  ? 'You’ll send one email to verify your address.'
+                  : 'You’ll need a second inbox and a computer to save the verification email.'}</p>
               )}
-
-              {INBOX_ENABLED ? (
-                <>
-                  <Text fontWeight="bold" fontSize="lg">
-                    Send this email
-                  </Text>
-                  <Text fontSize="sm" color="gray.600" mt={1} mb={3}>
-                    Privately prove you have an email that’s valid for membership.
-                  </Text>
-                  <Box fontSize="sm" borderWidth="1px" borderRadius="md" p={3} bg="blackAlpha.50">
-                    <HStack align="start">
-                      <Text color="gray.500" w="64px" flexShrink={0}>
-                        From:
-                      </Text>
-                      <Text fontSize="xs" pt="2px" fontWeight="600">
-                        {summary.domains?.length
-                          ? `your ${summary.domains.map((d) => `@${d.domain}`).join(' / ')} address`
-                          : 'your invited email address'}
-                      </Text>
-                    </HStack>
-                    <HStack mt={1}>
-                      <Text color="gray.500" w="64px" flexShrink={0}>
-                        To:
-                      </Text>
-                      <Code fontSize="xs">{CLAIM_INBOX}</Code>
-                      <Button size="xs" variant="ghost" onClick={inboxClip.onCopy} aria-label="Copy address">
-                        {inboxClip.hasCopied ? <FaCheck /> : <FaCopy />}
-                      </Button>
-                    </HStack>
-                    <HStack mt={1}>
-                      <Text color="gray.500" w="64px" flexShrink={0}>
-                        Subject:
-                      </Text>
-                      <Code fontSize="xs">
-                        {buildCommand(claimerAddress).replace(/0x[a-fA-F0-9]{40}/, (m) => `${m.slice(0, 6)}…${m.slice(-4)}`)}
-                      </Code>
-                      <Button size="xs" variant="ghost" onClick={subjectClip.onCopy} aria-label="Copy full subject">
-                        {subjectClip.hasCopied ? <FaCheck /> : <FaCopy />}
-                      </Button>
-                    </HStack>
-                  </Box>
-                  <HStack spacing={3} flexWrap="wrap" mt={3} align="center">
-                    <Button
-                      as={ChakraLink}
-                      href={buildMailto({ to: CLAIM_INBOX, claimer: claimerAddress })}
-                      isExternal
-                      colorScheme="teal"
-                      size="sm"
-                    >
-                      Open my mail app
-                    </Button>
-                    <ChakraLink
-                      href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(CLAIM_INBOX)}&su=${encodeURIComponent(buildCommand(claimerAddress))}`}
-                      isExternal
-                      fontSize="sm"
-                      color="teal.600"
-                    >
-                      or compose in Gmail ↗
-                    </ChakraLink>
-                  </HStack>
-                  <Text fontSize="xs" color="gray.500" mt={2}>
-                    Send from the address you were invited with.
-                  </Text>
-
-                  <HStack mt={4} spacing={2}>
-                    {pollTimedOut ? (
-                      <>
-                        <Text fontSize="sm" color="orange.600">
-                          Haven’t seen your email yet. Usual causes: it was sent from a different
-                          address than your invited one, it’s still in your Outbox, or the subject was
-                          edited — it must contain your exact claim line (copy it above). Delivery can
-                          take a minute; re-sending is safe.
-                        </Text>
-                        <Button
-                          size="xs"
-                          onClick={() => {
-                            lastInboxEmlRef.current = null; // re-arm: retry the stored email too
-                            setPollTick((t) => t + 1);
-                          }}
-                        >
-                          Keep watching
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <Spinner size="xs" color="teal.500" />
-                        <Text fontSize="sm" color="gray.600">
-                          Waiting for your email
-                        </Text>
-                      </>
-                    )}
-                  </HStack>
-
-                  {!isAuthenticated && pendingAccount && (
-                    <HStack mt={3} spacing={2} fontSize="xs" color="gray.400">
-                      <Text>
-                        Claiming as <b>{pendingAccount.username}</b>
-                      </Text>
-                      <Text>·</Text>
-                      <Button variant="link" size="xs" color="gray.500" onClick={discardPendingPasskey}>
-                        Start over
-                      </Button>
-                    </HStack>
-                  )}
-                  <ManualUpload onPick={() => fileRef.current?.click()} busy={busy} fileName={fileName} isAuthenticated={isAuthenticated} />
-                </>
-              ) : (
-                <>
-                  <Text fontWeight="semibold">Send the verification email</Text>
-                  <Text fontSize="sm" color="gray.600" mt={1} mb={2}>
-                    From your <b>invited email address</b>, send a message with this exact subject to{' '}
-                    <b>another inbox you can open</b> — a work email, a second account, etc. (Not to the
-                    same address: your own Sent copy is saved <i>before</i> the provider signs it.)
-                  </Text>
-                  <Code p={2} borderRadius="md" w="full" whiteSpace="pre-wrap" display="block">
-                    {buildCommand(claimerAddress)}
-                  </Code>
-                  <Alert status="warning" borderRadius="md" fontSize="xs" mt={2} py={2}>
-                    <AlertIcon boxSize={3} />
-                    Compose it in your provider’s <b>own website or official app</b> (e.g.
-                    mail.google.com). Messages sent through third-party apps like Spark are stored{' '}
-                    <b>without</b> the signature this claim needs.
-                  </Alert>
-                  <HStack mt={3} spacing={3} flexWrap="wrap" mb={4}>
-                    <Button
-                      as={ChakraLink}
-                      href={`https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent(buildCommand(claimerAddress))}`}
-                      isExternal
-                      colorScheme="blue"
-                      size="sm"
-                    >
-                      Compose in Gmail (web)
-                    </Button>
-                    <Button
-                      as={ChakraLink}
-                      href={buildMailto({ to: '', claimer: claimerAddress })}
-                      isExternal
-                      variant="outline"
-                      size="sm"
-                    >
-                      Other provider…
-                    </Button>
-                  </HStack>
-                  {!isAuthenticated && pendingAccount && (
-                    <HStack mt={3} spacing={2} fontSize="xs" color="gray.400">
-                      <Text>
-                        Claiming as <b>{pendingAccount.username}</b>
-                      </Text>
-                      <Text>·</Text>
-                      <Button variant="link" size="xs" color="gray.500" onClick={discardPendingPasskey}>
-                        Start over
-                      </Button>
-                    </HStack>
-                  )}
-                  <ManualUpload
-                    onPick={() => fileRef.current?.click()}
-                    busy={busy}
-                    fileName={fileName}
-                    expandedByDefault
-                    isAuthenticated={isAuthenticated}
-                  />
-                </>
-              )}
-
-            </Box>
+              <Link href={orgUrl(org, 'join')}><FiArrowLeft /> Back to membership</Link>
+            </>
           )}
+        </header>
 
-          {/* ── Step 3: Verifying ── */}
-          {phase === 3 && (
-            <VStack py={6} spacing={3}>
-              <Spinner size="lg" color="teal.500" />
-              <Text fontSize="sm" color="gray.600" textAlign="center" maxW="380px">
-                {step === ZK_CLAIM_STEPS.CHECKING
-                  ? 'Checking the allowlist…'
-                  : step === ZK_CLAIM_STEPS.PROVING
-                    ? proveProgress?.phase === 'download'
-                      ? `Downloading the proving key — part ${proveProgress.done} of ${proveProgress.total} (one-time)…`
-                      : proveProgress?.phase === 'assemble'
-                        ? 'Preparing the proving key…'
-                        : 'Computing your proof — about 15–40 seconds…'
-                    : step === ZK_CLAIM_STEPS.SIGNING
-                      ? 'Confirm with your passkey…'
-                      : 'Submitting your claim…'}
-              </Text>
-              {step === ZK_CLAIM_STEPS.PROVING && proveProgress?.phase === 'download' && (
-                <Progress
-                  value={(proveProgress.done / Math.max(proveProgress.total, 1)) * 100}
-                  size="xs"
-                  colorScheme="teal"
-                  borderRadius="full"
-                  w="240px"
-                />
-              )}
-            </VStack>
-          )}
+        <section className={styles.panel} ref={panelRef} tabIndex={-1} aria-label="Email invitation">
+          {stepsLive && !done && <Steps phase={phase} submitting={submitting} />}
+          {enrollmentRecoveryNotice}
+          {existingAccountRecovery && <SubmissionRecovery {...existingAccountRecovery} />}
 
-          {/* ── Step 4: Finish. A SEPARATE click fires the passkey/wallet signature — required:
-                 WebAuthn refuses to run after the long prove consumed the previous user activation
-                 ("The document is not focused"). Survives a cancelled biometric (instant retry off
-                 the cached proof). ── */}
-          {phase === 4 && (
-            <Box p={4} borderWidth="1px" borderRadius="lg" borderColor="teal.300" bg="teal.50">
-              <Text fontWeight="semibold" color="teal.800">
-                {step === ZK_CLAIM_STEPS.ERROR ? 'Almost there — try again' : 'Email verified ✓ — finish your claim'}
-              </Text>
-              <Text fontSize="sm" color="teal.800" mt={1} mb={3}>
-                {!isAuthenticated
-                  ? 'Your account, username, and role are created in one gasless tap.'
-                  : 'One tap to claim your role.'}
-              </Text>
-              <Button colorScheme="teal" size="sm" onClick={finishClaim}>
-                {step === ZK_CLAIM_STEPS.ERROR ? 'Retry claim' : 'Finish & claim my role'}
+          {!done && <InviteStatus summary={summary} />}
+          {!isAuthenticated && pendingAccount && (summary.status === 'dormant' || (stepsLive && phase === 2)) && (
+            <div className={styles.identity}>
+              <p>Claiming as <b>{pendingAccount.username}</b>
+                {summary.status === 'dormant' && <> · {pendingAccount.accountAddress}. Your setup stays available.</>}
+              </p>
+              <Button variant="link" size="sm" minH="44px" color="var(--commons-link)" onClick={discardPendingPasskey}>
+                Start over
               </Button>
-              {step === ZK_CLAIM_STEPS.ERROR && error && (
-                <Text fontSize="xs" color="red.600" mt={2}>
-                  {friendlyRetryMessage(error)}
-                </Text>
-              )}
-            </Box>
+            </div>
           )}
 
-          {/* ── Step 5: Done — celebrate, welcome, bridge the subgraph gap, hand off to /profile ── */}
-          {phase === 5 && (
+          {stepsLive && (
+            <>
+              {(fileError || failed) && phase !== 4 && (
+                <div ref={errorAlertRef} role="alert" className={styles.failure}>
+                  {fileError && <p>{fileError}</p>}
+                  {failed && (
+                    <>
+                      {phase === 2 && <b>That try didn’t go through</b>}
+                      <p>{claimSubmissionUnconfirmed(error) ? friendlyRetryMessage(error) : error.message || 'Something went wrong.'}</p>
+                      {phase === 2 && INBOX_ENABLED && lastInboxEmlRef.current && (
+                        <Button variant="link" color="var(--commons-link)" minH="44px" size="sm" onClick={restartPoll}>
+                          Retry with the received email
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {phase === 1 && (
+                <>
+                  <h2>Set up your account</h2>
+                  <p>Use a passkey to sign in with your face, fingerprint or device PIN.</p>
+                  <form onSubmit={event => { event.preventDefault(); if (canCreate) return onCreatePasskey(); }}>
+                    <Text as="label" htmlFor={usernameId} fontWeight="600">Pick a username</Text>
+                    <Input id={usernameId} aria-describedby={`${usernameId}-hint`} value={username}
+                      onChange={event => setUsername(event.target.value)} autoComplete="username"
+                      autoCapitalize="none" spellCheck={false} isDisabled={creating}
+                      h="46px" mt={2} borderColor="#a3adbd" focusBorderColor="var(--commons-link)" />
+                    <p className={styles.hint} id={`${usernameId}-hint`}>Use at least 3 characters.</p>
+                    <Button type="submit" color="white" bg="var(--commons-link)" _hover={{ bg: '#083f87' }}
+                      w="full" h="48px"
+                      isLoading={creating} loadingText="Creating passkey…" isDisabled={!canCreate}
+                      _disabled={{ bg: '#e5e9f1', color: '#505d73', opacity: 1, cursor: 'not-allowed' }}>
+                      Create passkey &amp; continue
+                    </Button>
+                  </form>
+                  <div className={styles.signIn}>
+                    <p>Already have an account?</p>
+                    <Button variant="link" minH="44px" size="sm" color="var(--commons-link)" onClick={signInDisclosure.onOpen}>
+                      Sign in with passkey
+                    </Button>
+                    <WalletActionButton variant="link" minH="44px" size="sm" color="var(--commons-link)"
+                      action={account ? openAccountModal : openConnectModal}>
+                      {account ? account.displayName : 'Connect a wallet'}
+                    </WalletActionButton>
+                  </div>
+                </>
+              )}
+
+              {phase === 2 && (
+                <SendEmail claimer={claimerAddress} busy={busy} fileName={fileName}
+                  onPick={() => fileRef.current?.click()} pollTimedOut={pollTimedOut} restartPoll={restartPoll}
+                  onCompose={onCompose} />
+              )}
+
+              {phase === 3 && (
+                <div role="status">
+                  <h2>{step === ZK_CLAIM_STEPS.SIGNING ? 'Confirm your claim'
+                    : submitting ? 'Submitting your claim' : 'Verifying your email'}</h2>
+                  <p>{step === ZK_CLAIM_STEPS.CHECKING ? 'Checking your invitation…'
+                    : step === ZK_CLAIM_STEPS.PROVING
+                      ? proveProgress?.phase === 'download'
+                        ? `Downloading verification files · part ${proveProgress.done} of ${proveProgress.total}`
+                        : proveProgress?.phase === 'assemble' ? 'Preparing verification files…'
+                          : 'Keep this page open. This usually takes 15–40 seconds.'
+                      : submitting ? 'Follow any prompts on your device and keep this page open.'
+                        : 'Reading the email file…'}</p>
+                  {step === ZK_CLAIM_STEPS.PROVING && proveProgress?.phase === 'download' && (
+                    <Progress aria-label="Verification download" mt={4}
+                      value={(proveProgress.done / Math.max(proveProgress.total, 1)) * 100}
+                      size="sm" colorScheme="blue" borderRadius="full" />
+                  )}
+                </div>
+              )}
+
+              {/* Keep signing on its own user gesture after verification. */}
+              {phase === 4 && (
+                <>
+                  <h2>Email verified</h2>
+                  <p>{isAuthenticated ? 'Confirm to add this role to your account.'
+                    : 'Confirm to create your account and claim your role.'}</p>
+                  {failed && (
+                    <div ref={errorAlertRef} role="alert" className={styles.failure}>
+                      {friendlyRetryMessage(error)}
+                    </div>
+                  )}
+                  <Button bg="var(--commons-link)" color="white" _hover={{ bg: '#083f87' }}
+                    w="full" h="48px" mt={5} onClick={finishClaim}>
+                    {failed ? 'Retry claim' : 'Finish & claim my role'}
+                  </Button>
+                </>
+              )}
+            </>
+          )}
+
+          {done && (
             <>
               {showConfetti && <ConfettiBurst />}
               <ClaimWelcome
@@ -1044,36 +747,18 @@ export default function ZkEmailClaimFlow() {
                 verifiedAs={meta?.mode === 'email' ? meta?.fromEmail : meta?.domain ? `@${meta.domain}` : ''}
                 profileReady={profileReady}
                 onProfile={() => router.push(`/profile/?org=${encodeURIComponent(org)}`)}
-                onClaimAnother={() => {
-                  reset();
-                  setFileName('');
-                }}
+                onClaimAnother={() => { reset(); setFileName(''); }}
               />
             </>
           )}
-          </SlideFade>
-        </Box>
-      )}
+        </section>
+      </div>
 
-      {/* Account-step errors (e.g. username taken) happen before the stepper card advances. */}
-      {phase === 1 && step === ZK_CLAIM_STEPS.ERROR && error && (
-        <Alert status="error" borderRadius="lg" fontSize="sm">
-          <AlertIcon />
-          {error.message || 'Something went wrong.'}
-        </Alert>
-      )}
-
-      {/* No `accept` filter: some platform pickers grey out valid .eml files with it; the upload is
-          content-validated (DKIM header pre-flight) instead. Input lives outside the step bodies so
-          a mid-read step change can't unmount it. */}
+      {/* Some platform pickers hide valid email files if an accept filter is
+          set. Validate the content and retain the input through step changes. */}
       <input ref={fileRef} type="file" hidden onChange={onFile} />
-
-      <SignInModal
-        isOpen={signInDisclosure.isOpen}
-        onClose={signInDisclosure.onClose}
-        onSuccess={() => {}}
-        onCreateAccount={() => signInDisclosure.onClose()}
-      />
-    </VStack>
+      <SignInModal isOpen={signInDisclosure.isOpen} onClose={signInDisclosure.onClose}
+        onSuccess={() => {}} onCreateAccount={signInDisclosure.onClose} />
+    </div>
   );
 }

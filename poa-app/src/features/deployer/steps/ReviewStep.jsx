@@ -8,6 +8,7 @@
  * - Smart configuration warnings
  */
 
+import { useIpfsImage } from '@/hooks/useIpfsImage';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { keyframes } from '@emotion/react';
 import {
@@ -264,6 +265,7 @@ function ReadinessChecklist({ items, goToStep }) {
  * OrganizationHero - Prominent display of org identity
  */
 function OrganizationHero({ organization, templateName, goToStep }) {
+  const logoSrc = useIpfsImage(organization.logoPreviewUrl || organization.logoURL);
   const cardBg = useColorModeValue('rgba(255, 255, 255, 0.8)', 'rgba(51, 48, 44, 0.8)');
 
   return (
@@ -291,9 +293,9 @@ function OrganizationHero({ organization, templateName, goToStep }) {
           justifyContent="center"
           flexShrink={0}
         >
-          {organization.logoURL ? (
+          {logoSrc ? (
             <Image
-              src={organization.logoPreviewUrl || `https://ipfs.io/ipfs/${organization.logoURL}`}
+              src={logoSrc}
               alt="Organization logo"
               w="100%"
               h="100%"

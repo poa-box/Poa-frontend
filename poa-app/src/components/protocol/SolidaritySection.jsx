@@ -11,9 +11,9 @@ const MotionBox = motion.create(Box);
 
 const StatCard = ({ label, value, subtext, color = 'warmGray.800' }) => (
   <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="lg" p={4}>
-    <Text fontSize="xs" color="warmGray.500" mb={1}>{label}</Text>
+    <Text fontSize="xs" color="warmGray.600" mb={1}>{label}</Text>
     <Text fontSize="xl" fontWeight="bold" color={color}>{value}</Text>
-    {subtext && <Text fontSize="xs" color="warmGray.400" mt={1}>{subtext}</Text>}
+    {subtext && <Text fontSize="xs" color="warmGray.600" mt={1}>{subtext}</Text>}
   </Box>
 );
 
@@ -33,7 +33,7 @@ const ChainSolidarityCard = ({ chain }) => {
           <Heading fontSize="md" fontWeight="700" color="warmGray.800">{chain.name}</Heading>
           <Badge
             bg={solidarity?.distributionPaused === false ? 'green.50' : 'warmGray.100'}
-            color={solidarity?.distributionPaused === false ? 'green.600' : 'warmGray.500'}
+            color={solidarity?.distributionPaused === false ? 'green.700' : 'warmGray.600'}
             fontSize="2xs"
           >
             {solidarity?.distributionPaused === true ? 'Paused' : solidarity?.distributionPaused === false ? 'Active' : 'Unavailable'}
@@ -76,19 +76,19 @@ const ChainSolidarityCard = ({ chain }) => {
         />
       </SimpleGrid>
 
-      {chain.historyCoverage?.solidarity?.status === 'unavailable' && <Text fontSize="xs" color="warmGray.500">Recent activity is unavailable.</Text>}
+      {chain.historyCoverage?.solidarity?.status === 'unavailable' && <Text fontSize="xs" color="warmGray.600">Recent activity is unavailable.</Text>}
       {events.length > 0 && (
         <Box>
-          <Text fontSize="xs" fontWeight="600" color="warmGray.500" mb={2} textTransform="uppercase">
+          <Text fontSize="xs" fontWeight="600" color="warmGray.600" mb={2} textTransform="uppercase">
             Recent Activity
           </Text>
           <Box overflowX="auto" maxH="200px" overflowY="auto">
             <Table size="sm" variant="simple">
               <Thead>
                 <Tr>
-                  <Th color="warmGray.400" fontSize="2xs">Type</Th>
-                  <Th color="warmGray.400" fontSize="2xs" isNumeric>Amount</Th>
-                  <Th color="warmGray.400" fontSize="2xs">Date</Th>
+                  <Th color="warmGray.600" fontSize="2xs">Type</Th>
+                  <Th color="warmGray.600" fontSize="2xs" isNumeric>Amount</Th>
+                  <Th color="warmGray.600" fontSize="2xs">Date</Th>
                 </Tr>
               </Thead>
               <Tbody>
@@ -98,7 +98,7 @@ const ChainSolidarityCard = ({ chain }) => {
                       <Badge
                         fontSize="2xs"
                         bg={e.eventType === 'Donation' ? 'green.50' : e.eventType === 'FeeCollected' ? 'amethyst.50' : 'warmGray.50'}
-                        color={e.eventType === 'Donation' ? 'green.600' : e.eventType === 'FeeCollected' ? 'amethyst.600' : 'warmGray.600'}
+                        color={e.eventType === 'Donation' ? 'green.700' : e.eventType === 'FeeCollected' ? 'amethyst.600' : 'warmGray.600'}
                       >
                         {e.eventType}
                       </Badge>
@@ -106,12 +106,16 @@ const ChainSolidarityCard = ({ chain }) => {
                     <Td isNumeric fontSize="xs" fontFamily="mono">
                       {displayRawUnits(e.amount) ?? '—'}
                     </Td>
-                    <Td fontSize="xs" color="warmGray.500">
+                    <Td fontSize="xs" color="warmGray.600">
                       <HStack spacing={1}>
                         <Text>{new Date(parseInt(e.eventAt) * 1000).toLocaleDateString()}</Text>
                         {e.transactionHash && (
-                          <Link href={`${chain.blockExplorer}/tx/${e.transactionHash}`} isExternal>
-                            <ExternalLinkIcon boxSize={3} color="warmGray.400" />
+                          <Link
+                            href={`${chain.blockExplorer}/tx/${e.transactionHash}`}
+                            aria-label={`View ${chain.name} fund activity ending in ${e.transactionHash.slice(-6)}`}
+                            isExternal
+                          >
+                            <ExternalLinkIcon boxSize={3} color="warmGray.600" />
                           </Link>
                         )}
                       </HStack>
@@ -131,13 +135,13 @@ const SolidaritySection = ({ chains }) => (
   <Box as="section" py={{ base: 12, md: 16 }} bg="warmGray.50">
     <Container maxW="6xl">
       <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-        <Text fontSize="sm" fontWeight="600" color="warmGray.400" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
+        <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
           Solidarity Fund
         </Text>
         <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={2}>
           Shared Gas Sponsorship
         </Heading>
-        <Text fontSize="sm" color="warmGray.500" mb={6}>
+        <Text fontSize="sm" color="warmGray.600" mb={6}>
           The solidarity fund subsidizes gas costs for new organizations during their grace period. Funded by a small fee on all sponsored transactions.
         </Text>
 

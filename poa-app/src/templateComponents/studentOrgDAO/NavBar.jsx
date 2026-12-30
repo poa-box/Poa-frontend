@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback, startTransition } from "react";
+import React, { useState, useEffect, useCallback, useRef, startTransition } from "react";
 import dynamic from 'next/dynamic';
-import { Badge, Box, Select, Flex, HStack, Link, IconButton, useDisclosure, Drawer, DrawerOverlay, DrawerContent, DrawerCloseButton, DrawerHeader, DrawerBody, VStack, Text, Button, Tooltip } from "@chakra-ui/react";
+import { Box, useDisclosure, Drawer, DrawerOverlay, DrawerContent, DrawerCloseButton, DrawerHeader, DrawerBody, Tooltip } from "@chakra-ui/react";
 import NextImage from "next/image";
-import { HamburgerIcon, SettingsIcon } from '@chakra-ui/icons';
-import { FaHome, FaRegFileAlt } from 'react-icons/fa';
+import { FiChevronDown, FiFileText, FiMail, FiMap, FiMenu, FiSettings, FiUser } from 'react-icons/fi';
+import OrgLogo from '@/components/common/OrgLogo';
+import styles from '@/templateComponents/studentOrgDAO/NavBar.module.css';
 import NextLink from "next/link";
 import { useRouter } from "next/router";
 import WalletActionButton from "@/components/common/WalletActionButton";
@@ -14,17 +15,22 @@ import { useAuth } from '@/context/authState';
 import { usePOContext } from "@/context/POContext";
 import { useIsOrgAdmin } from "@/hooks/useIsOrgAdmin";
 import { useOrgName } from "@/hooks/useOrgName";
+import { useSectionLinks } from '@/hooks/useSectionLinks';
 import { useVoteLanes } from "@/hooks/useVoteLanes";
 import { useTaskDrafts } from "@/hooks/useTaskDrafts";
+import { useTour } from '@/features/tour/TourContext';
 import { orgUrl } from "@/util/orgUrl";
-import { accountEntryUrl } from "@/lib/navigation/accountReturn";
+import { accountEntryUrl, accountReturnTarget } from "@/lib/navigation/accountReturn";
 import { NAVBAR_MOBILE_HEIGHT } from "@/templateComponents/studentOrgDAO/navbarLayout";
 const DraftsReviewModal = dynamic(() => import('@/components/TaskManager/DraftsReviewModal'), { ssr: false });
 
 const Navbar = React.memo(() => {
   const router = useRouter();
   const org = useOrgName();
+  const { startTour, isActive: tourActive } = useTour();
   const { isOpen, onOpen, onClose } = useDisclosure();
+  const menuButton = useRef(null);
+  const menuClose = useRef(null);
   // Drawer mount + lazy NextLink prefetches inside it cost ~4s of main-thread
   // work on the click. Deferring the open as a transition lets the browser
   // paint the hamburger's pressed state immediately.
@@ -33,11 +39,11 @@ const Navbar = React.memo(() => {
   }, [onOpen]);
   const { isPasskeyUser, accountAddress, isAuthenticated, isAuthHydrated } = useAuth();
   const { ensureRuntime } = useWalletUI();
-  const { userDataLoading } = useUserContext();
+  const { userDataLoading, hasMemberRole } = useUserContext();
   const accountPending = !isAuthHydrated || (isAuthenticated && userDataLoading);
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
-  const { educationHubEnabled, zkEmailInvitesEnabled, hideTreasury, orgId } = usePOContext();
+  const signedIn = isPasskeyUser || isAuthenticated;
+  const { educationHubEnabled, zkEmailInvitesEnabled, hideTreasury, orgId, orgChainId, logoUrl } = usePOContext();
+  const sectionLink = useSectionLinks({ router, org, orgId, orgChainId, accountAddress, isAuthHydrated, tourActive });
   const { drafts, count: draftCount, projectsWithDrafts, removeDraft, clearProjectDrafts } = useTaskDrafts();
   const [isDraftsModalOpen, setIsDraftsModalOpen] = useState(false);
   const [draftsModalLoaded, setDraftsModalLoaded] = useState(false);
@@ -66,360 +72,176 @@ const Navbar = React.memo(() => {
   // turnout signal a small org has. Lanes come from the same shared selector
   // the board uses, so the numbers can never disagree.
   const { lanes: voteLanes } = useVoteLanes();
-  const needsVoteCount = voteLanes?.needsVote?.length || 0;
+  const needsVoteCount = !accountPending && signedIn && hasMemberRole ? voteLanes?.needsVote?.length || 0 : 0;
 
   // Navigation items - conditionally include Learn & Earn based on educationHubEnabled
-  const navItems = useMemo(() => [
+  const navItems = [
     { name: 'Dashboard', path: orgUrl(org, 'dashboard') },
-    { name: 'Tasks', path: orgUrl(org, 'tasks') },
-    { name: 'Voting', path: orgUrl(org, 'voting') },
-    ...(!hideTreasury ? [{ name: 'Treasury', path: orgUrl(org, 'treasury') }] : []),
-    ...(educationHubEnabled ? [{ name: 'Learn & Earn', path: orgUrl(org, 'learn') }] : []),
+    { name: 'Tasks', path: sectionLink('tasks') },
+    { name: 'Voting', path: sectionLink('voting') },
+    ...(!hideTreasury ? [{ name: 'Treasury', path: sectionLink('treasury') }] : []),
+    ...(educationHubEnabled ? [{ name: 'Learn & Earn', path: sectionLink('learn') }] : []),
     ...(zkEmailInvitesEnabled ? [{ name: 'Claim by Email', path: orgUrl(org, 'claim') }] : []),
-    ...(isAdmin ? [{ name: 'Settings', path: orgUrl(org, 'settings') }] : []),
-  ], [org, hideTreasury, educationHubEnabled, zkEmailInvitesEnabled, isAdmin]);
+    ...(isAdmin ? [{ name: 'Settings', path: sectionLink('settings') }] : []),
+  ];
 
   const primaryItems = navItems.filter((item) => !['Settings', 'Claim by Email'].includes(item.name));
+  const section = router.pathname.split('/')[1];
+  // Selecting Account again must preserve the original organization view.
+  const accountPath = accountEntryUrl(org, section === 'account' ? accountReturnTarget(router.query) : router.asPath);
+  const homePath = orgUrl(org, 'home');
+  const poweredPath = orgUrl(org, 'powered-by-poa');
   const secondaryItems = [
-    { name: 'Account', path: accountEntryUrl(org, router.asPath) },
+    { name: 'About us', path: homePath },
+    { name: 'Account', path: accountPath },
     { name: 'Profile Hub', path: orgUrl(org, 'profile') },
     { name: 'Membership', path: orgUrl(org, 'join', { view: 'roles' }) },
     { name: 'Team', path: orgUrl(org, 'team') },
     ...navItems.filter((item) => ['Settings', 'Claim by Email'].includes(item.name)),
   ];
 
-  // Function to check active route
-  const isActive = useCallback((path) => {
-    const basePath = '/' + (router.pathname.split('/')[1] || '');
-    return basePath === '/' + (path.split('/')[1] || '');
-  }, [router.pathname]);
+  const isActive = (path) => path.split('/')[1] === section;
+  const sections = [...primaryItems, ...secondaryItems];
+  const selected = sections.find(item => isActive(item.path));
+  const currentLabel = {
+    'powered-by-poa': 'Powered by Poa',
+    leaderboard: 'Leaderboard',
+    votes: 'Vote archive',
+    rules: 'Rules',
+    user: 'Member profile',
+  }[section] || 'Choose a section';
+
+  const current = path => isActive(path) ? 'page' : undefined;
+  const voteCount = needsVoteCount > 0 && (
+    <span className={styles.count} aria-label={`${needsVoteCount} ${needsVoteCount === 1 ? 'vote needs' : 'votes need'} you`}>
+      {needsVoteCount}
+    </span>
+  );
+
+  const signIn = accountPending ? (
+    <WalletActionButton action={ensureRuntime} size="sm" borderRadius="full" bg="whiteAlpha.200"
+      color="white" _hover={{ bg: 'whiteAlpha.300' }}>Check sign-in</WalletActionButton>
+  ) : signedIn ? (
+    <LoginButton className={section === 'profile' && hasMemberRole ? styles.currentHub : styles.join} onClick={onClose} />
+  ) : (
+    <NextLink className={styles.join} href={orgUrl(org, 'join')} onClick={onClose}>Join or sign in</NextLink>
+  );
+  const tour = org && orgId && !tourActive && (
+    <button type="button" aria-label="Tour org" className={styles.tour} onClick={() => { onClose(); startTour(org); }}>
+      <FiMap aria-hidden /> <span>Tour org</span>
+    </button>
+  );
 
   return (
     <>
-    <Box
-      bg="black"
-      p={2.5}
-      alignItems={"center"}
-      position={{ base: "fixed", md: "relative" }}
-      top="0"
-      left="0"
-      zIndex={100}
-      width="100%"
-      boxShadow={{ base: "0px 1px 5px rgba(0,0,0,0.3)", md: "none" }}
-      borderBottom={{ base: "1px solid rgba(255,255,255,0.1)", md: "none" }}
-    >
-      <Flex
-        alignItems="center"
-        h={{ base: "40px", md: "60px" }}
-        maxW="100%"
-        justifyContent="space-between"
-      >
-        {/* Left side - Home icon */}
-        <Flex h="100%" w="auto" mr={{ base: "2", md: "4" }} align="center">
-          <Link as={NextLink} href={orgUrl(org, 'home')} passHref>
-            {/* Desktop Home Icon */}
-            <IconButton
-              icon={<FaHome size="34px" />}
-              aria-label="Home"
-              variant="ghost"
-              color="white"
-              display={{ base: 'none', md: 'flex' }}
-              _hover={{ bg: "whiteAlpha.200" }}
-              size="lg"
-            />
-            {/* Mobile Home Icon */}
-            <IconButton
-              icon={<FaHome size="34px" />}
-              aria-label="Home"
-              variant="ghost"
-              color="white"
-              display={{ base: 'flex', md: 'none' }}
-              _hover={{ bg: "whiteAlpha.200" }}
-              size="sm"
-              p={0}
-              mt={1}
-            />
-          </Link>
-        </Flex>
-        
-        <Box display={{ base: 'block', md: 'none' }} flex="1" minW={0} mx={2}>
-        <Text color="whiteAlpha.800" fontSize="xs" lineHeight="12px" noOfLines={1}>{org}</Text>
-        <Select
-          aria-label="Organization section"
-          display={{ base: 'block', md: 'none' }}
-          color="white" bg="black" size="xs" w="100%"
-          value={[...primaryItems, ...secondaryItems].find((item) => isActive(item.path))?.path || ''}
-          onChange={(event) => router.push(event.target.value)}
-        >
-          <option value="" disabled>Home</option>
-          {[...primaryItems, ...secondaryItems].map((item) => <option key={item.name} value={item.path} style={{ background: 'black' }}>{item.name}</option>)}
-        </Select>
-        </Box>
+      <nav aria-label="Organization" data-tour="nav-links" className={styles.nav}>
+        <div className={styles.bar}>
+          <NextLink href={poweredPath} aria-label="Powered by Poa" title="Powered by Poa"
+            aria-current={current(poweredPath)} className={styles.poa}>
+            <NextImage src="/images/poa_logo.webp" width={47} height={35} alt="Poa" />
+          </NextLink>
+          <NextLink href={homePath} className={styles.about} aria-current={current(homePath)}
+            aria-label={`About ${org || 'this organization'}`} title={`About ${org}`}>
+            <OrgLogo name={org} logoUrl={logoUrl} className={styles.logo} />
+            <span className={styles.orgName}>{org}</span>
+          </NextLink>
 
-        {/* Desktop Navigation */}
-        <Flex
-          data-tour="nav-links"
-          justifyContent="space-between"
-          flexGrow={1}
-          ml={4}
-          mr={4}
-          alignItems="center"
-          display={{ base: 'none', md: 'flex' }}
-        >
-          <Link as={NextLink} href={orgUrl(org, 'dashboard')} color="white" fontWeight="extrabold" fontSize="xl" mx={"2%"}>
-            Dashboard
-          </Link>
-          <Link
-            as={NextLink}
-            href={orgUrl(org, 'tasks')}
-            color="white"
-            fontWeight="extrabold"
-            fontSize="xl"
-            mx={"2%"}
-          >
-            Tasks
-          </Link>
-          <Link
-            as={NextLink}
-            href={orgUrl(org, 'voting')}
-            color="white"
-            fontWeight="extrabold"
-            fontSize="xl"
-            mx={"2%"}
-            position="relative"
-          >
-            Voting
-            {needsVoteCount > 0 && (
-              <Badge
-                aria-label={`${needsVoteCount} ${needsVoteCount === 1 ? 'vote needs' : 'votes need'} you`}
-                position="absolute"
-                top="-6px"
-                right="-16px"
-                borderRadius="full"
-                px={1.5}
-                fontSize="2xs"
-                fontWeight="800"
-                bg="#F2836B"
-                color="white"
-              >
-                {needsVoteCount}
-              </Badge>
+          <div className={styles.primary}>
+            {primaryItems.map(item => (
+              <NextLink key={item.name} href={item.path} aria-current={current(item.path)}>
+                {item.name}
+                {item.name === 'Voting' && voteCount}
+              </NextLink>
+            ))}
+          </div>
+          <div className={styles.utilities}>
+            {tour}
+            {zkEmailInvitesEnabled && (
+              <Tooltip label="Claim by Email" hasArrow>
+                <NextLink href={orgUrl(org, 'claim')} aria-current={section === 'claim' ? 'page' : undefined}
+                  aria-label="Claim by Email"><FiMail aria-hidden /></NextLink>
+              </Tooltip>
             )}
-          </Link>
-          {!hideTreasury && (
-            <Link
-              as={NextLink}
-              href={orgUrl(org, 'treasury')}
-              color="white"
-              fontWeight="extrabold"
-              fontSize="xl"
-              mx={"2%"}
-            >
-              Treasury
-            </Link>
-          )}
-          {educationHubEnabled && (
-            <Link
-              as={NextLink}
-              href={orgUrl(org, 'learn')}
-              color="white"
-              fontWeight="extrabold"
-              fontSize="xl"
-              mx={"2%"}
-            >
-              Learn & Earn
-            </Link>
-          )}
-          {isAdmin && (
-            <Tooltip label="Settings — Edit org appearance, description, links, etc." placement="bottom" hasArrow>
-              <IconButton
-                as={NextLink}
-                href={orgUrl(org, 'settings')}
-                icon={<SettingsIcon boxSize={5} />}
-                aria-label="Settings"
-                variant="ghost"
-                color="white"
-                _hover={{ bg: "whiteAlpha.200" }}
-                size="md"
-                mx={"2%"}
-              />
-            </Tooltip>
-          )}
-          {showDraftsChip && (
-            <Tooltip label={draftsTooltip} placement="bottom" hasArrow>
-              <Button
-                aria-label="Open task drafts"
-                onClick={() => setIsDraftsModalOpen(true)}
-                leftIcon={<FaRegFileAlt />}
-                size="sm"
-                variant="ghost"
-                color="white"
-                _hover={{ bg: "whiteAlpha.200" }}
-                mx={"2%"}
-                position="relative"
-              >
-                Drafts
-                <Badge
-                  ml={2}
-                  colorScheme="purple"
-                  bg="purple.400"
-                  color="white"
-                  borderRadius="full"
-                  fontSize="0.7rem"
-                  px={2}
-                >
-                  {draftCount}
-                </Badge>
-              </Button>
-            </Tooltip>
-          )}
-          <Link as={NextLink} href={accountEntryUrl(org, router.asPath)} color="white" mx={2}>Account</Link>
-          {accountPending ? (
-            <WalletActionButton action={ensureRuntime} minW="150px" borderRadius="full" bg="whiteAlpha.200" color="white">Account</WalletActionButton>
-          ) : mounted && (isPasskeyUser || isAuthenticated) ? (
-            <LoginButton />
-          ) : (
-            <Button
-              as={NextLink}
-              href={orgUrl(org, 'join')}
-              bgGradient="linear(to-r, green.400, teal.400)"
-              color="white"
-              borderRadius="full"
-              size="md"
-              px={6}
-              fontWeight="600"
-              fontSize="md"
-              _hover={{ bgGradient: 'linear(to-r, green.500, teal.500)', transform: 'translateY(-1px)', boxShadow: 'lg' }}
-              _active={{ bgGradient: 'linear(to-r, green.600, teal.600)', transform: 'translateY(0)' }}
-            >
-              Join or Sign In
-            </Button>
-          )}
-        </Flex>
-
-        {/* Mobile Hamburger Button */}
-        <IconButton
-          aria-label="Open menu"
-          icon={<HamburgerIcon boxSize={6} />}
-          size="lg"
-          color="white"
-          variant="ghost"
-          display={{ base: 'flex', md: 'none' }}
-          onClick={handleOpen}
-          zIndex={20}
-          position="relative"
-          p={3}
-          mx={1}
-          _hover={{ bg: "whiteAlpha.300" }}
-          _active={{ bg: "whiteAlpha.400" }}
-          border="none"
-          cursor="pointer"
-        />
-      </Flex>
-
-      {/* Mobile Navigation Drawer */}
-      <Drawer isOpen={isOpen} placement="right" onClose={onClose} size="xs">
-        <DrawerOverlay bg="rgba(0,0,0,0.7)" />
-        <DrawerContent bg="rgba(20, 20, 25, 0.95)">
-          <DrawerCloseButton color="white" />
-          <DrawerHeader borderBottomWidth="1px" borderColor="rgba(255, 255, 255, 0.1)" color="white">
-            <Flex align="center">
-              <NextImage
-                src="/images/poa_og.webp"
-                alt="PoA Logo"
-                width={30}
-                height={30}
-                style={{ objectFit: 'contain', marginRight: '10px' }}
-              />
-              {org}
-            </Flex>
-          </DrawerHeader>
-          <DrawerBody p={0}>
-            <VStack spacing={0} align="stretch" w="100%">
-              {secondaryItems.map((item) => (
-                // prefetch={false}: drawer links only mount on open, so default
-                // prefetching fires N HTTP requests on click — adds seconds to INP.
-                // The user is one tap from picking — cheap to load on the actual click.
-                <Link as={NextLink} key={item.name} href={item.path} aria-current={isActive(item.path) ? 'page' : undefined} prefetch={false} passHref>
-                  <Flex
-                    p={4}
-                    align="center"
-                    bg={isActive(item.path) ? "rgba(101, 184, 145, 0.1)" : "transparent"}
-                    borderLeft={isActive(item.path) ? "4px solid #65B891" : "4px solid transparent"}
-                    transition="transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease"
-                    _hover={{ bg: "whiteAlpha.100" }}
-                    onClick={onClose}
-                  >
-                    <Text color="white" fontWeight={isActive(item.path) ? "bold" : "normal"}>
-                      {item.name}
-                    </Text>
-                  </Flex>
-                </Link>
-              ))}
-            </VStack>
-            
+            {isAdmin && (
+              <Tooltip label="Settings" hasArrow>
+                <NextLink href={sectionLink('settings')} aria-current={section === 'settings' ? 'page' : undefined}
+                  aria-label="Settings"><FiSettings aria-hidden /></NextLink>
+              </Tooltip>
+            )}
             {showDraftsChip && (
-              <Box px={4} pt={4}>
-                <Button
-                  w="100%"
-                  variant="outline"
-                  colorScheme="purple"
-                  leftIcon={<FaRegFileAlt />}
-                  justifyContent="space-between"
-                  onClick={() => {
-                    onClose();
-                    setIsDraftsModalOpen(true);
-                  }}
-                >
-                  <Text flex="1" textAlign="left">{draftsTooltip}</Text>
-                  <Badge
-                    colorScheme="purple"
-                    bg="purple.400"
-                    color="white"
-                    borderRadius="full"
-                  >
-                    {draftCount}
-                  </Badge>
-                </Button>
-              </Box>
+              <Tooltip label={draftsTooltip} placement="bottom" hasArrow>
+                <button type="button" aria-label={`Open task drafts, ${draftsTooltip}`} onClick={() => setIsDraftsModalOpen(true)}>
+                  <FiFileText aria-hidden /> <span className={styles.count}>{draftCount}</span>
+                </button>
+              </Tooltip>
             )}
-            <Box p={6} mt={4}>
-              {accountPending ? (
-                <WalletActionButton action={ensureRuntime} width="100%" borderRadius="full" bg="whiteAlpha.200" color="white">Account</WalletActionButton>
-              ) : mounted && (isPasskeyUser || isAuthenticated) ? (
-                <VStack spacing={3}>
-                  <LoginButton />
-                </VStack>
-              ) : (
-                <VStack spacing={4}>
-                  <Button
-                    as={NextLink}
-                    href={orgUrl(org, 'join')}
-                    prefetch={false}
-                    onClick={onClose}
-                    w="100%"
-                    bgGradient="linear(to-r, green.400, teal.400)"
-                    color="white"
-                    borderRadius="full"
-                    size="lg"
-                    fontWeight="600"
-                    _hover={{ bgGradient: 'linear(to-r, green.500, teal.500)' }}
-                    _active={{ bgGradient: 'linear(to-r, green.600, teal.600)' }}
-                  >
-                    Join or Sign In
-                  </Button>
-                </VStack>
-              )}
-              <Text fontSize="xs" color="whiteAlpha.600" mt={6} textAlign="center">
-                Powered by PoA • {new Date().getFullYear()}
-              </Text>
-            </Box>
+            <NextLink href={accountPath} aria-current={current(accountPath)} aria-label="Account">
+              <FiUser aria-hidden /> <span>Account</span>
+            </NextLink>
+          </div>
+
+          <label className={styles.picker}>
+            <select aria-label="Organization section" value={selected?.path || ''}
+              onChange={(event) => router.push(event.target.value)}>
+              {!selected && <option value="" disabled>{currentLabel}</option>}
+              {sections.map(item => (
+                <option key={item.name} value={item.path}>
+                  {item.name}{item.name === 'Voting' && needsVoteCount > 0 ? ` (${needsVoteCount} ${needsVoteCount === 1 ? 'needs' : 'need'} your vote)` : ''}
+                </option>
+              ))}
+            </select>
+            <FiChevronDown aria-hidden />
+          </label>
+          {signIn}
+          <button ref={menuButton} type="button" className={styles.hamburger} aria-label="Open menu"
+            aria-expanded={isOpen} aria-haspopup="dialog" onClick={handleOpen}>
+            <FiMenu size={21} aria-hidden />
+          </button>
+        </div>
+      </nav>
+      <Box h={NAVBAR_MOBILE_HEIGHT} display={{ base: 'block', md: 'none' }} aria-hidden />
+
+      <Drawer isOpen={isOpen} placement="right" onClose={onClose} size="xs"
+        initialFocusRef={menuClose} finalFocusRef={menuButton}>
+        <DrawerOverlay bg="blackAlpha.600" />
+        <DrawerContent bg="#0d1019" color="white">
+          <DrawerCloseButton ref={menuClose} color="white" mt="6px" />
+          <DrawerHeader pr={12} fontSize="md" overflowWrap="anywhere">
+            <div className={styles.drawerHeader}>
+              <NextImage src="/images/poa_og.webp" alt="" width={54} height={28} />
+              {org}
+            </div>
+          </DrawerHeader>
+          <DrawerBody px={5} pb={8}>
+            <nav className={styles.menu} aria-label="All sections">
+              {[primaryItems, secondaryItems].map((group, index) => (
+                <div key={index}>
+                  {group.map(item => (
+                    <NextLink key={item.name} href={item.path} aria-current={current(item.path)}
+                      prefetch={false} onClick={onClose}>
+                      {item.name}
+                      {item.name === 'Voting' && voteCount}
+                    </NextLink>
+                  ))}
+                  {index === 0 && showDraftsChip && (
+                    <button type="button" onClick={() => { onClose(); setIsDraftsModalOpen(true); }}>
+                      <FiFileText aria-hidden /> {draftsTooltip}
+                    </button>
+                  )}
+                  {index === 1 && tour}
+                </div>
+              ))}
+              <NextLink href={poweredPath} prefetch={false} onClick={onClose}
+                aria-current={current(poweredPath)}>Powered by Poa</NextLink>
+            </nav>
+            {/* Profile Hub is already one of the menu destinations. */}
+            {(accountPending || !signedIn || !hasMemberRole) && <Box mt={4}>{signIn}</Box>}
           </DrawerBody>
         </DrawerContent>
       </Drawer>
 
-      {/* Keep draft submission state after the first open, while avoiding its
-          task/transaction dependencies on every initial organization visit. */}
+      {/* Keep draft submission state after first open without adding its
+          transaction dependencies to every initial organization visit. */}
       {(isDraftsModalOpen || draftsModalLoaded) && <DraftsReviewModal
         isOpen={isDraftsModalOpen}
         onClose={() => setIsDraftsModalOpen(false)}
@@ -430,13 +252,6 @@ const Navbar = React.memo(() => {
         destColumnId="open"
         onSwitchToProject={handleSwitchToProject}
       />}
-
-    </Box>
-    <Box
-      h={NAVBAR_MOBILE_HEIGHT}
-      display={{ base: "block", md: "none" }}
-      aria-hidden
-    />
     </>
   );
 });

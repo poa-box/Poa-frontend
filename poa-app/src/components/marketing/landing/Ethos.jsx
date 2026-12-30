@@ -13,8 +13,8 @@ import useLandingRegistry, {
 
 const C = ETHOS;
 
-export default function Ethos() {
-  const { isLoading, orgs } = useLandingRegistry();
+export default function Ethos({ enabled = true }) {
+  const { isLoading, orgs } = useLandingRegistry(enabled);
   const poaOrg = !isLoading ? orgs.find((po) => po.id?.toLowerCase() === 'poa') : null;
 
   return (

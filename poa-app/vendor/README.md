@@ -1,3 +1,15 @@
+# Helia block brokers
+
+The direct `@helia/block-brokers` dependency uses the compiled
+[`hudsonhrh/helia` Poa v3 build](https://github.com/hudsonhrh/helia/tree/e98a310ef1955513f098281fd7bf1f68f974ebe0/packages/block-brokers).
+The archive still declares version `5.2.3`. Its filename and SHA-256 identify
+the build. Keep `helia` and `@helia/verified-fetch` on their own registry copies
+of `5.2.4`. A Yarn resolution would override those copies too.
+
+Verify the checked-in package from `poa-app/` with
+`shasum -a 256 vendor/helia-block-brokers-5.2.3-poa-v3.tgz`. Expect
+`b07404361d6c383e867e53c7aa7d7ab25f83bc62a31a22a62d88c50698d31f00`.
+
 # Core package integration
 
 The application installs exact **`@poa-box/core@2.2.0` from npm**. The Yarn lock

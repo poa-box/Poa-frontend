@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/router';
-import { Box, Center, Container, Spinner } from '@chakra-ui/react';
+import { Center } from '@chakra-ui/react';
 import Navbar from '@/templateComponents/studentOrgDAO/NavBar';
 import { usePOContext } from '@/context/POContext';
 import { useOrgName } from '@/hooks/useOrgName';
@@ -34,19 +34,14 @@ const ClaimByEmail = () => {
 
   return (
     <>
-
       <Navbar />
-      <Container maxW="container.md" py={8}>
-        {poContextLoading ? (
-          <Center py={16}>
-            <Spinner />
+      <main className="poa-commons">
+        {poContextLoading || !zkEmailInvitesEnabled ? (
+          <Center py={16} role="status">
+            {poContextLoading ? 'Checking email invitations…' : 'Opening the dashboard…'}
           </Center>
-        ) : zkEmailInvitesEnabled ? (
-          <ZkEmailClaimFlow />
-        ) : (
-          <Box />
-        )}
-      </Container>
+        ) : <ZkEmailClaimFlow />}
+      </main>
     </>
   );
 };

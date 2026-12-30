@@ -108,6 +108,7 @@ export default function DocsHero() {
           color: var(--steel);
         }
         .pa-dh-community :global(a) {
+          text-decoration: underline;
           color: var(--signal-deep);
           text-underline-offset: 4px;
         }

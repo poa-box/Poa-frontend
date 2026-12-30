@@ -29,6 +29,8 @@ vi.mock('react', async original => {
 vi.mock('@chakra-ui/react', async () => {
   const { mockChakra } = await import('@/test/mockChakra');
   const chakra = mockChakra(f.buttons); chakra.useToast = () => f.toast;
+  chakra.Modal = props => { f.modal = props; return props.children; };
+  chakra.Input = function Input(props) { if (props.id === 'cashout-payee') f.payee = props; return null; };
   return chakra;
 });
 vi.mock('viem', async original => ({ ...await original(), createPublicClient: () => f.rpc }));
@@ -59,7 +61,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('rendered account balances and action gates', () => {
   it('shows known empty separately from partial and unknown empty holdings', () => {
-    expect(render(<TokenBalances balances={[]} coverage="complete" />)).toContain('No balances found');
+    expect(render(<TokenBalances balances={[]} nativeBalances={{ [token.chainId]: '1234' }} coverage="complete" />))
+      .toContain('No balances found for transfers. Funds for network fees are separate.');
     for (const coverage of ['incomplete', undefined]) {
       const html = render(<TokenBalances balances={[]} coverage={coverage} />);
       expect(html).toContain('Some balances are unavailable'); expect(html).not.toContain('No balances found');
@@ -185,10 +188,46 @@ describe('rendered current cashout service evidence', () => {
 });
 
 describe('rendered cashout initiation balance evidence', () => {
-  function modal(extra = {}) {
-    f.seed = ['1', 'venmo', 'offline-payee', 'form', '', 0, null];
+  function modal(extra = {}, step = 'form', pending = false, platform = 'venmo') {
+    f.seed = ['1', platform, 'offline-payee', step, '', 0, null, pending];
     return render(<CashOutModal isOpen token={token} accountAddress={USER} nativeBalance="1" coverage="complete" {...extra} />);
   }
+  it.each([
+    ['paypal', 'paypalEmail', 'name+payment@example.com', 'name+payment@example.com'],
+    ['zelle', 'zelleEmail', 'name@example.com', 'name@example.com'],
+    ['venmo', 'venmoUsername', '@member', 'member'],
+    ['cashapp', 'cashtag', '$member', 'member'],
+  ])('preserves the correct registration field for %s', async (platform, field, input, expected) => {
+    modal({}, 'form', false, platform);
+    f.payee.onChange({ target: { value: input } });
+    modal({}, 'form', false, platform);
+    expect(f.payee.value).toBe(expected);
+    fetch.mockRejectedValueOnce(new Error('Stop after mocked registration'));
+    await f.buttons.find(button => button.children === 'Cash Out').onClick();
+    expect(JSON.parse(fetch.mock.calls[0][1].body).depositData).toEqual({ [field]: expected });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it('requires a deliberate choice to dismiss an active cashout', () => {
+    const onClose = vi.fn();
+    expect(modal({ onClose }, 'processing', true)).toContain('Closing won’t cancel a submitted cashout');
+    expect(f.modal).toMatchObject({ closeOnEsc: false, closeOnOverlayClick: false });
+    f.buttons.find(button => button.children === 'Stop waiting').onClick();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  it('keeps a reopened cashout form disabled until the previous operation settles', async () => {
+    expect(modal({}, 'form', true)).toContain('Still waiting for your earlier cashout');
+    const submit = f.buttons.find(button => button.children === 'Cash Out');
+    expect(submit.isDisabled).toBe(true);
+    await submit.onClick();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('keeps the submitted outcome visible while balances reload without promising payment', () => {
+    const receipt = modal({ nativeBalance: null, coverage: 'loading' }, 'complete');
+    expect(receipt).toContain('Cashout submitted');
+    expect(receipt).toContain('If a buyer accepts');
+    expect(receipt).not.toMatch(/Balance:|network fee|within minutes/);
+    expect(f.modal.closeOnEsc).toBe(true);
+  });
   it('enables a valid observed amount and blocks unavailable or known-zero balances without falsezero', () => {
     modal(); expect(f.buttons.find(button => button.children === 'Cash Out').isDisabled).toBe(false);
     for (const extra of [{ token: { ...token, balance: null } }, { nativeBalance: null }, { nativeBalance: '0' }, { coverage: 'loading' }, { token: { ...token, balance: '0' } }]) {

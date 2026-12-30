@@ -122,7 +122,7 @@ function ExpandableFeatureCard({ benefit, isExpanded, onToggle, votingData }) {
   const [isHovered, setIsHovered] = useState(false);
   const cardBg = useColorModeValue('white', 'warmGray.800');
   const titleColor = useColorModeValue('warmGray.800', 'white');
-  const subtitleColor = useColorModeValue('warmGray.500', 'warmGray.400');
+  const subtitleColor = useColorModeValue('warmGray.600', 'warmGray.400');
   const contentColor = useColorModeValue('warmGray.700', 'warmGray.200');
   const iconColor = useColorModeValue('amethyst.500', 'amethyst.400');
   const hintColor = useColorModeValue('amethyst.500', 'amethyst.400');
@@ -292,7 +292,7 @@ function FeatureCardsGrid({ benefits, votingData }) {
  * Social proof banner showing real-world credibility
  */
 function SocialProof({ text }) {
-  const textColor = useColorModeValue('warmGray.400', 'warmGray.500');
+  const textColor = useColorModeValue('warmGray.600', 'warmGray.400');
 
   if (!text) return null;
 
@@ -375,13 +375,17 @@ function TemplateCard({ template, isSelected, onSelect }) {
   const hoverBorderColor = useColorModeValue('amethyst.300', 'amethyst.500');
   const cardBg = useColorModeValue('white', 'rgba(51, 48, 44, 0.7)');
   const selectedBg = useColorModeValue('amethyst.50', 'rgba(144, 85, 232, 0.08)');
-  const helperColor = useColorModeValue('warmGray.500', 'warmGray.400');
+  const helperColor = useColorModeValue('warmGray.600', 'warmGray.400');
   const iconBg = useColorModeValue('warmGray.50', 'warmGray.700');
 
   const icon = template.icon || '📋';
 
   return (
     <Card
+      as="button"
+      type="button"
+      aria-pressed={isSelected}
+      _focusVisible={{ outline: '2px solid', outlineColor: selectedBorderColor, outlineOffset: '3px' }}
       cursor="pointer"
       onClick={() => onSelect(template.id)}
       borderWidth="2px"
@@ -400,6 +404,7 @@ function TemplateCard({ template, isSelected, onSelect }) {
       {/* Selected indicator bar */}
       {isSelected && (
         <Box
+          as="span"
           position="absolute"
           top="0"
           left="0"
@@ -409,10 +414,12 @@ function TemplateCard({ template, isSelected, onSelect }) {
         />
       )}
 
-      <CardBody py={6}>
-        <VStack spacing={4}>
+      <CardBody as="span" py={6}>
+        <VStack as="span" spacing={4}>
           {/* Centered Icon */}
           <Box
+            as="span"
+            aria-hidden="true"
             bg={iconBg}
             w="56px"
             h="56px"
@@ -421,15 +428,15 @@ function TemplateCard({ template, isSelected, onSelect }) {
             alignItems="center"
             justifyContent="center"
           >
-            <Text fontSize="2xl">{icon}</Text>
+            <Text as="span" fontSize="2xl">{icon}</Text>
           </Box>
 
           {/* Title & Tagline - Centered */}
-          <Box textAlign="center">
-            <Heading size="sm" mb={2} color={isSelected ? 'amethyst.700' : 'warmGray.800'}>
+          <Box as="span" textAlign="center">
+            <Heading as="span" display="block" size="sm" mb={2} color={isSelected ? 'amethyst.700' : 'warmGray.800'}>
               {template.name}
             </Heading>
-            <Text fontSize="sm" color={helperColor} lineHeight="tall">
+            <Text as="span" fontSize="sm" color={helperColor} lineHeight="tall">
               {template.tagline}
             </Text>
           </Box>
@@ -437,6 +444,7 @@ function TemplateCard({ template, isSelected, onSelect }) {
           {/* Selected check */}
           {isSelected && (
             <Box
+              as="span"
               position="absolute"
               top={3}
               right={3}
@@ -467,7 +475,7 @@ function TemplateDetailPanel({ template, onContinue, onBack, onOpenGrowthPath })
 
   const headingColor = useColorModeValue('warmGray.900', 'white');
   const subheadingColor = useColorModeValue('warmGray.600', 'warmGray.400');
-  const linkColor = useColorModeValue('warmGray.500', 'warmGray.400');
+  const linkColor = useColorModeValue('warmGray.600', 'warmGray.400');
   const linkHoverColor = useColorModeValue('amethyst.500', 'amethyst.400');
   const detailsBg = useColorModeValue('warmGray.50', 'warmGray.800');
   const quoteBg = useColorModeValue('amethyst.50', 'amethyst.900');
@@ -836,8 +844,7 @@ export function TemplateStep() {
                 What kind of organization will you create together?
               </Heading>
               <Text color={subheadingColor} maxW="600px" mx="auto" fontSize="md" lineHeight="tall">
-                Every community is different. These templates give you a starting point
-                that matches how your group already works, then grows with you.
+                Choose a starting point. You can adjust the settings before launch.
               </Text>
             </Box>
 

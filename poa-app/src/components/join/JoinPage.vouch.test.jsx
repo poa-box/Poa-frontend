@@ -6,7 +6,7 @@ import SubjectVouchPanel from '@/components/accessV2/SubjectVouchPanel';
 import { PERM_KEYS } from '@/lib/accessV2/permKeys';
 
 const state = vi.hoisted(() => ({
-  viewer: '0x' + 'a'.repeat(40),
+  viewer: '0x' + 'a'.repeat(40), vouchStatus: null,
   query: {}, actions: [], vouch: null, revoke: null, viewerHasVouched: false, username: null,
   authenticated: true, hydrated: true, roles: [], authority: {}, states: {}, loading: false, error: null,
   claim: null, refetch: null, connect: null, share: null, push: null, quickJoin: null, ready: true,
@@ -35,7 +35,7 @@ vi.mock('@/hooks/accessV2', () => ({
     config: { enabled: true, quorum: 1 }, records: [],
     progress: { count: 0, quorum: 1, met: false, stale: 0 }, progressCopy: '0 of 1 vouches',
     vouchGate: { can: true }, viewerHasVouched: state.viewerHasVouched, enabled: true,
-    refetch: vi.fn(), subject: { name: 'Delegates' },
+    refetch: vi.fn(), subject: { name: 'Delegates' }, ...state.vouchStatus,
   }),
 }));
 vi.mock('@/components/shared/OrgDeadEnd', () => ({ useOrgGate: () => null }));
@@ -46,7 +46,7 @@ vi.mock('@/components/passkey/SignInModal', () => ({ default: () => null }));
 vi.mock('@/components/passkey/SolidarityOnboardingModal', () => ({ default: props => { state.solidarityProps = props; return null; } }));
 vi.mock('@/components/passkey/PasskeyOnboardingModal', () => ({ default: props => { state.passkeyProps = props; return null; } }));
 vi.mock('@/components/account/SignupModal', () => ({ default: () => null }));
-vi.mock('@/components/zkEmail/EmailInviteCard', () => ({ default: () => null }));
+vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Test6' }));
 vi.mock('@/components/shared/PulseLoader', () => ({ default: () => null }));
 
 describe('shared vouch links identify the authority action recipient', () => {
@@ -57,6 +57,7 @@ describe('shared vouch links identify the authority action recipient', () => {
     state.vouch = vi.fn().mockResolvedValue({ success: true });
     state.revoke = vi.fn().mockResolvedValue({ success: true });
     state.viewerHasVouched = false;
+    state.vouchStatus = null;
     state.username = null;
     state.authenticated = true;
     state.hydrated = true;
@@ -94,6 +95,7 @@ describe('shared vouch links identify the authority action recipient', () => {
     state.username = username;
     const html = renderToStaticMarkup(React.createElement(JoinPage));
     expect(target.toLowerCase()).not.toBe(state.viewer);
+    expect(html).toContain('Check the person and role');
     expect(html).toContain('Vouching for');
     expect(html).toContain(target);
     if (username) expect(html).toContain(username);
@@ -102,15 +104,44 @@ describe('shared vouch links identify the authority action recipient', () => {
     expect(state.vouch).toHaveBeenCalledWith('123', target);
   });
 
+  it('puts signing in first for an unauthenticated member following a vouch request', () => {
+    state.authenticated = false;
+    state.query = { hatId: '123', vouch: '0x' + 'b'.repeat(40) };
+    const html = renderToStaticMarkup(React.createElement(JoinPage));
+    expect(html).toContain('Sign in to vouch');
+    expect(html).toContain(state.query.vouch);
+    expect(html.indexOf('Sign in')).toBeLessThan(html.indexOf('Create account'));
+    expect(state.vouch).not.toHaveBeenCalled();
+  });
+
   it('shows the viewer as recipient when checking their own vouches', () => {
     const html = renderToStaticMarkup(React.createElement(JoinPage));
     expect(html).toContain(state.viewer);
     expect(html).toContain('Vouching for');
   });
 
+  it.each([true, false])('never presents unknown progress as zero (checking=%s)', async checking => {
+    const retryVouches = vi.fn().mockResolvedValue(undefined);
+    const progressCopy = checking ? 'Checking vouches…' : 'Current vouches could not be verified.';
+    state.vouchStatus = {
+      checking, progressCopy, retryVouches, progress: { count: null, known: false, quorum: 1 },
+      vouchGate: { can: false, reason: progressCopy },
+    };
+    const html = renderToStaticMarkup(React.createElement(SubjectVouchPanel, { subjectId: '456', user: '0x' + 'c'.repeat(40) }));
+    expect(html.split(progressCopy)).toHaveLength(2);
+    expect(html).not.toContain('Nobody has vouched');
+    expect(html).not.toContain('aria-label="Vouches for Delegates"');
+    expect(html.includes('Retry vouch check')).toBe(!checking);
+    if (!checking) {
+      await button('Retry vouch check').onClick();
+      expect(retryVouches).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('never offers a self-vouch action, including differently cased addresses', () => {
     state.query = { subjectId: '123', vouch: state.viewer.toUpperCase().replace('0X', '0x') };
     const html = renderToStaticMarkup(React.createElement(JoinPage));
+    expect(html).toContain('aria-label="Vouches for Delegates"');
     expect(html).toContain('0 of 1 vouches');
     expect(html).toContain('Copy your vouch link');
     expect(html).not.toContain('Vouch for them');
@@ -124,7 +155,8 @@ describe('shared vouch links identify the authority action recipient', () => {
     state.states[456] = { reason: 9 };
     const html = renderToStaticMarkup(React.createElement(JoinPage));
     expect(html).toContain('Roles you hold');
-    expect(html).toContain('Ways to join');
+    expect(html).toContain('Email invitation');
+    expect(html.match(/Continue with email/g)).toHaveLength(1);
     const join = state.actions.find(x => Array.isArray(x.children) && x.children.join('') === 'Join Invited role');
     expect(join.isDisabled).toBe(true);
     await button('Continue with email').onClick();
@@ -164,6 +196,32 @@ describe('shared vouch links identify the authority action recipient', () => {
     expect(html).toContain(condition === 'loading' ? 'Loading membership options' : 'Membership options unavailable');
   });
 
+  it('explains the routes before signup, shows the default role first and offers email only once', () => {
+    state.authenticated = false;
+    state.inviteStatus = 'active';
+    state.inviteInfo = true;
+    state.roles.push({ subjectId: '456', name: 'Member', defaultAllow: true, permEffective: key => key === PERM_KEYS.QJ_AUTOJOIN ? 1n : 0n });
+    state.snapshot = { coverage: { status: 'complete' }, data: { subjects: [{ subjectId: '456', defaultAllow: true }] } };
+    const html = renderToStaticMarkup(React.createElement(JoinPage));
+    expect(html).toContain('Ways to join');
+    expect(html).not.toContain('Choose a role');
+    expect(html.indexOf('Open signup')).toBeLessThan(html.indexOf('Delegates'));
+    expect(html).toContain('Email invitation or 1 vouch');
+    expect(html.match(/Continue with email/g)).toHaveLength(1);
+  });
+
+  it('prioritizes the requested role and avoids live vouch panels for closed groups', () => {
+    state.roles.push({ ...state.roles[0], subjectId: '456', name: 'Coaches' });
+    state.states[456] = { reason: 0 };
+    const normal = renderToStaticMarkup(React.createElement(JoinPage));
+    expect(normal.match(/Vouching for/g)).toHaveLength(1);
+    expect(normal.indexOf('Coaches')).toBeLessThan(normal.indexOf('Roles you hold'));
+    state.query = { subjectId: '123', vouch: '0x' + 'c'.repeat(40) };
+    const deepLink = renderToStaticMarkup(React.createElement(JoinPage));
+    expect(deepLink.indexOf(state.query.vouch)).toBeLessThan(deepLink.indexOf('Coaches'));
+    expect(deepLink).toContain(state.query.vouch);
+  });
+
   it('claims a preflight-approved role through the authority callback', async () => {
     state.states = { 123: { reason: 0 } };
     renderToStaticMarkup(React.createElement(JoinPage));
@@ -200,13 +258,24 @@ describe('shared vouch links identify the authority action recipient', () => {
     state.authenticated = false;
     state.roles = [{ subjectId: '789', name: 'Open role', defaultAllow: true }];
     const html = renderToStaticMarkup(React.createElement(JoinPage));
-    expect(html).toContain('Your community.');
+    expect(html).toContain('Get started');
+    expect(html).toContain('Join Test6');
     expect(html).toContain('Create account');
     expect(state.solidarityProps).not.toBeNull();
     expect(state.passkeyProps).toBeNull();
     await button('Use a wallet instead').onClick();
     expect(state.connect).toHaveBeenCalledOnce();
     expect(state.connect.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('can retry email discovery independently when joining by vouch is also available', async () => {
+    state.inviteStatus = 'unknown';
+    const html = renderToStaticMarkup(<JoinPage />);
+    expect(html).not.toContain('Continue with email');
+    expect(html).toContain('Copy your vouch link');
+    await button('Retry email invitations').onClick();
+    expect(state.inviteRefresh).toHaveBeenCalledOnce();
+    expect(state.refetch).not.toHaveBeenCalled();
   });
 
   it.each(['active', 'degraded'])('honors %s email invitations without advertising direct signup', async status => {

@@ -1,215 +1,97 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
-  Box,
-  Button,
-  Flex,
-  HStack,
-  IconButton,
-  Input,
-  InputGroup,
-  InputLeftElement,
-  InputRightElement,
-  Text,
-  useBreakpointValue,
+  Box, Button, Flex, IconButton, Input, InputGroup, InputLeftElement, InputRightElement, Text,
 } from '@chakra-ui/react';
 import { SearchIcon, SmallCloseIcon } from '@chakra-ui/icons';
-import { FILTER_CHIPS, useTaskFilters } from './useTaskFilters';
-
-// Dark-glass pill filter bar shared by the Board, List, and Gantt. Sits directly
-// under the purple header. Search + toggleable quick-filter chips + a live
-// "N of M tasks" count whenever anything is active. Mirrors ListControls'
-// existing dark-glass styling — deliberately NOT a new visual language.
-//
-// On mobile the search input collapses behind an icon and the chips row scrolls
-// horizontally so the bar never crowds the board.
-
-const chipStyle = (active) => ({
-  size: 'xs',
-  variant: 'outline',
-  borderRadius: 'full',
-  fontSize: '0.7rem',
-  fontWeight: '600',
-  flexShrink: 0,
-  px: 3,
-  bg: active ? 'purple.400' : 'whiteAlpha.100',
-  color: active ? 'white' : 'whiteAlpha.800',
-  borderColor: active ? 'purple.300' : 'whiteAlpha.200',
-  _hover: { bg: active ? 'purple.500' : 'whiteAlpha.200', borderColor: 'whiteAlpha.400' },
-  _active: { bg: active ? 'purple.600' : 'whiteAlpha.300' },
-});
+import { FiSliders } from 'react-icons/fi';
+import { FILTER_CHIPS, useTaskFilters } from '@/components/TaskManager/views/useTaskFilters';
+import { taskInset } from '@/components/TaskManager/styles/taskBoardStyles';
 
 const TaskFilterBar = ({ tasks = [] }) => {
   const {
-    q,
-    setQ,
-    activeFilters,
-    toggleFilter,
-    predicate,
-    clearAll,
-    isFiltering,
-    canReviewAnywhere,
+    q, setQ, activeFilters, toggleFilter, predicate, clearAll, isFiltering, canReviewAnywhere,
   } = useTaskFilters();
-  const isMobile = useBreakpointValue({ base: true, md: false });
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-
-  const chips = useMemo(
-    () => FILTER_CHIPS.filter((c) => !c.reviewGated || canReviewAnywhere),
-    [canReviewAnywhere],
-  );
-
+  const [expanded, setExpanded] = useState(false);
+  const filterId = useId();
+  const chips = FILTER_CHIPS.filter((chip) => !chip.reviewGated || canReviewAnywhere);
   const { matched, total } = useMemo(() => {
     const list = Array.isArray(tasks) ? tasks : [];
     if (!isFiltering) return { matched: list.length, total: list.length };
-    let m = 0;
-    for (const t of list) if (predicate(t, t.columnId)) m += 1;
-    return { matched: m, total: list.length };
+    let count = 0;
+    for (const task of list) if (predicate(task, task.columnId)) count += 1;
+    return { matched: count, total: list.length };
   }, [tasks, predicate, isFiltering]);
 
-  const searchInput = (
-    <InputGroup size="sm" maxW={{ base: '100%', md: '260px' }}>
-      <InputLeftElement pointerEvents="none" h="100%">
-        <SearchIcon color="whiteAlpha.500" boxSize={3} />
-      </InputLeftElement>
-      <Input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Search tasks"
-        aria-label="Search tasks"
-        bg="whiteAlpha.100"
-        color="white"
-        border="1px solid"
-        borderColor="whiteAlpha.200"
-        borderRadius="full"
-        _placeholder={{ color: 'whiteAlpha.500' }}
-        _hover={{ borderColor: 'whiteAlpha.300' }}
-        _focus={{ borderColor: 'purple.300', boxShadow: 'none' }}
-      />
-      {q && (
-        <InputRightElement h="100%">
-          <IconButton
-            aria-label="Clear search"
-            icon={<SmallCloseIcon boxSize={3} />}
-            size="xs"
-            variant="ghost"
-            color="whiteAlpha.700"
-            _hover={{ bg: 'whiteAlpha.200' }}
-            onClick={() => setQ('')}
-          />
-        </InputRightElement>
-      )}
-    </InputGroup>
-  );
-
-  const chipRow = chips.map((c) => (
-    <Button
-      key={c.id}
-      {...chipStyle(activeFilters.has(c.id))}
-      aria-pressed={activeFilters.has(c.id)}
-      onClick={() => toggleFilter(c.id)}
-    >
-      {c.label}
-    </Button>
-  ));
+  const renderFilter = (chip) => {
+    const selected = activeFilters.has(chip.id);
+    return (
+      <Button key={chip.id} size="sm" variant="ghost" fontSize={{ base: 'xs', md: 'sm' }}
+        color={selected ? 'var(--commons-violet)' : 'var(--commons-muted)'}
+        bg={selected ? '#eee9fc' : 'transparent'} px={{ base: 1.5, md: 3 }} minH="36px"
+        _hover={{ bg: selected ? '#e6defa' : 'gray.100' }}
+        aria-pressed={selected} onClick={() => toggleFilter(chip.id)}>
+        {chip.label}
+      </Button>
+    );
+  };
 
   return (
-    <Box
-      px={{ base: 2, md: 3 }}
-      pt={{ base: 2, md: 2 }}
-      pb={{ base: 1, md: 0 }}
-      w="100%"
-    >
-      <Flex
-        align="center"
-        gap={2}
-        bg="rgba(0, 0, 0, 0.55)"
-        border="1px solid"
-        borderColor="whiteAlpha.150"
-        borderRadius="full"
-        px={{ base: 2, md: 3 }}
-        py={1.5}
-        w="100%"
-        minW={0}
-      >
-        {isMobile ? (
-          <>
-            <IconButton
-              aria-label={mobileSearchOpen ? 'Hide search' : 'Search tasks'}
-              icon={<SearchIcon boxSize={3} />}
-              size="sm"
-              variant={q ? 'solid' : 'ghost'}
-              colorScheme={q ? 'purple' : undefined}
-              color={q ? 'white' : 'whiteAlpha.700'}
-              borderRadius="full"
-              flexShrink={0}
-              onClick={() => setMobileSearchOpen((v) => !v)}
-            />
-            {mobileSearchOpen ? (
-              searchInput
-            ) : (
-              <HStack
-                spacing={2}
-                overflowX="auto"
-                flex="1"
-                minW={0}
-                py={0.5}
-                sx={{
-                  '&::-webkit-scrollbar': { display: 'none' },
-                  scrollbarWidth: 'none',
-                }}
-              >
-                {chipRow}
-              </HStack>
-            )}
-          </>
-        ) : (
-          <>
-            {searchInput}
-            <HStack spacing={2} flex="1" minW={0} overflowX="auto" py={0.5}>
-              {chipRow}
-            </HStack>
-          </>
-        )}
+    <Box px={taskInset} w="full" flexShrink={0}>
+      <Flex align="center" gap={2} py={{ base: 2, md: 3 }} wrap="wrap"
+        borderBottom="1px solid var(--commons-line)">
+        <InputGroup flex="1" minW="115px" size="sm">
+          <InputLeftElement pointerEvents="none" h="full">
+            <SearchIcon color="var(--commons-muted)" boxSize={3.5} />
+          </InputLeftElement>
+          <Input value={q} onChange={(e) => setQ(e.target.value)}
+            placeholder="Search tasks" aria-label="Search tasks"
+            h="40px" bg="white" color="var(--commons-ink)" fontSize={{ base: '0.8125rem', md: 'sm' }}
+            border="1px solid transparent" borderRadius="md"
+            _placeholder={{ color: 'var(--commons-muted)' }}
+            _hover={{ borderColor: 'gray.300' }}
+            focusBorderColor="var(--commons-link)" />
+          {q && (
+            <InputRightElement h="full">
+              <IconButton aria-label="Clear search" icon={<SmallCloseIcon />} size="sm" variant="ghost"
+                color="var(--commons-muted)" onClick={() => setQ('')} />
+            </InputRightElement>
+          )}
+        </InputGroup>
+        {chips.filter((chip) => chip.id === 'open').map(renderFilter)}
+        <Button variant="ghost" size="sm" minH="36px" px={1} color="var(--commons-link)"
+          aria-expanded={expanded} aria-controls={filterId} rightIcon={<FiSliders />}
+          fontSize={{ base: 'xs', md: 'sm' }} onClick={() => setExpanded(!expanded)}>
+          Filters
+        </Button>
 
-        {isFiltering && (
-          <HStack spacing={2} flexShrink={0} pl={1}>
-            <Text fontSize="xs" color="whiteAlpha.700" whiteSpace="nowrap" display={{ base: 'none', sm: 'block' }}>
-              {matched} of {total} tasks
-            </Text>
-            <Button
-              size="xs"
-              variant="ghost"
-              color="whiteAlpha.700"
-              _hover={{ bg: 'whiteAlpha.200', color: 'white' }}
-              onClick={clearAll}
-              leftIcon={<SmallCloseIcon boxSize={2.5} />}
-              flexShrink={0}
-            >
-              Clear
-            </Button>
-          </HStack>
-        )}
+        {/* Leave active filters and their counts in view even when the chooser is closed. */}
+        <Flex id={filterId} w="full" align="center" gap={2} wrap="wrap"
+          display={expanded || isFiltering ? 'flex' : 'none'}>
+          {chips.filter((chip) => chip.id !== 'open' && (expanded || activeFilters.has(chip.id))).map(renderFilter)}
+          {isFiltering && (
+            <>
+              <Text role="status" ml="auto" fontSize="xs" color="var(--commons-muted)">
+                {matched} of {total} tasks
+              </Text>
+              <Button size="sm" variant="ghost" color="var(--commons-link)" onClick={clearAll}
+                leftIcon={<SmallCloseIcon />}>
+                Clear
+              </Button>
+            </>
+          )}
+        </Flex>
       </Flex>
     </Box>
   );
 };
 
-// Distinct empty state shown by every view when a search/filter is active but
-// nothing matches — replaces the emoji "motivational" empty states in that case.
 export const FilteredEmptyState = ({ onClear, compact = false }) => (
-  <Flex
-    direction="column"
-    align="center"
-    justify="center"
-    textAlign="center"
-    gap={3}
-    py={compact ? 6 : 10}
-    px={4}
-  >
-    <Text fontSize={compact ? 'sm' : 'md'} color="whiteAlpha.800" fontWeight="600">
+  <Flex direction="column" align="center" justify="center" textAlign="center" gap={3} py={compact ? 3 : 8} px={3}>
+    <Text fontSize={compact ? 'sm' : 'md'} color="var(--commons-muted)">
       No tasks match your filters
     </Text>
     {onClear && (
-      <Button size="sm" colorScheme="purple" variant="outline" onClick={onClear}>
+      <Button size="sm" color="var(--commons-link)" variant="outline" onClick={onClear}>
         Clear filters
       </Button>
     )}

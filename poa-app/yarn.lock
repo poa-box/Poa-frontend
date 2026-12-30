@@ -1020,14 +1020,14 @@
     uint8arraylist "^2.4.8"
     uint8arrays "^5.1.0"
 
-"@helia/block-brokers@5.2.3":
-  version "5.2.3"
-  resolved "https://registry.yarnpkg.com/@helia/block-brokers/-/block-brokers-5.2.3.tgz#7aa65ca42a0c89b270b5d507ee83ff47b74cbf83"
-  integrity sha512-a6X2a0wYYRfbKhTE98/C6pvwQOtz0gQypQCMMHw3QoVGr15rJ6PxjwX5dMZxKD52GoWkQ9/eR01eGVfkXGtYqw==
+"@helia/block-brokers@^5.2.2", "@helia/block-brokers@^5.2.4":
+  version "5.2.4"
+  resolved "https://registry.yarnpkg.com/@helia/block-brokers/-/block-brokers-5.2.4.tgz#b5b864f96d40eda5e989b846c5fc672b9e6bbdb0"
+  integrity sha512-UsxtWVy2W95FVM561BZXEnb41RL6pr+cLF+AIxVIaugEvg4edUKh+3sbZXoINtzbqS664Ss2dhisHR1ZnYI57Q==
   dependencies:
-    "@helia/bitswap" "^3.2.2"
+    "@helia/bitswap" "^3.2.3"
     "@helia/interface" "^6.2.1"
-    "@helia/utils" "^2.5.1"
+    "@helia/utils" "^2.5.2"
     "@libp2p/interface" "^3.2.0"
     "@libp2p/peer-id" "^6.0.6"
     "@libp2p/utils" "^7.0.15"
@@ -1041,14 +1041,13 @@
     uint8arraylist "^2.4.8"
     uint8arrays "^5.1.0"
 
-"@helia/block-brokers@^5.2.2", "@helia/block-brokers@^5.2.4":
-  version "5.2.4"
-  resolved "https://registry.yarnpkg.com/@helia/block-brokers/-/block-brokers-5.2.4.tgz#b5b864f96d40eda5e989b846c5fc672b9e6bbdb0"
-  integrity sha512-UsxtWVy2W95FVM561BZXEnb41RL6pr+cLF+AIxVIaugEvg4edUKh+3sbZXoINtzbqS664Ss2dhisHR1ZnYI57Q==
+"@helia/block-brokers@file:vendor/helia-block-brokers-5.2.3-poa-v3.tgz":
+  version "5.2.3"
+  resolved "file:vendor/helia-block-brokers-5.2.3-poa-v3.tgz#5416855146d8f6c587ce3ba4fbccf86aa0a0baa0"
   dependencies:
-    "@helia/bitswap" "^3.2.3"
+    "@helia/bitswap" "^3.2.2"
     "@helia/interface" "^6.2.1"
-    "@helia/utils" "^2.5.2"
+    "@helia/utils" "^2.5.1"
     "@libp2p/interface" "^3.2.0"
     "@libp2p/peer-id" "^6.0.6"
     "@libp2p/utils" "^7.0.15"

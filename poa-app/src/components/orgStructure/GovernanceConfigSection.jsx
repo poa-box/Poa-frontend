@@ -3,6 +3,8 @@
  */
 
 import React from 'react';
+import { usePOContext } from '@/context/POContext';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import {
   Box,
   SimpleGrid,
@@ -11,16 +13,37 @@ import {
   Text,
   Heading,
   Icon,
-  Badge,
   Skeleton,
-  Progress,
 } from '@chakra-ui/react';
-import { FiUsers, FiLayers, FiPercent } from 'react-icons/fi';
+import { FiUsers, FiLayers } from 'react-icons/fi';
 
-/**
- * Card for a single voting system
- */
-function VotingCard({ title, description, quorum: threshold, icon, colorScheme = 'purple', classWeights, isQuadratic }) {
+function supportLabel(value) {
+  const pct = Number(value);
+  if (value == null || !String(value).trim() || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+    return 'Unavailable';
+  }
+  return pct === 0 ? 'Simple majority' : `Over ${pct}%`;
+}
+
+// Multiple voting classes can use the same method. Show their combined weight,
+// keeping quadratic contributions separate from proportional ones.
+function votingWeights(classes) {
+  const totals = new Map();
+  for (const cls of classes || []) {
+    const pct = Number(cls?.slicePct);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) return [];
+    if (!pct) continue;
+    let method = 'Other voting methods';
+    if (cls.strategy === 'DIRECT') method = 'Membership';
+    if (cls.strategy === 'ERC20_BAL' || cls.strategy === 'PARTICIPATION') {
+      method = cls.quadratic ? 'Contributions (quadratic)' : 'Contributions';
+    }
+    totals.set(method, (totals.get(method) || 0) + pct);
+  }
+  return Array.from(totals);
+}
+
+function VotingCard({ title, description, threshold, icon, colorScheme = 'purple', classWeights }) {
   return (
     <Box
       bg="white"
@@ -46,69 +69,28 @@ function VotingCard({ title, description, quorum: threshold, icon, colorScheme =
           <Heading size="sm" color="warmGray.900">
             {title}
           </Heading>
-          {isQuadratic && (
-            <Badge colorScheme="blue" variant="subtle" fontSize="2xs">
-              Quadratic
-            </Badge>
-          )}
         </HStack>
 
-        {/* Class Weights for Hybrid Voting */}
-        {classWeights && (
-          <Box
-            p={3}
-            bg="warmGray.50"
-            borderRadius="lg"
-            border="1px solid"
-            borderColor="warmGray.200"
-          >
-            <Text fontSize="xs" color="warmGray.500" mb={2}>
-              Voting Power Split
-            </Text>
-            <HStack spacing={4} justify="center">
-              <VStack spacing={0}>
-                <Text fontSize="xl" fontWeight="bold" color="amethyst.500">
-                  {classWeights.democracy}%
-                </Text>
-                <Text fontSize="xs" color="warmGray.600">Democracy</Text>
-              </VStack>
-              <Text color="warmGray.400">/</Text>
-              <VStack spacing={0}>
-                <Text fontSize="xl" fontWeight="bold" color="blue.500">
-                  {classWeights.contribution}%
-                </Text>
-                <Text fontSize="xs" color="warmGray.600">Work</Text>
-              </VStack>
-            </HStack>
-          </Box>
-        )}
-
-        {/* Description */}
         <Text color="warmGray.600" fontSize="sm" flex={1}>
           {description}
         </Text>
 
-        {/* Threshold */}
-        <Box>
-          <HStack justify="space-between" mb={2}>
-            <Text fontSize="xs" color="warmGray.500">
-              Threshold Required
-            </Text>
-            <Badge colorScheme={colorScheme} borderRadius="full" px={2}>
-              <HStack spacing={1}>
-                <Icon as={FiPercent} boxSize={3} />
-                <Text>{threshold}%</Text>
+        {classWeights?.length > 0 && (
+          <VStack align="stretch" spacing={1}>
+            <Text fontSize="xs" color="warmGray.600">Voting weight</Text>
+            {classWeights.map(([method, weight]) => (
+              <HStack key={method} justify="space-between" fontSize="sm">
+                <Text color="warmGray.700">{method}</Text>
+                <Text fontWeight="semibold">{weight}%</Text>
               </HStack>
-            </Badge>
-          </HStack>
-          <Progress
-            value={threshold}
-            size="sm"
-            colorScheme={colorScheme}
-            borderRadius="full"
-            bg="warmGray.200"
-          />
-        </Box>
+            ))}
+          </VStack>
+        )}
+
+        <HStack justify="space-between" flexWrap="wrap" fontSize="sm">
+          <Text color="warmGray.600">Required support</Text>
+          <Text fontWeight="semibold">{supportLabel(threshold)}</Text>
+        </HStack>
       </VStack>
     </Box>
   );
@@ -120,30 +102,8 @@ export function GovernanceConfigSection({
   votingClasses = [],
   loading = false,
 }) {
+  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   const { hybridVoting, directDemocracyVoting } = governance;
-
-  // Read class weights directly from subgraph data
-  let classWeights = null;
-  let isQuadratic = false;
-
-  if (votingClasses && votingClasses.length > 0) {
-    let democracyWeight = 0;
-    let contributionWeight = 0;
-
-    votingClasses.forEach(cls => {
-      if (cls.strategy === 'DIRECT') {
-        democracyWeight = Number(cls.slicePct);
-      } else if (cls.strategy === 'ERC20_BAL') {
-        contributionWeight = Number(cls.slicePct);
-        isQuadratic = cls.quadratic;
-      }
-    });
-
-    classWeights = {
-      democracy: democracyWeight,
-      contribution: contributionWeight,
-    };
-  }
 
   if (loading) {
     return (
@@ -176,7 +136,7 @@ export function GovernanceConfigSection({
         boxShadow="0 4px 24px rgba(0, 0, 0, 0.06)"
         textAlign="center"
       >
-        <Text color="warmGray.500">No voting systems configured</Text>
+        <Text color="warmGray.600">No voting systems configured</Text>
       </Box>
     );
   }
@@ -194,22 +154,21 @@ export function GovernanceConfigSection({
         {/* Hybrid Voting */}
         {hybridVoting && (
           <VotingCard
-            title="Hybrid Voting"
-            description="Combines participation-weighted voting with direct democracy. Workers and community members share governance power based on configured class weights."
-            quorum={hybridVoting.quorum}
+            title="Binding votes"
+            description="Members decide on proposals that can change the organization."
+            threshold={hybridVoting.quorum}
             icon={FiLayers}
             colorScheme="purple"
-            classWeights={classWeights}
-            isQuadratic={isQuadratic}
+            classWeights={votingWeights(votingClasses)}
           />
         )}
 
         {/* Direct Democracy */}
         {directDemocracyVoting && (
           <VotingCard
-            title="Direct Democracy"
-            description="One member, one vote. Every member has equal voting power regardless of participation level. Used for community polls and decisions."
-            quorum={directDemocracyVoting.quorumPercentage}
+            title="Polls"
+            description="Each eligible member has one vote. Polls are nonbinding."
+            threshold={directDemocracyVoting.quorumPercentage}
             icon={FiUsers}
             colorScheme="blue"
           />
@@ -228,25 +187,20 @@ export function GovernanceConfigSection({
           >
             <HStack justify="space-between" flexWrap="wrap" gap={4}>
               <VStack align="flex-start" spacing={0}>
-                <Text fontSize="xs" color="warmGray.500">
-                  Shares
+                <Text fontSize="xs" color="warmGray.600">
+                  {tokenLabel}
                 </Text>
-                <HStack>
-                  <Text fontWeight="semibold" color="warmGray.900">
-                    {tokenInfo.name}
-                  </Text>
-                  <Badge colorScheme="purple" variant="subtle">
-                    {tokenInfo.symbol}
-                  </Badge>
-                </HStack>
+                <Text fontWeight="semibold" color="warmGray.900">
+                  {tokenInfo.name}
+                </Text>
               </VStack>
 
               <VStack align="flex-end" spacing={0}>
-                <Text fontSize="xs" color="warmGray.500">
+                <Text fontSize="xs" color="warmGray.600">
                   Total Supply
                 </Text>
                 <Text fontWeight="semibold" color="warmGray.900">
-                  {tokenInfo.totalSupply} {tokenInfo.symbol}
+                  {tokenInfo.totalSupply} {tokenLabel}
                 </Text>
               </VStack>
             </HStack>

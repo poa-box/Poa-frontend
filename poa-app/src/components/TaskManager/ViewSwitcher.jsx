@@ -14,6 +14,7 @@ const ViewSwitcher = ({ isMobile = false, size = 'sm', allowBoard = true }) => {
   const { viewMode, setViewMode } = useViewMode({ allowGantt, allowBoard });
   const router = useRouter();
   const toast = useToast();
+  const tabs = useRef({});
   const fallbackToastShown = useRef(false);
 
   // If the URL explicitly asks for gantt but we're on mobile, fall back to
@@ -44,45 +45,50 @@ const ViewSwitcher = ({ isMobile = false, size = 'sm', allowBoard = true }) => {
       role="tablist"
       aria-label="Task view mode"
       spacing={0}
-      bg="rgba(0,0,0,0.35)"
-      border="1px solid rgba(255,255,255,0.12)"
-      borderRadius="full"
+      bg="blackAlpha.100"
+      borderRadius="lg"
       p="2px"
-      onKeyDown={(e) => {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        e.preventDefault();
-        const idx = visibleModes.findIndex((m) => m.id === viewMode);
-        const next =
-          e.key === 'ArrowRight'
-            ? visibleModes[(idx + 1) % visibleModes.length]
-            : visibleModes[(idx - 1 + visibleModes.length) % visibleModes.length];
-        setViewMode(next.id);
-      }}
     >
-      {visibleModes.map((m) => {
+      {visibleModes.map((m, index) => {
         const active = viewMode === m.id;
         return (
           <Button
             key={m.id}
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            ref={(node) => { tabs.current[m.id] = node; }}
+            onKeyDown={(event) => {
+              const count = visibleModes.length;
+              let next;
+              switch (event.key) {
+                case 'ArrowLeft': next = (index + count - 1) % count; break;
+                case 'ArrowRight': next = (index + 1) % count; break;
+                case 'Home': next = 0; break;
+                case 'End': next = count - 1; break;
+                default: return;
+              }
+              event.preventDefault();
+              const { id } = visibleModes[next];
+              tabs.current[id]?.focus();
+              if (next !== index) setViewMode(id);
+            }}
             size={size}
             variant="ghost"
             onClick={() => setViewMode(m.id)}
-            bg={active ? 'whiteAlpha.300' : 'transparent'}
-            color={active ? 'white' : 'whiteAlpha.700'}
+            bg={active ? 'white' : 'transparent'}
+            color={active ? 'var(--commons-violet)' : 'var(--commons-ink)'}
             _hover={{
-              bg: active ? 'whiteAlpha.300' : 'whiteAlpha.200',
-              color: 'white',
+              bg: active ? 'white' : 'whiteAlpha.700',
             }}
             _focusVisible={{
-              boxShadow: '0 0 0 2px rgba(159,122,234,0.7)',
+              boxShadow: 'inset 0 0 0 2px var(--commons-link)',
             }}
-            borderRadius="full"
-            fontWeight={active ? '600' : '500'}
-            fontSize="xs"
+            borderRadius="md"
+            fontWeight="600"
+            fontSize="0.8125rem"
             px={3}
-            h="26px"
+            h="32px"
             minW="auto"
             transition="background 0.15s ease, color 0.15s ease"
           >

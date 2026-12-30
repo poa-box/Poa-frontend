@@ -12,6 +12,8 @@ const spin = keyframes`
 const Notification = () => {
   const { notifications, removeNotification } = useNotificationContext();
 
+  if (!notifications.length) return null;
+
   return (
     <VStack
       data-testid="notifications-root"
@@ -20,6 +22,8 @@ const Notification = () => {
       bottom="20px"
       right="20px"
       width="300px"
+      maxW="calc(100vw - 40px)"
+      color="gray.900"
       zIndex="1000"
     >
       {notifications.map(({ id, message, status }) => (
@@ -60,12 +64,13 @@ const Notification = () => {
                 ? 'green.500'
                 : 'red.500'
             }
-            
+            aria-hidden="true"
+            sx={{ '@media (prefers-reduced-motion: reduce)': { animation: 'none' } }}
             animation={status === 'loading' ? `${spin} 2s linear infinite` : undefined}
           />
-          <Text flex="1">{message}</Text>
+          <Text role={status === 'error' ? 'alert' : 'status'} flex="1" overflowWrap="anywhere">{message}</Text>
           {status === 'error' && (
-            <CloseButton onClick={() => removeNotification(id)} />
+            <CloseButton aria-label="Dismiss notification" onClick={() => removeNotification(id)} />
           )}
         </Box>
       ))}

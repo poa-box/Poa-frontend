@@ -7,7 +7,7 @@ export const DOCS_HERO = {
   communityLabel: 'Clubs and communities', communityHref: '/docs/community-groups',
   communityText: 'can start with shared decisions, even when there is no revenue to distribute.',
   startLabel: 'Understand how it works', startHref: '/docs/what-is-poa',
-  createLabel: 'Create an organization', createHref: '/docs/create',
+  createLabel: 'Read the setup guide', createHref: '/docs/create',
   benefitsHeading: 'What changes for your group',
 };
 
@@ -45,10 +45,10 @@ export const DOCS_SECTIONS = [
     ],
   },
   {
-    no: '02', heading: 'Create your organization', rail: 'sec 02 / get started',
-    description: 'Choose how people join, share responsibility, and make decisions. Build the structure around your group.',
+    no: '02', heading: 'Join or create an organization', rail: 'sec 02 / get started',
+    description: 'Check membership requirements, choose voting rules, or plan your first week.',
     entries: [
-      { id: 'create', title: 'Create an organization or DAO', blurb: 'Choose membership, rewards, and voting, then understand what launching involves.' },
+      { id: 'create', title: 'Plan your organization', blurb: 'Choose membership, rewards, and voting, then understand what launching involves.' },
       { id: 'deployment-wizard', title: 'Create an organization, step by step', blurb: 'Choose a template, set up your team and voting, then review and launch.' },
       { id: 'first-week', title: 'Your first week', blurb: 'Welcome members, complete a first contribution, and make a decision together.' },
       { id: 'join', title: 'Join an existing organization', blurb: 'Understand its entry rules, find your role, and start contributing.' },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchLandingInflows } from '@/services/web3/domain/LandingInflowService';
 
-export default function useLandingInflows() {
+export default function useLandingInflows(enabled = true) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState({
     isLoading: true,
@@ -10,6 +10,7 @@ export default function useLandingInflows() {
   });
 
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     fetchLandingInflows().then((value) => {
       if (active) setState({ ...value, isLoading: false, status: 'ready' });
@@ -18,7 +19,7 @@ export default function useLandingInflows() {
       if (active) setState({ isLoading: false, status: 'unavailable', formattedUsd: null });
     });
     return () => { active = false; };
-  }, [attempt]);
+  }, [attempt, enabled]);
 
   const retry = useCallback(() => {
     setState({ isLoading: true, status: 'loading', formattedUsd: null });

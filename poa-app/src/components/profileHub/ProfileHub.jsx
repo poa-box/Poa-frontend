@@ -1,254 +1,188 @@
+import React, { useMemo, useState } from 'react';
 import AccountLoadingState from '@/components/common/AccountLoadingState';
-import React, { useState, useMemo } from 'react';
-import { Box, VStack, Grid, Text, HStack, Center, Icon, Button } from '@chakra-ui/react';
-import { FiLock } from 'react-icons/fi';
-import { useRouter } from 'next/router';
+import AccountControl from '@/components/common/AccountControl';
+import SignInModal from '@/components/passkey/SignInModal';
 import Navbar from '@/templateComponents/studentOrgDAO/NavBar';
-import AccountSettingsModal from '@/components/userPage/AccountSettingsModal';
-import ExecutiveMenuModal from '@/components/profileHub/ExecutiveMenuModal';
 import CommunityLoadingState from '@/components/shared/CommunityLoadingState';
 import { useUserContext } from '@/context/UserContext';
 import { usePOContext } from '@/context/POContext';
 import { useProjectContext } from '@/context/ProjectContext';
-import { useOrgStructure } from '@/hooks/useOrgStructure';
-import { useOrgTheme } from '@/hooks/useOrgTheme';
 import { useOrgName } from '@/hooks/useOrgName';
 import { useAuth } from '@/context/authState';
 import { useAuthoritySubjects, useMyMemberships } from '@/hooks/accessV2';
 import { buildV2ProfileView } from '@/lib/accessV2/profileBridge';
 import { profileMemberSince } from '@/lib/profile/hub';
-import ProfileHeader from '@/components/profileHub/ProfileHeader';
-import AccountControl from '@/components/common/AccountControl';
-import EditProfileModal from '@/components/profile/EditProfileModal';
+import ProfileEditor from '@/components/account/ProfileEditor';
 import { useGlobalAccount } from '@/hooks/useGlobalAccount';
+import { notificationIdentity } from '@/hooks/transactionNotificationLifecycle';
+import ProfileHeader from '@/components/profileHub/ProfileHeader';
+import ProfileMark from '@/components/profileHub/ProfileMark';
+import ExecutiveMenuModal from '@/components/profileHub/ExecutiveMenuModal';
 import UserRolesCard from '@/components/profileHub/UserRolesCard';
 import TokenActivityCard from '@/components/profileHub/TokenActivityCard';
 import TokenRequestCard from '@/components/profileHub/TokenRequestCard';
+import { RequestCancellations } from '@/components/tokenRequest/RequestCancellations';
 import RoleProgressionCard from '@/components/profileHub/RoleProgressionCard';
 import ProfileActivity from '@/components/profileHub/ProfileActivity';
 import { useAllProjectsFlatTasks } from '@/components/TaskManager/views/useFlatTasks';
-import { glassLayerStyle } from '@/components/shared/glassStyles';
 import { useOrgGate } from '@/components/shared/OrgDeadEnd';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import styles from '@/components/profileHub/ProfileHub.module.css';
 
-export default function ProfileHub() {
-  const router = useRouter();
-  const userDAO = useOrgName();
-  const orgGate = useOrgGate();
-  const { accountAddress: userAddress, isAuthenticated, isAuthHydrated } = useAuth();
-  const { pageBackground, onBackground } = useOrgTheme();
+function ProfileSignInOptions() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={styles.center}>
+      <div className={styles.welcome}>
+        <div className={styles.picture}><ProfileMark /></div>
+        <h1>You’re disconnected</h1>
+        <p>Sign in again to view your profile.</p>
+        <div className={styles.options}>
+          <button type="button" className={styles.primary} onClick={() => setOpen(true)}>Sign in options</button>
+          <div className={styles.account}><AccountControl /></div>
+        </div>
+        <SignInModal variant="join" isOpen={open} onClose={() => setOpen(false)} />
+      </div>
+    </div>
+  );
+}
 
-  const { recommendedTasks, projectsLoading } = useProjectContext();
-  // Full cross-project task objects carry deadline fields (the user's
-  // assignedTasks query does not), so look up each in-flight task by id to
-  // surface a deadline chip. Purely client-side over already-fetched data.
+function MemberProfile({ userAddress, userDAO }) {
+  const account = useGlobalAccount();
+  const { participationTokenAddress } = usePOContext();
+  const { setGraphUsername } = useUserContext();
+  const [editing, setEditing] = useState(null);
+
+  // A role refresh must hide privileged controls, but it shouldn't discard a
+  // global profile draft or interrupt a confirmed edit's indexed refresh.
+  return (
+    <>
+      <RequestCancellations key={participationTokenAddress}>
+        <MemberContent userAddress={userAddress} userDAO={userDAO} account={account} onEdit={() => setEditing(true)} />
+      </RequestCancellations>
+      {editing !== null && (
+        <ProfileEditor account={account} onUsernameChange={setGraphUsername}
+          isOpen={editing} onClose={() => setEditing(false)} />
+      )}
+    </>
+  );
+}
+
+function MemberContent({ userAddress, userDAO, account, onEdit }) {
+  const { recommendedTasks, projectsLoading, projectsError, refetchProjects } = useProjectContext();
   const flatTasks = useAllProjectsFlatTasks();
   const { claimedTasks, graphUsername, userDataLoading, error, userData } = useUserContext();
-  const poContext = usePOContext();
-  const avatarCidMap = poContext?.avatarCidMap || {};
-  const tokenLabel = poContext?.tokenLabel || 'Shares';
+  const { avatarCidMap, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
+  const username = account.globalUsername || graphUsername;
+  const profileReady = !account.isLoading && !account.isUnavailable && account.hasAccount === true;
+  // Saving a profile omits cleared fields. Don't bring a removed avatar back
+  // from the directory when the account has supplied its own profile.
+  const hasProfile = account.hasAccount === true && !!account.profileMetadata;
 
-  // Current authority structure supplies the role permission labels.
-  const {
-    orgName,
-    permissionsMatrix,
-    loading: orgLoading,
-    error: orgError,
-  } = useOrgStructure();
+  // The authority projection already carries role names, effective permissions
+  // and claimability. Loading the whole team directory would duplicate that work.
+  const subjects = useAuthoritySubjects();
+  const memberships = useMyMemberships(userAddress);
+  const profile = useMemo(() => buildV2ProfileView({
+    roles: subjects.roles,
+    memberships: memberships.rows,
+    claimableMemberships: memberships.claimable,
+  }), [subjects.roles, memberships.rows, memberships.claimable]);
 
-  // A router-bound Access v2 org no longer reads role truth from Hats. Join the live subject list
-  // to this user's fold-mirror memberships so native roles, renamed roles, group-inherited
-  // permissions, claimability, and top-hat filtering all agree with the Organization Structure
-  // page. Both hooks wait for the authority to be enabled.
-  const v2 = useAuthoritySubjects();
-  const v2Memberships = useMyMemberships(userAddress);
-  const v2Profile = useMemo(() => buildV2ProfileView({
-    roles: v2.roles,
-    memberships: v2Memberships.rows,
-    claimableMemberships: v2Memberships.claimable,
-  }), [v2.roles, v2Memberships.rows, v2Memberships.claimable]);
-
-  // Modal states
-  const [isSettingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [isExecutiveMenuOpen, setExecutiveMenuOpen] = useState(false);
-  const [isEditProfileOpen, setEditProfileOpen] = useState(false);
-
-  // Global profile metadata (cross-chain) — used for completeness nudge + avatar fallback
-  const { profileMetadata } = useGlobalAccount();
-
-  // Compute user info from userData
-  const userInfo = useMemo(() => {
-    if (!userData) return {};
-
-    const ptBalance = Number(userData.participationTokenBalance) || 0;
-
-    return {
-      username: graphUsername,
-      ptBalance,
-      // user.id from the subgraph is the composite `${orgId}-${address}` —
-      // user.address is the bare wallet/account address we actually want to display.
-      accountAddress: userData.address || userAddress,
-      tasksCompleted: userData.tasksCompleted || 0,
-      totalVotes: userData.totalVotes || 0,
-      dateJoined: profileMemberSince(userData.firstSeenAt),
-    };
-  }, [userData, graphUsername, userAddress]);
-
-  const profileRoles = v2Profile.roles;
-  const profileUserHatIds = v2Profile.userRoleIds;
-  const userRoles = v2Profile.userRoles;
-  const canApproveRequests = v2Profile.canApproveRequests;
-  const canRequestTokens = v2Profile.canRequestTokens;
-  const v2Error = v2.authority.error || v2.error || v2Memberships.error;
-  const showRoleProgression = v2Profile.progressionItems.length > 0 || v2Profile.claimableRoles.length > 0;
-  const isFullyLoaded = v2.enabled && !orgLoading && !userDataLoading && !v2.authority.loading &&
-    orgName && !v2.loading && !v2Memberships.loading;
-
-
-  // No org to render: a dead end, not a pending state. After every hook.
-  if (orgGate) return orgGate;
-  // Only trust `!isAuthenticated` once both auth backends have finished
-  // restoring a prior session; before that every reload would flash this
-  // screen at a user who is in fact signed in.
-  if (isAuthHydrated && !isAuthenticated) {
+  const [approvalsOpen, setApprovalsOpen] = useState(false);
+  const rolesError = subjects.authority.error || subjects.error || memberships.error;
+  if (rolesError || error) {
     return (
-      <>
-        <Navbar />
-        <Center height="100vh" background={pageBackground()} px={4}>
-          <Box
-            position="relative"
-            zIndex={1}
-            overflow="hidden"
-            w="full"
-            maxW="md"
-            borderRadius="2xl"
-            boxShadow="xl"
-            px={{ base: 6, md: 10 }}
-            py={{ base: 8, md: 10 }}
-          >
-            <div style={glassLayerStyle} />
-            <VStack spacing={4} textAlign="center" position="relative">
-              <Center
-                w={12}
-                h={12}
-                borderRadius="full"
-                bg="whiteAlpha.200"
-                color="amethyst.200"
-              >
-                <Icon as={FiLock} boxSize={5} aria-hidden />
-              </Center>
-              <Text color="white" fontSize="xl" fontWeight="bold">
-                You’re disconnected
-              </Text>
-              <Text color="gray.300">
-                Sign in again to view your profile.
-              </Text>
-              <HStack spacing={3} justify="center" flexWrap="wrap">
-                <Button colorScheme="purple" onClick={() => router.push('/')}>
-                  Sign in options
-                </Button>
-                <AccountControl />
-              </HStack>
-            </VStack>
-          </Box>
-        </Center>
-      </>
+      <div className={styles.center}>
+        <div className={styles.welcome}>
+          <h1>Profile Hub</h1>
+          <p role="alert">{rolesError ? 'We couldn’t load your roles.' : 'We couldn’t load your profile.'}</p>
+          <button type="button" className={styles.primary} onClick={() => window.location.reload()}>Try again</button>
+        </div>
+      </div>
     );
   }
-  if (v2Error || orgError) {
-    return (
-      <>
-        <Navbar />
-        <Center height="100vh" background={pageBackground()}>
-          <Text color={onBackground}>We couldn’t load your roles. Please refresh to try again.</Text>
-        </Center>
-      </>
-    );
-  }
-  if (!isAuthHydrated || !isFullyLoaded) {
-    return (
-      <>
-        <Navbar />
-        <Center minH="100vh" background={pageBackground()}>
-          {!isAuthHydrated ? <AccountLoadingState /> : <CommunityLoadingState label="Loading your place in the community…" />}
-        </Center>
-      </>
-    );
-  }
-
-  if (error) {
-    return (
-      <>
-        <Navbar />
-        <Center height="100vh" background={pageBackground()}>
-          <Text color={onBackground}>We couldn’t load your profile. Please refresh to try again.</Text>
-        </Center>
-      </>
-    );
+  if (!subjects.enabled || subjects.authority.loading || subjects.loading || memberships.loading || userDataLoading) {
+    return <div className={styles.center}><CommunityLoadingState label="Loading your place in the community…" /></div>;
   }
 
   return (
     <>
-      <Navbar />
-      <Box as="main" minH="100vh" background={pageBackground()} px={{ base: 4, md: 6, lg: 10 }} py={{ base: 5, md: 8 }}>
-        <VStack maxW="1200px" mx="auto" spacing={{ base: 5, md: 6 }} align="stretch">
-          <ProfileHeader
-            username={userInfo.username}
-            address={userInfo.accountAddress}
-            avatarCid={avatarCidMap[userInfo.username] || profileMetadata?.avatar}
-            orgName={orgName}
-            dateJoined={userInfo.dateJoined}
-            userRoles={userRoles}
-            canApproveRequests={canApproveRequests}
-            profileMetadata={profileMetadata}
-            canEdit={!!userAddress}
-            onEditProfileClick={() => setEditProfileOpen(true)}
-            onSettingsClick={() => setSettingsModalOpen(true)}
-            onExecutiveMenuClick={() => setExecutiveMenuOpen(true)}
+      <ProfileHeader
+        username={username}
+        address={userAddress}
+        avatarCid={account.profileMetadata?.avatar || (hasProfile ? null : avatarCidMap?.[username])}
+        allowIdentityFallback={!account.isLoading && !hasProfile}
+        orgName={userDAO}
+        dateJoined={profileMemberSince(userData?.firstSeenAt)}
+        canApproveRequests={profile.canApproveRequests}
+        profileMetadata={account.profileMetadata}
+        profileReady={profileReady}
+        onEditProfileClick={onEdit}
+        onExecutiveMenuClick={() => setApprovalsOpen(true)}
+      />
+      <div className={styles.columns}>
+        <div className={styles.column}>
+          <ProfileActivity
+            claimedTasks={claimedTasks}
+            userAddress={userAddress}
+            flatTasks={flatTasks}
+            recommendedTasks={recommendedTasks}
+            projectsLoading={projectsLoading}
+            projectsError={projectsError}
+            refetchProjects={refetchProjects}
+            userDAO={userDAO}
+            tokenLabel={tokenLabel}
           />
-          <Grid templateColumns={{ base: 'minmax(0, 1fr)', lg: 'minmax(0, 1.55fr) minmax(0, 1fr)' }} gap={{ base: 5, md: 6 }} alignItems="start">
-            <VStack spacing={{ base: 5, md: 6 }} align="stretch" minW={0}>
-              <ProfileActivity
-                claimedTasks={claimedTasks}
-                userAddress={userAddress}
-                flatTasks={flatTasks}
-                recommendedTasks={recommendedTasks}
-                projectsLoading={projectsLoading}
-                userDAO={userDAO}
-                tokenLabel={tokenLabel}
-              />
-              {showRoleProgression && (
-                <RoleProgressionCard
-                  userAddress={userAddress}
-                  userHatIds={profileUserHatIds}
-                  roles={profileRoles}
-                  progressionItems={v2Profile.progressionItems}
-                  claimableRoleItems={v2Profile.claimableRoles}
-                  pendingVouchRequests={[]}
-                  userDAO={userDAO}
-                />
-              )}
-            </VStack>
-            <VStack spacing={{ base: 5, md: 6 }} align="stretch" minW={0}>
-              <TokenActivityCard
-                ptBalance={userInfo.ptBalance}
-                tasksCompleted={userInfo.tasksCompleted}
-                totalVotes={userInfo.totalVotes}
-              >
-                {canRequestTokens && <TokenRequestCard hasMemberRole={canRequestTokens} embedded />}
-              </TokenActivityCard>
-              <UserRolesCard
-                userHatIds={profileUserHatIds}
-                roles={profileRoles}
-                permissionsMatrix={permissionsMatrix}
-                userDAO={userDAO}
-              />
-            </VStack>
-          </Grid>
-        </VStack>
-      </Box>
-      <AccountSettingsModal isOpen={isSettingsModalOpen} onClose={() => setSettingsModalOpen(false)} />
-      <ExecutiveMenuModal isOpen={isExecutiveMenuOpen} onClose={() => setExecutiveMenuOpen(false)} hasApproverRole={canApproveRequests} />
-      <EditProfileModal isOpen={isEditProfileOpen} onClose={() => setEditProfileOpen(false)} />
+          {(profile.progressionItems.length > 0 || profile.claimableRoles.length > 0) && (
+            <RoleProgressionCard
+              progressionItems={profile.progressionItems}
+              claimableRoleItems={profile.claimableRoles}
+              userDAO={userDAO}
+            />
+          )}
+        </div>
+        <div className={styles.column}>
+          <UserRolesCard userHatIds={profile.userRoleIds} roles={profile.roles} userDAO={userDAO} />
+          <TokenActivityCard
+            ptBalance={userData?.participationTokenBalance == null ? null : Number(userData.participationTokenBalance)}
+            tasksCompleted={userData?.tasksCompleted}
+            totalVotes={userData?.totalVotes}
+          >
+            {profile.canRequestTokens && <TokenRequestCard hasMemberRole embedded />}
+          </TokenActivityCard>
+        </div>
+      </div>
+      {profile.canApproveRequests && (
+        <ExecutiveMenuModal isOpen={approvalsOpen} onClose={() => setApprovalsOpen(false)}
+          hasApproverRole={profile.canApproveRequests} userDAO={userDAO} />
+      )}
+    </>
+  );
+}
+
+export default function ProfileHub() {
+  const orgGate = useOrgGate();
+  const userDAO = useOrgName();
+  const po = usePOContext();
+  const auth = useAuth();
+  const { accountAddress, isAuthenticated, isAuthHydrated } = auth;
+  if (orgGate) return orgGate;
+
+  // Keep unverified identities out of the hub. Switching account or organization
+  // also clears any open dialogs before their callbacks can reach the next user.
+  let content;
+  if (isAuthHydrated && !isAuthenticated) {
+    content = <ProfileSignInOptions />;
+  } else if (!isAuthHydrated || !accountAddress) {
+    content = <div className={styles.center}><AccountLoadingState /></div>;
+  } else {
+    content = <MemberProfile key={notificationIdentity({ auth, po })} userAddress={accountAddress} userDAO={userDAO} />;
+  }
+  return (
+    <>
+      <Navbar />
+      <main className={`poa-commons ${styles.page}`}>{content}</main>
     </>
   );
 }

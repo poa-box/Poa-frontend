@@ -23,6 +23,15 @@ export function getDefaultOrgForHost() {
   return HOST_DEFAULT_ORG[window.location.hostname] || '';
 }
 
+// Static hosting may serve the marketing root even for a white-label domain.
+// Only org entries should continue to the public overview. Let useOrgName
+// resolve the original query, including legacy names and an explicit override.
+export function orgEntryPath({ hostname, search = '', hash = '' }) {
+  const params = new URLSearchParams(search);
+  if (!HOST_DEFAULT_ORG[hostname] && !params.get('org')?.trim() && !params.get('userDAO')?.trim()) return null;
+  return `/home/${search}${hash}`;
+}
+
 // Retired org name → current name. Orgs rename themselves on-chain, but every
 // ?org=<old name> link already printed on a flyer, pasted into Discord, or
 // bookmarked keeps pointing at the name they had at the time. Without this the

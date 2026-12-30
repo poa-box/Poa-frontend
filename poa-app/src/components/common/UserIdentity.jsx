@@ -55,8 +55,14 @@ function UserIdentity({
   // Optional override hints — used while caller already has data in hand
   usernameHint,
   avatarCidHint,
+  batchIdentity,
 }) {
-  const identity = useIdentity(address);
+  // A list can resolve its visible addresses together. A pending record from
+  // useIdentities also owns the lookup, so don't start a second single read.
+  const lowerAddress = address ? String(address).toLowerCase() : null;
+  const batched = lowerAddress && batchIdentity?.address === lowerAddress;
+  const single = useIdentity(batched ? null : address);
+  const identity = batched ? batchIdentity : single;
   const username = identity?.username || usernameHint || null;
   // A resolved identity is only authoritative for the avatar when it actually
   // found one. findUserProfileByAddress picks the single richest record across
@@ -65,7 +71,6 @@ function UserIdentity({
   // how a member's photo went missing from a group they had uploaded it in.
   // The caller's hint is that org's own live subgraph data, so it fills the gap.
   const avatarCid = identity?.avatarCid || avatarCidHint || null;
-  const lowerAddress = address ? String(address).toLowerCase() : null;
 
   const gradient = useMemo(() => gradientForAddress(lowerAddress), [lowerAddress]);
   const avatarSrc = useIpfsImage(showAvatar ? avatarCid : null);

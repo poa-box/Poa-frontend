@@ -1,7 +1,7 @@
 import { creationProject } from '@/components/TaskManager/taskCreationPolicy';
 import React, { useState, useEffect, useRef, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { AddIcon } from '@chakra-ui/icons';
-import { Box, Heading, IconButton, Toast, Flex, Text } from '@chakra-ui/react';
+import { Box, Heading, IconButton, Flex, Text } from '@chakra-ui/react';
 import { useDrop } from 'react-dnd';
 import TaskCard from './TaskCard';
 import { useTaskBoard } from '../../context/TaskBoardContext';
@@ -14,26 +14,21 @@ import { useProjectContext } from '@/context/ProjectContext';
 import { useUserContext } from '@/context/UserContext';
 import { useOrgName } from '@/hooks/useOrgName';
 import { useTaskDrafts } from '@/hooks/useTaskDrafts';
-import { calculatePayout } from '../../util/taskUtils';
+import { COLUMN_COLORS } from '@/util/taskUtils';
 import { PERMISSION_MESSAGES } from '@/util/permissions';
 import { nowMs } from '@/util/deadlineUtils';
 import { useTaskFilters } from './views/useTaskFilters';
 import { FilteredEmptyState } from './views/TaskFilterBar';
 
 
-const glassLayerStyle = {
-  position: 'absolute',
-  width: '100%',
-  height: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(0, 0, 0, .3)',
+const emptyStateMessages = {
+  open: 'No open tasks',
+  inProgress: 'No tasks in progress',
+  inReview: 'No tasks awaiting review',
+  completed: 'No completed tasks',
 };
 
-
-
-
-const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile = false, isEmpty = false, hideTitleInMobile = false, takeoverTasks = [] }, ref) => {
+const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile = false, takeoverTasks = [] }, ref) => {
   const router = useRouter();
   const userDAO = useOrgName();
   const { moveTask, addTask, addTaskBatch } = useTaskBoard();
@@ -41,14 +36,15 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
   const [modalMode, setModalMode] = useState('quick');
   const [isSubmittingDrafts, setIsSubmittingDrafts] = useState(false);
   const { draftsForProject, addDraft, replaceDraft, removeDraft, clearProjectDrafts } = useTaskDrafts();
-  const { accountAddress: account } = useAuth();
+  const { accountAddress: account, isAuthHydrated, isAuthenticated } = useAuth();
+  const signedIn = isAuthHydrated === true && isAuthenticated === true;
   const { taskManagerContractAddress } = usePOContext();
-  const { taskCount, projectsData, getTaskActions } = useProjectContext();
+  const { projectsData, getTaskActions } = useProjectContext();
   const toast = useToast();
   const { graphUsername } = useUserContext();
   // Shared filter predicate (search + quick-filter chips). Applied per-card at
   // render so the original task index stays correct for edit-by-index.
-  const { predicate, isFiltering } = useTaskFilters();
+  const { predicate, isFiltering, clearAll } = useTaskFilters();
 
   // Get user's current hat IDs for permission checking
 
@@ -65,21 +61,6 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
 
   const creationState = getTaskActions(null, currentProject).create.state;
   const canCreateTask = !!currentProject && creationState === 'allowed';
-
-  // Empty state icons and messages, moved from TaskBoard for consistency
-  const emptyStateIcons = {
-    'Open': '🚀',
-    'In Progress': '⚙️',
-    'Review': '🔍',
-    'Completed': '🏆'
-  };
-
-  const emptyStateMessages = {
-    'Open': canCreateTask ? 'No open tasks yet. Create a task to get started.' : 'No open tasks yet.',
-    'In Progress': 'No tasks in the works yet. Claim one from "Open" to show your skills!',
-    'Review': 'Nothing to review at the moment. Good work happens before great feedback!',
-    'Completed': 'The finish line is waiting for your first completed task. Keep pushing!'
-  };
 
   const policyRef = useRef({ getTaskActions, currentProject });
   policyRef.current = { getTaskActions, currentProject };
@@ -132,11 +113,11 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
     router.replace({ pathname: router.pathname, query: rest }, undefined, { shallow: true });
   }, [router, title, currentProjectId, canCreateTask]);
 
-  
+
   const handleCloseAddTaskModal = () => {
     setIsAddTaskModalOpen(false);
   };
-  
+
   const handleAddTask = (updatedTask) => {
     if (title === 'Open') {
       // Close modal immediately for optimistic UX
@@ -177,8 +158,8 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
       setIsSubmittingDrafts(false);
     }
   };
-  
-  
+
+
 
   // Enhanced drop behavior with debugging for tracing issues
   const [{ isOver, canDrop }, drop] = useDrop(() => ({
@@ -215,10 +196,10 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
 
       if (item.columnId !== columnId) {
         const newIndex = tasks?.length || 0;
-        
+
         const claimedByValue = title === 'In Progress' ? account : item.claimedBy;
         const claimerUserValue = title === 'In Progress' ? graphUsername : item.claimerUsername;
-        
+
         const draggedTask = {
           ...item,
           id: item.id,
@@ -229,7 +210,7 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
           claimedBy: claimedByValue,
           claimerUsername: claimerUserValue,
         };
-        
+
         // Use the task's actual projectId (from subgraph), not constructed from projectName
         const safeProjectId = item.projectId ? encodeURIComponent(decodeURIComponent(item.projectId)) : '';
 
@@ -245,7 +226,7 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
             task: draggedTask.id
           }
         }, undefined, { shallow: true });
-        
+
         try {
           await moveTask(draggedTask, item.columnId, columnId, newIndex, item.submission, claimedByValue);
           toast({
@@ -273,41 +254,6 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
     }),
   }));
 
-  // Apply visual feedback for drop zones
-  const columnStyle = isOver ? { 
-    backgroundColor: 'rgba(123, 104, 238, 0.15)',
-    transition: 'background-color 0.3s ease',
-    boxShadow: 'inset 0 0 10px rgba(123, 104, 238, 0.3)'
-  } : {};
-
-  // Mobile-specific column header style
-  const mobileHeaderStyle = {
-    fontSize: '1.1rem',
-    fontWeight: 'bold',
-    color: 'white',
-    marginBottom: '10px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  };
-
-  // Enhanced empty state style with drop zone highlighting
-  const emptyStateStyle = {
-    width: '100%',
-    minHeight: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '16px',
-    textAlign: 'center',
-    backgroundColor: isOver ? 'rgba(123, 104, 238, 0.15)' : 'rgba(255, 255, 255, 0.05)',
-    borderRadius: '8px',
-    border: isOver ? '1px dashed rgba(123, 104, 238, 0.5)' : '1px dashed rgba(255, 255, 255, 0.2)',
-    margin: '0 auto',
-    transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-  };
-
   const handleOpenAddTaskModal = () => {
     if (title === 'Open') {
       if (canCreateTask) {
@@ -325,21 +271,6 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
     }
   };
 
-  // Render the empty state content
-  const renderEmptyState = () => (
-    <Box style={emptyStateStyle}>
-      <Text fontSize="3xl" mb={2}>
-        {emptyStateIcons[title] || '✨'}
-      </Text>
-      <Text color="white" fontWeight="medium" fontSize="sm" mb={2}>
-        {title}
-      </Text>
-      <Text color="whiteAlpha.700" fontSize="xs">
-        {emptyStateMessages[title] || 'Drag tasks here to populate this column.'}
-      </Text>
-    </Box>
-  );
-
   // Filtered visibility only decides what to paint. The shared modal resolves
   // edits against the complete source columns, preserving their real indexes.
   // Takeover ghosts are expired In Progress tasks mirrored into Open, so they
@@ -356,69 +287,50 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
       w="100%"
       h="100%"
       minH={0}
-      bg="transparent" 
       borderRadius="xl"
-      boxShadow={isMobile ? "none" : "lg"}
-      style={{ ...columnStyle, position: 'relative' }}
+      bg={isOver && canDrop ? 'purple.100' : 'transparent'}
+      outline={isOver && canDrop ? '2px dashed var(--commons-violet)' : undefined}
+      outlineOffset="-2px"
+      position="relative"
       zIndex={1}
       display="flex"
       flexDirection="column"
       data-column-id={columnId}
       data-column-title={title}
     >
-      <div className="glass" style={glassLayerStyle} />
-      
-      {(!isMobile || (isMobile && !hideTitleInMobile)) && (
-        <Heading size="md" mb={3} mt={0} ml={3} alignItems="center" color='white' flexShrink={0}>
+      <Flex align="center" px={3.5} gap={2} minH="52px" flexShrink={0} wrap="wrap">
+        <Box bg={COLUMN_COLORS[columnId]} borderRadius="full" boxSize={2} />
+        <Heading as="h2" fontSize="sm" fontWeight="650" fontFamily="inherit">
           {title}
-          {isFiltering && (
-            <Text as="span" fontSize="sm" fontWeight="400" color="whiteAlpha.600" ml={2}>
-              {visibleTaskCount + visibleTakeoverCount}
-            </Text>
-          )}
-          {title === 'Open' && creationState === 'unknown' && <Text as="span" role="status" fontSize="xs" ml={3}>Checking permissions…</Text>}
-          {title === 'Open' && canCreateTask && (
-            <IconButton
-              data-tour="add-task-btn"
-              ml={8}
-              icon={<AddIcon color="white" />}
-              aria-label="Add task"
-              onClick={handleOpenAddTaskModal}
-              h="1.75rem"
-              w="1.75rem"
-              minW={0}
-              bg="purple.500"
-              _hover={{ bg: "purple.600" }}
-              _active={{ bg: "purple.700" }}
-              boxShadow="md"
-              borderRadius="md"
-            />
-          )}
         </Heading>
-      )}
-      
+        <Text fontSize="sm" color="var(--commons-muted)" ml="auto">
+          {visibleTaskCount + visibleTakeoverCount}
+        </Text>
+        {title === 'Open' && signedIn && creationState === 'unknown' && <Text role="status" fontSize="xs">Task access unconfirmed</Text>}
+        {!isMobile && title === 'Open' && canCreateTask && (
+          <IconButton
+            data-tour="add-task-btn"
+            icon={<AddIcon />}
+            aria-label="Add task"
+            onClick={handleOpenAddTaskModal}
+            size="sm"
+            color="white"
+            bg="var(--commons-violet)"
+            _hover={{ bg: 'purple.700' }}
+            _active={{ bg: 'purple.800' }}
+          />
+        )}
+      </Flex>
       <Box
         minH={0}
         borderRadius="md"
-        bg="transparent"
-        p={isMobile ? 1 : 2}
-        style={columnStyle}
+        px={2.5}
+        pt={1}
+        pb={isMobile && canCreateTask && columnId === 'open' ? '76px' : 2}
         overflowY="auto"
         flex="1"
         width="100%"
-        css={{
-          '&::-webkit-scrollbar': {
-            width: '4px',
-          },
-          '&::-webkit-scrollbar-track': {
-            width: '6px',
-            background: 'rgba(0,0,0,0.1)',
-          },
-          '&::-webkit-scrollbar-thumb': {
-            background: 'rgba(255,255,255,0.2)',
-            borderRadius: '24px',
-          },
-        }}
+        sx={{ scrollbarWidth: 'thin' }}
       >
         {hasVisible ? (
           <>
@@ -448,14 +360,13 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
             )}
           </>
         ) : isFiltering ? (
-          // Filtered to empty — show the neutral "no match" state, never the
-          // emoji motivational one. (The whole-board 0-match state with a Clear
-          // button lives in TaskBoardDesktop / TaskBoardMobile.)
           <Flex justify="center" align="center" height="100%" width="100%">
-            <FilteredEmptyState compact />
+            <FilteredEmptyState compact onClear={isMobile ? clearAll : undefined} />
           </Flex>
         ) : (
-          renderEmptyState()
+          <Text px={1} color="var(--commons-muted)" fontSize="sm">
+            {emptyStateMessages[columnId] || 'No tasks'}
+          </Text>
         )}
       </Box>
 
@@ -485,5 +396,5 @@ const TaskColumn = forwardRef(({ title, tasks, columnId, projectName, isMobile =
 TaskColumn.displayName = 'TaskColumn';
 
 export default TaskColumn;
-  
- 
+
+

@@ -5,9 +5,9 @@ import useLandingInflows from '@/hooks/useLandingInflows';
 import useLandingRegistry from '@/components/marketing/landing/useLandingRegistry';
 
 // Live activity follows the product story, with space for the numbers to speak.
-export default function LedgerStrip() {
-  const { counts, isLoading } = useLandingRegistry();
-  const inflows = useLandingInflows();
+export default function LedgerStrip({ enabled = true }) {
+  const { counts, isLoading } = useLandingRegistry(enabled);
+  const inflows = useLandingInflows(enabled);
   return (
     <section className="pa-activity" id="activity" aria-labelledby="activity-heading">
       <div className="pa-container pa-grid">

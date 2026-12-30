@@ -45,7 +45,9 @@ import SubjectVouchPanel from './SubjectVouchPanel';
 import { eligibilityCopy } from '@/lib/accessV2/memberships';
 import { managerConfigSummary, formatCountdown } from '@/lib/accessV2/pendingActions';
 import { groupChangeBlastRadius } from '@/lib/accessV2/subjects';
-import { PERM_CATALOGUE, PERM_KEYS, TASK_PERM_BITS } from '@/lib/accessV2/permKeys';
+import { usePOContext } from '@/context/POContext';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import { permissionCatalogue, PERM_KEYS, TASK_PERM_BITS } from '@/lib/accessV2/permKeys';
 
 /** subjectId -> display name over self + groups, for "via <group>" tags. */
 function sourceNames(subject, key) {
@@ -63,13 +65,14 @@ function sourceNames(subject, key) {
  * Everything reads the FOLDED effective value — what a member can actually do.
  */
 function usePowers(subject) {
+  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   return useMemo(() => {
     if (!subject || typeof subject.permEffective !== 'function') {
       return { areas: [], taskActions: null, projectRuleCount: 0 };
     }
 
     const areas = new Map();
-    for (const entry of PERM_CATALOGUE) {
+    for (const entry of permissionCatalogue(tokenLabel)) {
       if (entry.key === PERM_KEYS.TM_PERMS) continue;
       let value = 0n;
       try {
@@ -103,7 +106,7 @@ function usePowers(subject) {
     ).size;
 
     return { areas: [...areas.entries()], taskActions, projectRuleCount };
-  }, [subject]);
+  }, [subject, tokenLabel]);
 }
 
 function ViaTag({ via }) {
@@ -133,12 +136,12 @@ function PowersSection({ subject }) {
 
   return (
     <Box>
-      <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase" mb={3}>
+      <Text fontSize="xs" fontWeight="bold" color="warmGray.600" mb={3}>
         {subject.isGroup ? 'What this group grants' : 'What members can do'}
       </Text>
 
       {empty ? (
-        <Text fontSize="sm" color="warmGray.500">
+        <Text fontSize="sm" color="warmGray.600">
           {subject.isGroup
             ? 'Nothing yet. A permission granted here reaches everyone in all of its roles at once.'
             : (subject.groups || []).length
@@ -149,7 +152,7 @@ function PowersSection({ subject }) {
         <SimpleGrid columns={{ base: 1, md: 2 }} spacingX={6} spacingY={4}>
           {areas.map(([area, entries]) => (
             <Box key={area}>
-              <Text fontSize="xs" fontWeight="semibold" color="coral.500" mb={1}>{area}</Text>
+              <Text fontSize="xs" fontWeight="semibold" color="coral.700" mb={1}>{area}</Text>
               <VStack align="stretch" spacing={1}>
                 {entries.map((e) => <PowerLine key={e.id} label={e.label} via={e.via} />)}
               </VStack>
@@ -158,7 +161,7 @@ function PowersSection({ subject }) {
           {taskActions && (
             <Box>
               <HStack spacing={2} mb={1}>
-                <Text fontSize="xs" fontWeight="semibold" color="coral.500">Tasks</Text>
+                <Text fontSize="xs" fontWeight="semibold" color="coral.700">Tasks</Text>
                 <ViaTag via={taskActions.via} />
               </HStack>
               <Wrap spacing={1}>
@@ -169,7 +172,7 @@ function PowersSection({ subject }) {
                 ))}
               </Wrap>
               {projectRuleCount > 0 && (
-                <Text fontSize="xs" color="warmGray.500" mt={1}>
+                <Text fontSize="xs" color="warmGray.600" mt={1}>
                   {projectRuleCount === 1
                     ? 'One project sets its own task rules for this role.'
                     : `${projectRuleCount} projects set their own task rules for this role.`}
@@ -235,7 +238,7 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
               {subject.isGroup && <Badge colorScheme="purple">Group</Badge>}
               {subject.isOpen && <Badge colorScheme="green">Open</Badge>}
             </HStack>
-            <Text fontSize="xs" color="warmGray.500" fontWeight="normal">
+            <Text fontSize="xs" color="warmGray.600" fontWeight="normal">
               {subject.isGroup
                 ? `${rows.length} ${rows.length === 1 ? 'person' : 'people'} through ${roleCount} role${roleCount === 1 ? '' : 's'}`
                 : subject.unlimitedSeats
@@ -262,7 +265,7 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
 
             {subject.isGroup ? (
               <Box>
-                <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase" mb={2}>
+                <Text fontSize="xs" fontWeight="bold" color="warmGray.600" mb={2}>
                   Roles in this group
                 </Text>
                 <Wrap>
@@ -271,13 +274,13 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
                       <Tag colorScheme="coral" variant="subtle">{r.name}</Tag>
                     </WrapItem>
                   ))}
-                  {roleCount === 0 && <Text fontSize="sm" color="warmGray.500">None yet.</Text>}
+                  {roleCount === 0 && <Text fontSize="sm" color="warmGray.600">None yet.</Text>}
                 </Wrap>
               </Box>
             ) : (
               (subject.groups || []).length > 0 && (
                 <Box>
-                  <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase" mb={2}>
+                  <Text fontSize="xs" fontWeight="bold" color="warmGray.600" mb={2}>
                     In these groups
                   </Text>
                   <Wrap>
@@ -287,7 +290,7 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
                       </WrapItem>
                     ))}
                   </Wrap>
-                  <Text fontSize="xs" color="warmGray.500" mt={1}>
+                  <Text fontSize="xs" color="warmGray.600" mt={1}>
                     Everything those groups grant is included below.
                   </Text>
                 </Box>
@@ -301,7 +304,7 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
               <>
                 <Divider borderColor="warmGray.100" />
                 <Box>
-                  <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase" mb={2}>
+                  <Text fontSize="xs" fontWeight="bold" color="warmGray.600" mb={2}>
                     Who can change the members
                   </Text>
                   <Text fontSize="sm" color="warmGray.700">
@@ -311,7 +314,7 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
 
                 {subject.vouchConfig?.enabled && (
                   <Box>
-                    <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase" mb={2}>
+                    <Text fontSize="xs" fontWeight="bold" color="warmGray.600" mb={2}>
                       Vouching
                     </Text>
                     <Text fontSize="sm" color="warmGray.700" mb={3}>
@@ -339,7 +342,7 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
               <>
                 <Divider borderColor="warmGray.100" />
                 <Box>
-                  <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase" mb={2}>
+                  <Text fontSize="xs" fontWeight="bold" color="warmGray.600" mb={2}>
                     In the review window
                   </Text>
                   <VStack align="stretch" spacing={2}>
@@ -375,7 +378,7 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
                             Cancel
                           </Button>
                           {p.secondsRemaining > 0 && (
-                            <Text fontSize="xs" color="warmGray.500">
+                            <Text fontSize="xs" color="warmGray.600">
                               {formatCountdown(p.secondsRemaining)} left
                             </Text>
                           )}
@@ -389,12 +392,12 @@ export default function SubjectDetailPanel({ subject, isOpen, onClose }) {
 
             <Divider borderColor="warmGray.100" />
             <Box>
-              <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase" mb={2}>
+              <Text fontSize="xs" fontWeight="bold" color="warmGray.600" mb={2}>
                 {subject.isGroup ? 'People in this group' : 'Members'}
               </Text>
               <VStack align="stretch" spacing={0} divider={<Divider borderColor="warmGray.50" />}>
                 {rows.map((m) => <MemberLine key={m.id} membership={m} />)}
-                {rows.length === 0 && <Text fontSize="sm" color="warmGray.500">Nobody yet.</Text>}
+                {rows.length === 0 && <Text fontSize="sm" color="warmGray.600">Nobody yet.</Text>}
               </VStack>
             </Box>
           </VStack>

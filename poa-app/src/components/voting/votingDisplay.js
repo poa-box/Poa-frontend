@@ -74,11 +74,20 @@ export function leadingOption(p) {
   if (p?.tallyKnown === false) return null;
   const opts = p?.options || [];
   if (opts.length === 0) return null;
+  // An empty tally or tied preview has no leader. The recorded result still
+  // decides the winner once counting finishes, including any tie-break.
+  let leader = null;
   let best = 0;
-  for (let i = 1; i < opts.length; i++) {
-    if ((opts[i].percentage || 0) > (opts[best].percentage || 0)) best = i;
+  for (const [index, option] of opts.entries()) {
+    const percentage = Number(option.percentage);
+    if (percentage > best) {
+      best = percentage;
+      leader = { option, index, percentage };
+    } else if (percentage === best) {
+      leader = null;
+    }
   }
-  return { option: opts[best], index: best, percentage: opts[best].percentage || 0 };
+  return leader;
 }
 
 /**

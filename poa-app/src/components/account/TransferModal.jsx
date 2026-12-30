@@ -26,19 +26,16 @@ import {
   Spinner,
   InputGroup,
   InputRightElement,
-  useToast,
 } from '@chakra-ui/react';
-import { ethers } from 'ethers';
 import { useAuth } from '@/context/authState';
 import { parseDecimalAmountToRaw } from '@poa-box/core/amounts';
-import { formatTokenAmount } from '@/util/formatToken';
+import { formatExactAmount } from '@/util/formatToken';
 import { useOrganizationWriteScope } from '@/lib/organization/useOrganizationWriteScope';
 import { useTransactionWithNotification } from '@/hooks/useTransactionWithNotification';
 
 const isValidAddress = (addr) => /^0x[0-9a-fA-F]{40}$/.test(addr);
 
-function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, onSuccess }) {
-  const toast = useToast();
+function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, onSuccess, onBackgroundSuccess }) {
   const { isPasskeyUser, passkeyState, accountAddress: resolvedAccount, isSessionCurrent, isAuthHydrated } = useAuth();
   const { executeWithNotification } = useTransactionWithNotification();
   const sendingRef = useRef(false);
@@ -51,6 +48,7 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
   const [amount, setAmount] = useState('');
   const [step, setStep] = useState('form'); // form | sending | success
   const [error, setError] = useState(null);
+  const [pending, setPending] = useState(false);
 
   // Reset form when a different token is selected
   useEffect(() => {
@@ -79,11 +77,11 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
     return BigInt(token.balance);
   }, [token]);
 
-  const canSend = isValidAddress(recipient) && parsedAmount > 0n && parsedAmount <= balanceBigInt && hasGas && step === 'form';
+  const canSend = isValidAddress(recipient) && parsedAmount > 0n && parsedAmount <= balanceBigInt && hasGas && step === 'form' && !pending;
 
   const handleMax = () => {
     if (!token) return;
-    const formatted = ethers.utils.formatUnits(token.balance, token.decimals);
+    const formatted = formatExactAmount(token.balance, token.decimals);
     setAmount(formatted);
   };
 
@@ -105,6 +103,7 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
         || (isSessionCurrent && !isSessionCurrent())) throw new Error('Your account changed. Please sign in and try again.');
     };
     setStep('sending');
+    setPending(true);
     setError(null);
     try {
       const { createAccountTransferService } = await import('@/services/web3/domain/AccountTransferService');
@@ -119,29 +118,35 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
         } });
       const result = await executeWithNotification(async () => {
         guard();
-        const result = await service.transferERC20(token.address, recipient, parsedAmount.toString());
-        guard();
-        return result;
+        // Closing the dialog can't undo a submitted transfer. Let the
+        // notification report its outcome, but guard the dialog updates below.
+        return service.transferERC20(token.address, recipient, parsedAmount.toString());
       }, { pendingMessage: 'Sending transfer…', successMessage: 'Transfer sent!', errorMessage: 'Transfer could not be completed. Please try again.' });
-      if (!scope.isCurrent()) return;
+      if (!scope.isCurrent()) {
+        if (result.success && isSessionCurrent?.() !== false) onBackgroundSuccess?.();
+        return;
+      }
       if (!result.success) throw result.error;
       setStep('success');
-      toast({ title: 'Transfer sent!', status: 'success', duration: 5000 });
       onSuccess?.();
     } catch (err) {
       if (!scope.isCurrent()) return;
       setError(err?.userMessage || 'Transfer could not be completed. Please try again.');
       setStep('form');
-    } finally { sendingRef.current = false; }
+    } finally {
+      sendingRef.current = false;
+      setPending(false);
+    }
   };
 
   if (!token) return null;
 
-  const displayBalance = formatTokenAmount(token.balance, token.decimals, token.decimals <= 6 ? 2 : 4);
-  const nativeName = token.nativeCurrency?.symbol || 'native tokens';
+  const displayBalance = formatExactAmount(token.balance, token.decimals);
+  const nativeName = token.nativeCurrency?.symbol || 'funds';
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="md" isCentered closeOnOverlayClick={step === 'form'}>
+    <Modal isOpen={isOpen} onClose={handleClose} size="md" isCentered
+      closeOnOverlayClick={step === 'form'} closeOnEsc={step !== 'sending'} scrollBehavior="inside">
       <ModalOverlay bg="blackAlpha.700" />
       <ModalContent bg="gray.900" borderRadius="2xl">
         <ModalHeader color="white">
@@ -154,11 +159,15 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
 
         <ModalBody>
           <VStack spacing={4}>
-            {!hasGas && (
+            {step === 'form' && !hasGas && (
               <Alert status="warning" borderRadius="md" fontSize="sm">
                 <AlertIcon />
-                You need {nativeName} on {token.chainName} to pay for gas. Send some to your address first.
+                Add {nativeName} on {token.chainName} to cover network fees.
               </Alert>
+            )}
+
+            {pending && step === 'form' && (
+              <Text role="status" color="gray.300" fontSize="sm">Still waiting for your earlier transfer. Check its status before sending again.</Text>
             )}
 
             {error && (
@@ -169,8 +178,8 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
             )}
 
             <VStack align="stretch" spacing={1} w="100%">
-              <Text fontSize="xs" color="gray.400">Recipient Address</Text>
-              <Input
+              <Text as="label" htmlFor="transfer-recipient" fontSize="xs" color="gray.300">Recipient address</Text>
+              <Input id="transfer-recipient"
                 value={recipient}
                 onChange={(e) => setRecipient(e.target.value)}
                 placeholder="0x..."
@@ -182,14 +191,15 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
             </VStack>
 
             <VStack align="stretch" spacing={1} w="100%">
-              <HStack justify="space-between">
-                <Text fontSize="xs" color="gray.400">Amount</Text>
-                <Text fontSize="xs" color="gray.500">
+              <HStack justify="space-between" flexWrap="wrap">
+                <Text as="label" htmlFor="transfer-amount" fontSize="xs" color="gray.300">Amount</Text>
+                {step === 'form' && <Text fontSize="xs" color="gray.400">
                   Balance: {displayBalance} {token.symbol}
-                </Text>
+                </Text>}
               </HStack>
               <InputGroup>
                 <Input
+                  id="transfer-amount" inputMode="decimal" pr="4rem"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0.00"
@@ -204,18 +214,21 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
                   </Button>
                 </InputRightElement>
               </InputGroup>
-              {parsedAmount > balanceBigInt && (
+              {step === 'form' && parsedAmount > balanceBigInt && (
                 <Text fontSize="xs" color="red.400">Exceeds balance</Text>
               )}
             </VStack>
 
             {step === 'sending' && (
-              <HStack spacing={2}>
-                <Spinner size="sm" color="purple.400" />
+              <VStack spacing={2} role="status">
+                <HStack spacing={2}>
+                  <Spinner size="sm" color="purple.400" />
+                  <Text fontSize="sm" color="gray.300">Waiting for confirmation…</Text>
+                </HStack>
                 <Text fontSize="sm" color="gray.400">
-                  {isPasskeyUser ? 'Sign with passkey to confirm...' : 'Confirm in wallet...'}
+                  Closing won’t cancel a submitted transfer. Check its status before trying again.
                 </Text>
-              </HStack>
+              </VStack>
             )}
 
             {step === 'success' && (
@@ -228,19 +241,19 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
         </ModalBody>
 
         <ModalFooter>
-          {step === 'success' ? (
+          {step === 'sending' ? (
+            <Button variant="ghost" color="gray.300" onClick={onClose}>Stop waiting</Button>
+          ) : step === 'success' ? (
             <Button colorScheme="purple" onClick={handleClose}>Done</Button>
           ) : (
             <>
-              <Button variant="ghost" color="gray.400" mr={3} onClick={handleClose} isDisabled={step === 'sending'}>
+              <Button variant="ghost" color="gray.400" mr={3} onClick={handleClose}>
                 Cancel
               </Button>
               <Button
                 colorScheme="purple"
                 onClick={handleSend}
                 isDisabled={!canSend}
-                isLoading={step === 'sending'}
-                loadingText="Sending..."
               >
                 Send {token.symbol}
               </Button>

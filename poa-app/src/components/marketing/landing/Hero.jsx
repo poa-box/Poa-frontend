@@ -16,9 +16,6 @@ export default function Hero() {
         </span>
 
         <div className="pa-hero-text">
-          <p className="pa-eyebrow">
-            {HERO.eyebrow}
-          </p>
           <h1 className="pa-h1" aria-label={HERO.headline}>{HERO.headlineLines.map((line) => <span key={line}>{line}</span>)}</h1>
           <p className="pa-subline">{HERO.subline}</p>
           <div className="pa-cta-row">
@@ -52,17 +49,6 @@ export default function Hero() {
         .pa-hero-text {
           grid-column: 2 / 8;
           padding-top: 0;
-        }
-        .pa-eyebrow {
-          font-family: var(--mono);
-          font-size: 12px;
-          letter-spacing: 0.08em;
-          text-transform: uppercase;
-          color: var(--signal-deep);
-          margin: 0 0 22px;
-          display: flex;
-          align-items: center;
-          gap: 10px;
         }
         .pa-h1 {
           font-family: var(--archivo);

@@ -11,6 +11,7 @@ vi.mock('@chakra-ui/react', async () => {
   const { createElement } = await import('react');
   const chakra = (await import('@/test/mockChakra')).mockChakra();
   chakra.Button = props => { fixture.buttons.push(props); return createElement('button', { disabled: props.isDisabled }, props.children); };
+  chakra.Modal = props => { fixture.modal = props; return props.children; };
   chakra.useToast = () => fixture.toast;
   return chakra;
 });
@@ -24,7 +25,7 @@ vi.mock('@/lib/organization/useOrganizationWriteScope', () => ({ useOrganization
   assertCurrent: () => { if (!fixture.current) throw new Error('stale'); },
 }) }));
 vi.mock('@/hooks/useTransactionWithNotification', () => ({ useTransactionWithNotification: () => ({
-  executeWithNotification: async operation => { try { return await operation(); } catch (error) { return { success: false, error }; } },
+  executeWithNotification: async (operation, options) => { fixture.notification = options; try { return await operation(); } catch (error) { return { success: false, error }; } },
 }) }));
 vi.mock('@/services/web3/domain/AccountTransferService', () => ({ createAccountTransferService: (...args) => fixture.factory(...args) }));
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
@@ -40,12 +41,39 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network'); }));
 });
 afterEach(() => vi.unstubAllGlobals());
-const render = (onSuccess, nativeBalance = '1') => {
-  renderToStaticMarkup(<TransferModal isOpen token={TOKEN} accountAddress={ACCOUNT} nativeBalance={nativeBalance}
-    onClose={vi.fn()} onSuccess={onSuccess} />);
+const render = (onSuccess, nativeBalance = '1', onClose = vi.fn()) => {
+  fixture.html = renderToStaticMarkup(<TransferModal isOpen token={TOKEN} accountAddress={ACCOUNT} nativeBalance={nativeBalance}
+    onClose={onClose} onSuccess={onSuccess} />);
   return fixture.buttons.find(button => Array.isArray(button.children) && button.children[0] === 'Send ');
 };
 describe('transfer modal service and lifecycle integration', () => {
+  it('keeps a confirmed receipt independent of a pending balance refresh', () => {
+    fixture.states[2] = 'success';
+    render(vi.fn(), null);
+    expect(fixture.html).toContain('Transfer sent successfully');
+    expect(fixture.html).not.toMatch(/Balance:|network fees|Exceeds balance/);
+    expect(fixture.modal.closeOnEsc).toBe(true);
+  });
+
+  it('allows deliberate dismissal while protecting an active transfer from escape and overlay clicks', () => {
+    const close = vi.fn();
+    fixture.states[2] = 'sending';
+    render(vi.fn(), '1', close);
+    expect(fixture.modal).toMatchObject({ closeOnEsc: false, closeOnOverlayClick: false });
+    expect(fixture.html).toContain('Closing won’t cancel a submitted transfer');
+    fixture.buttons.find(button => button.children === 'Stop waiting').onClick();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('guards a reopened form while an earlier operation is unresolved', async () => {
+    fixture.states[4] = true;
+    const send = render(vi.fn());
+    expect(send.isDisabled).toBe(true);
+    await send.onClick();
+    expect(fixture.factory).not.toHaveBeenCalled();
+    expect(fixture.html).toContain('Still waiting for your earlier transfer');
+  });
+
   it.each([
     ['0.000000000000000001', '1'], ['9007199.254740993123456789', '9007199254740993123456789'],
   ])('sends exact decimal text %s and only reports confirmed success', async (amount, expected) => {
@@ -55,7 +83,8 @@ describe('transfer modal service and lifecycle integration', () => {
     await button.onClick();
     expect(fixture.transfer).toHaveBeenCalledWith(TOKEN.address, RECIPIENT, expected);
     expect(success).toHaveBeenCalledOnce();
-    expect(fixture.toast).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
+    expect(fixture.notification.successMessage).toBe('Transfer sent!');
+    expect(fixture.toast).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
   it('does not report success for a manager failure', async () => {

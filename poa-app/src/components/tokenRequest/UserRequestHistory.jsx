@@ -8,7 +8,9 @@ import { useWeb3 } from '@/hooks/useWeb3Services';
 import { useAuth } from '@/context/authState';
 import { usePOContext } from '@/context/POContext';
 import { useRefreshSubscription, RefreshEvent } from '@/context/RefreshContext';
-import { formatTokenAmount } from '@/util/formatToken';
+import { requestAmount } from '@/components/tokenRequest/requestAmount';
+import { RequestCancellations, useRequestCancellations } from '@/components/tokenRequest/RequestCancellations';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -26,22 +28,21 @@ function LoadingHistory() {
   return (
     <HStack py={3} spacing={3} role="status">
       <PulseLoader size="sm" />
-      <Text color="gray.400" fontSize="sm">Loading your requests…</Text>
+      <Text color="var(--commons-muted)" fontSize="sm">Loading your requests…</Text>
     </HStack>
   );
 }
 
 function StatusBadge({ status }) {
-  const color = {
-    Pending: 'yellow.200',
-    Approved: 'green.200',
-    Cancelled: 'gray.400',
-  }[status] || 'gray.300';
+  const [color, bg] = {
+    Pending: ['#88500c', '#fff2dc'],
+    Approved: ['#116349', '#d8f6ea'],
+  }[status] || ['var(--commons-muted)', '#f2f4f8'];
 
   return (
     <Badge
       color={color}
-      bg="whiteAlpha.100"
+      bg={bg}
       fontSize="xs"
       fontWeight="normal"
       textTransform="none"
@@ -55,11 +56,26 @@ function StatusBadge({ status }) {
   );
 }
 
+function RequestReason({ reason }) {
+  const [expanded, setExpanded] = useState(false);
+  if (typeof reason !== 'string' || !reason) return null;
+  const long = reason.length > 130;
+  return (
+    <Text color="var(--commons-muted)" fontSize="sm" lineHeight="tall" mt={2} overflowWrap="anywhere" whiteSpace="pre-line">
+      {long && !expanded ? reason.slice(0, 130).trimEnd() + '…' : reason}
+      {long && (
+        <Button type="button" variant="link" fontSize="sm" color="var(--commons-link)" ml={2}
+          onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+          {expanded ? 'Show less' : 'Read more'}
+        </Button>
+      )}
+    </Text>
+  );
+}
+
 function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl, tokenLabel }) {
   const { tokenRequest, executeWithNotification, isReady } = useWeb3();
-  const [cancellingId, setCancellingId] = useState(null);
-  const [cancelledRequestIds, setCancelledRequestIds] = useState(() => new Set());
-  const cancellationInFlight = useRef(false);
+  const { active: cancellingId, confirmed, begin, finish } = useRequestCancellations();
   const client = useSubgraphClient(subgraphUrl);
 
   // This component only mounts once the account and organization are resolved.
@@ -69,7 +85,10 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
       tokenAddress: participationTokenAddress,
       userAddress: address,
     },
-    fetchPolicy: 'cache-first',
+    // A request may have been submitted while this history was unmounted.
+    // Refresh once on first expansion, then use the scoped refresh events.
+    fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first',
     client,
   });
 
@@ -86,13 +105,14 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
   );
 
   const userRequests = data?.tokenRequests || [];
+  const currentRequests = useRef();
+  currentRequests.current = !loading && !error && isReady && tokenRequest
+    ? userRequests.filter(request => request.status === 'Pending' && !confirmed.has(String(request.requestId)))
+    : [];
 
   const handleCancel = async (request) => {
-    if (!isReady || !tokenRequest || cancellationInFlight.current || request.status !== 'Pending'
-      || cancelledRequestIds.has(request.requestId)) return;
-
-    cancellationInFlight.current = true;
-    setCancellingId(request.requestId);
+    if (!currentRequests.current.includes(request) || !begin(request.requestId)) return;
+    let success = false;
     try {
       const result = await executeWithNotification(
         () => tokenRequest.cancelRequest(participationTokenAddress, request.requestId),
@@ -106,12 +126,9 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
       );
       // Confirmation precedes the indexing refresh. Keep the confirmed result
       // visible so stale pending data cannot offer a second cancellation.
-      if (result.success) {
-        setCancelledRequestIds((current) => new Set([...current, request.requestId]));
-      }
+      success = result.success;
     } finally {
-      cancellationInFlight.current = false;
-      setCancellingId(null);
+      finish(request.requestId, success);
     }
   };
 
@@ -120,11 +137,11 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
   if (error) {
     return (
       <VStack align="start" spacing={2} py={2}>
-        <Text role="alert" color="gray.300" fontSize="sm">We couldn’t load your requests.</Text>
+        <Text role="alert" color="var(--commons-muted)" fontSize="sm">We couldn’t load your requests.</Text>
         <Button
           size="sm"
           variant="link"
-          color="purple.200"
+          color="var(--commons-link)"
           onClick={() => { refetch().catch(() => {}); }}
         >
           Try again
@@ -135,7 +152,7 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
 
   if (userRequests.length === 0) {
     return (
-      <Text color="gray.400" fontSize="sm" lineHeight="tall" py={2}>
+      <Text color="var(--commons-muted)" fontSize="sm" lineHeight="tall" py={2}>
         You haven’t made a contribution request yet.
       </Text>
     );
@@ -150,10 +167,11 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
       spacing={0}
       align="stretch"
       aria-label="Your contribution requests"
-      sx={{ '& > * + *': { borderTop: '1px solid', borderColor: 'whiteAlpha.100' } }}
+      sx={{ '& > * + *': { borderTop: '1px solid', borderColor: 'var(--commons-line)' } }}
     >
       {userRequests.map((request) => {
-        const status = cancelledRequestIds.has(request.requestId) ? 'Cancelled' : request.status;
+        const amount = requestAmount(request.amount);
+        const status = confirmed.has(String(request.requestId)) ? 'Cancelled' : request.status;
         const createdDate = formatDate(request.createdAt);
         const resolvedDate = formatDate(request.approvedAt || request.cancelledAt);
         const reason = request.metadata?.reason;
@@ -161,23 +179,19 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
         return (
           <Box as="li" key={request.id} py={3}>
             <HStack justify="space-between" align="start" spacing={3}>
-              <Text color="white" fontWeight="medium" fontSize="sm" minW={0} overflowWrap="anywhere">
-                {formatTokenAmount(request.amount)} {tokenLabel}
+              <Text color="var(--commons-ink)" fontWeight="medium" fontSize="sm" minW={0} overflowWrap="anywhere">
+                {amount ? `${amount} ${tokenLabel}` : 'Amount unavailable'}
               </Text>
               <StatusBadge status={status} />
             </HStack>
-            {reason && (
-              <Text color="gray.300" fontSize="sm" lineHeight="tall" mt={2} noOfLines={2} overflowWrap="anywhere">
-                {reason}
-              </Text>
-            )}
+            <RequestReason reason={reason} />
             <HStack justify="space-between" align="center" spacing={3} mt={2}>
               <VStack align="start" spacing={0.5} minW={0}>
-                <Text fontSize="xs" color="gray.400">
+                <Text fontSize="xs" color="var(--commons-muted)">
                   {createdDate ? `Requested ${createdDate}` : 'Request date unavailable'}
                 </Text>
                 {resolvedDate && (
-                  <Text fontSize="xs" color="gray.400">
+                  <Text fontSize="xs" color="var(--commons-muted)">
                     {status === 'Cancelled' ? 'Cancelled' : 'Reviewed'} {resolvedDate}
                   </Text>
                 )}
@@ -186,14 +200,14 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
                 <Button
                   size="sm"
                   variant="ghost"
-                  color="gray.300"
+                  color="var(--commons-muted)"
                   fontWeight="normal"
                   flexShrink={0}
-                  _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
+                  _hover={{ bg: '#f1f5fa', color: 'var(--commons-ink)' }}
                   onClick={() => handleCancel(request)}
-                  isLoading={cancellingId === request.requestId}
-                  isDisabled={cancellingId !== null || !isReady}
-                  aria-label={`Cancel request for ${formatTokenAmount(request.amount)} ${tokenLabel}`}
+                  isLoading={cancellingId === String(request.requestId)}
+                  isDisabled={loading || cancellingId !== null || !isReady || !tokenRequest}
+                  aria-label={amount ? `Cancel request for ${amount} ${tokenLabel}` : 'Cancel contribution request'}
                 >
                   Cancel
                 </Button>
@@ -207,27 +221,30 @@ function ScopedRequestHistory({ address, participationTokenAddress, subgraphUrl,
 }
 
 export default function UserRequestHistory() {
-  const { accountAddress, isAuthenticated, isAuthHydrated } = useAuth();
-  const { participationTokenAddress, subgraphUrl, tokenLabel = 'Shares' } = usePOContext();
+  const { accountAddress, isAuthenticated, isAuthHydrated, sessionGeneration } = useAuth();
+  const shared = useRequestCancellations();
+  const { participationTokenAddress, subgraphUrl, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   const address = accountAddress?.toLowerCase();
 
   if (!isAuthHydrated) return <LoadingHistory />;
   if (!isAuthenticated || !address) {
-    return <Text color="gray.400" fontSize="sm" py={2}>Sign in to view your requests.</Text>;
+    return <Text color="var(--commons-muted)" fontSize="sm" py={2}>Sign in to view your requests.</Text>;
   }
   if (!participationTokenAddress || !subgraphUrl) {
-    return <Text color="gray.400" fontSize="sm" py={2}>Request history is unavailable.</Text>;
+    return <Text color="var(--commons-muted)" fontSize="sm" py={2}>Request history is unavailable.</Text>;
   }
 
   // Remount when the identity or organization changes so Apollo's previous
   // results and pending cancellation state cannot appear under another account.
-  return (
+  const scope = `${subgraphUrl}:${participationTokenAddress.toLowerCase()}:${address}:${sessionGeneration}`;
+  const history = (
     <ScopedRequestHistory
-      key={`${subgraphUrl}:${participationTokenAddress.toLowerCase()}:${address}`}
+      key={scope}
       address={address}
       participationTokenAddress={participationTokenAddress}
       subgraphUrl={subgraphUrl}
       tokenLabel={tokenLabel}
     />
   );
+  return shared ? history : <RequestCancellations key={scope}>{history}</RequestCancellations>;
 }

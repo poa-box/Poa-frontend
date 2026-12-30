@@ -85,7 +85,7 @@ export const HOLD = {
   kicker: 'How we hold ourselves to it',
   heading: 'We run Poa the way we ask you to run yours',
   body:
-    'Poa itself runs as an organization on Poa. Approved contributions can earn a stake, eligible members vote on decisions, and the record is public. Working this way helps us learn where the product needs care.',
+    'Approved contributions can earn a stake, eligible members vote on decisions, and the record is public. Working this way helps us learn where the product needs care.',
   // Sentence prefix + live-linked tail (component adds the org link when the
   // registry confirms the Poa org exists; keep-verbatim self-host line).
   selfHost: 'Poa itself runs as an organization on Poa.',

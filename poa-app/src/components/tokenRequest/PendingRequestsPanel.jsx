@@ -5,13 +5,11 @@ import {
   HStack,
   Text,
   Button,
-  Badge,
   Accordion,
   AccordionItem,
   AccordionButton,
   AccordionPanel,
   AccordionIcon,
-  useToast,
   Divider,
   Alert,
   AlertIcon,
@@ -19,24 +17,23 @@ import {
 import PulseLoader from "@/components/shared/PulseLoader";
 import { useQuery } from '@apollo/client';
 import { FETCH_PENDING_TOKEN_REQUESTS } from '@/util/queries';
-import { useWeb3 } from '@/hooks/useWeb3Services';
+import { useWeb3Services } from '@/hooks/useWeb3Services';
 import { usePOContext } from '@/context/POContext';
 import { useIPFScontext } from '@/context/ipfsContext';
 import { useRefreshSubscription, RefreshEvent } from '@/context/RefreshContext';
-import { formatTokenAmount } from '@/util/formatToken';
+import { requestAmount } from '@/components/tokenRequest/requestAmount';
+import { useRequestCancellations } from '@/components/tokenRequest/RequestCancellations';
 import { useSubgraphClient } from '@/util/apolloClient';
 import { useAuth } from '@/context/authState';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import { isValidAddress } from '@poa-box/core/encoding';
 
-const PendingRequestsPanel = () => {
-  const toast = useToast();
+const PendingRequestsPanel = ({ executeWithNotification, review, setReview }) => {
   const { accountAddress, isAuthenticated, isAuthHydrated, isSessionCurrent } = useAuth();
-  const { tokenRequest, executeWithNotification, isReady } = useWeb3();
+  const { tokenRequest, isReady } = useWeb3Services();
   const { orgId, orgChainId, participationTokenAddress, subgraphUrl, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   const { fetchFromIpfs } = useIPFScontext();
 
-  const [loadingRequestId, setLoadingRequestId] = useState(null);
   const [metadataCache, setMetadataCache] = useState({});
 
   const client = useSubgraphClient(subgraphUrl);
@@ -46,7 +43,8 @@ const PendingRequestsPanel = () => {
   const { data, loading, error, refetch } = useQuery(FETCH_PENDING_TOKEN_REQUESTS, {
     variables: { tokenAddress: participationTokenAddress },
     skip: !organizationReady,
-    fetchPolicy: 'cache-first',
+    fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first',
     client,
   });
 
@@ -58,11 +56,15 @@ const PendingRequestsPanel = () => {
       RefreshEvent.TOKEN_REQUEST_APPROVED,
       RefreshEvent.TOKEN_REQUEST_CANCELLED,
     ],
-    () => refetch(),
-    [refetch]
+    () => { if (organizationReady) refetch().catch(() => {}); },
+    [refetch, organizationReady]
   );
 
-  const pendingRequests = useMemo(() => data?.tokenRequests || [], [data]);
+  const { active, reviewed } = review;
+  const cancellations = useRequestCancellations();
+  const cancelled = cancellations?.confirmed;
+  const pendingRequests = useMemo(() => (data?.tokenRequests || []).filter(request =>
+    !reviewed.includes(request.id) && !cancelled?.has(String(request.requestId))), [data, reviewed, cancelled]);
   const canReview = organizationReady && isAuthHydrated === true && isAuthenticated === true
     && isValidAddress(accountAddress) && isReady === true && !!tokenRequest && !loading && !error;
   // Retained row callbacks must not act under a different account or organization.
@@ -72,6 +74,7 @@ const PendingRequestsPanel = () => {
     accountAddress, isAuthHydrated, isAuthenticated, isSessionCurrent, tokenRequest, isReady]);
   const actionState = useRef({ scope, mounted: true, inFlight: false });
   actionState.current.scope = scope;
+  actionState.current.available = canReview && !active ? pendingRequests : [];
   useEffect(() => {
     const state = actionState.current;
     state.mounted = true;
@@ -84,110 +87,58 @@ const PendingRequestsPanel = () => {
   };
   const isOwnRequest = request => isValidAddress(accountAddress) && isValidAddress(request.requester)
     && request.requester.toLowerCase() === accountAddress.toLowerCase();
-  const canActOnRequest = request => canReview && isCurrent() && !actionState.current.inFlight
+  const canActOnRequest = request => isCurrent() && !actionState.current.inFlight
+    && actionState.current.available.includes(request)
     && isValidAddress(request.requester) && request.status === 'Pending';
 
-  // Fetch IPFS metadata for requests — only as fallback when subgraph hasn't indexed
+  // Request reasons missing from the index only once per document, even
+  // when several rows share a document or finish loading at different times.
+  const requested = useRef(new Set());
   useEffect(() => {
-    const fetchMetadata = async () => {
-      if (!fetchFromIpfs || !pendingRequests.length) return;
-
-      for (const request of pendingRequests) {
-        // Skip if subgraph already has metadata or if already cached
-        if (request.metadata || metadataCache[request.ipfsHash]) continue;
-        if (!request.ipfsHash) continue;
-
-        try {
-          const metadata = await fetchFromIpfs(request.ipfsHash);
-          setMetadataCache(prev => ({
-            ...prev,
-            [request.ipfsHash]: metadata,
-          }));
-        } catch (err) {
-          console.error('Error fetching IPFS metadata:', err);
-        }
-      }
-    };
-
-    fetchMetadata();
-  }, [pendingRequests, fetchFromIpfs, metadataCache]);
-
-  const handleApprove = async (request) => {
-    if (!canActOnRequest(request) || isOwnRequest(request)) return;
-
-    const { requestId } = request;
-    actionState.current.inFlight = true;
-    setLoadingRequestId(requestId);
-    try {
-      const result = await executeWithNotification(
-        () => {
-          assertCurrent();
-          return tokenRequest.approveRequest(participationTokenAddress, requestId, { scopeGuard: assertCurrent });
-        },
-        {
-          pendingMessage: `Approving ${tokenLabel} request...`,
-          successMessage: `${tokenLabel} request approved!`,
-          errorMessage: 'Failed to approve request',
-          refreshEvent: RefreshEvent.TOKEN_REQUEST_APPROVED,
-          refreshData: { requestId },
-        }
-      );
-
-      if (!result.success) {
-        throw new Error(result.error?.userMessage || 'Failed to approve request');
-      }
-    } catch (error) {
-      if (!isCurrent()) return;
-      console.error('Error approving request:', error);
-      toast({
-        title: 'Error',
-        description: error.message || 'Failed to approve request',
-        status: 'error',
-        duration: 5000,
-      });
-    } finally {
-      actionState.current.inFlight = false;
-      if (actionState.current.mounted) setLoadingRequestId(null);
+    if (!fetchFromIpfs) return;
+    for (const { metadata, ipfsHash } of pendingRequests) {
+      if (metadata || !ipfsHash || requested.current.has(ipfsHash)) continue;
+      requested.current.add(ipfsHash);
+      const save = value => {
+        if (actionState.current.mounted) setMetadataCache(previous => ({ ...previous, [ipfsHash]: value }));
+      };
+      fetchFromIpfs(ipfsHash).then(value => save(value || null), () => save(null));
     }
-  };
+  }, [pendingRequests, fetchFromIpfs]);
 
-  const handleReject = async (request) => {
-    if (!canActOnRequest(request)) return;
+  const handleReview = async (request, approve) => {
+    const own = isOwnRequest(request);
+    if (!canActOnRequest(request) || (approve && (own || !requestAmount(request.amount)))) return;
 
     const { requestId } = request;
-    const ownRequest = isOwnRequest(request);
+    if (own && cancellations && !cancellations.begin(requestId)) return;
     actionState.current.inFlight = true;
-    setLoadingRequestId(requestId);
+    setReview(previous => ({ ...previous, active: { id: request.id, approve } }));
+    let confirmed = false;
     try {
       const result = await executeWithNotification(
         () => {
           assertCurrent();
-          return tokenRequest.cancelRequest(participationTokenAddress, requestId, { scopeGuard: assertCurrent });
+          const method = approve ? 'approveRequest' : 'cancelRequest';
+          return tokenRequest[method](participationTokenAddress, requestId, { scopeGuard: assertCurrent });
         },
         {
-          pendingMessage: `${ownRequest ? 'Cancelling' : 'Rejecting'} ${tokenLabel} request...`,
-          successMessage: `${tokenLabel} request ${ownRequest ? 'cancelled' : 'rejected'}`,
-          errorMessage: ownRequest ? 'Failed to cancel request' : 'Failed to reject request',
-          refreshEvent: RefreshEvent.TOKEN_REQUEST_CANCELLED,
+          pendingMessage: `${approve ? 'Approving' : own ? 'Cancelling' : 'Rejecting'} ${tokenLabel} request...`,
+          successMessage: `${tokenLabel} request ${approve ? 'approved!' : own ? 'cancelled' : 'rejected'}`,
+          errorMessage: approve ? 'Failed to approve request' : own ? 'Failed to cancel request' : 'Failed to reject request',
+          refreshEvent: approve ? RefreshEvent.TOKEN_REQUEST_APPROVED : RefreshEvent.TOKEN_REQUEST_CANCELLED,
           refreshData: { requestId },
         }
       );
-
-      if (!result.success) {
-        throw new Error(result.error?.userMessage || (ownRequest ? 'Failed to cancel request' : 'Failed to reject request'));
-      }
-    } catch (error) {
-      if (!isCurrent()) return;
-      console.error('Error rejecting request:', error);
-      toast({
-        title: 'Error',
-        description: error.message || (ownRequest ? 'Failed to cancel request' : 'Failed to reject request'),
-        status: 'error',
-        duration: 5000,
-      });
+      // The notification hook already presents the parsed error on failure.
+      confirmed = result.success;
     } finally {
+      if (own) cancellations?.finish(requestId, confirmed);
       actionState.current.inFlight = false;
-      if (actionState.current.mounted) setLoadingRequestId(null);
+      setReview(previous => ({
+        active: null,
+        reviewed: confirmed ? [...previous.reviewed, request.id] : previous.reviewed,
+      }));
     }
   };
 
@@ -202,14 +153,14 @@ const PendingRequestsPanel = () => {
   };
 
   if (!organizationReady) {
-    return <Text color="gray.500">Requests are unavailable until the organization is ready.</Text>;
+    return <Text color="gray.300">Requests are unavailable until the organization is ready.</Text>;
   }
 
-  if (loading && !data) {
+  if (loading && !pendingRequests.length) {
     return (
       <Box p={4} textAlign="center">
         <PulseLoader size="md" />
-        <Text mt={2} color="gray.500">Loading pending requests...</Text>
+        <Text mt={2} color="gray.300">Loading requests…</Text>
       </Box>
     );
   }
@@ -225,37 +176,36 @@ const PendingRequestsPanel = () => {
 
   if (pendingRequests.length === 0) {
     return (
-      <Box p={4} textAlign="center" color="gray.500">
-        <Text>No pending {tokenLabel} requests to review</Text>
+      <Box py={2} color="gray.300" fontSize="sm" role="status">
+        <Text>No pending {tokenLabel} requests to review.</Text>
       </Box>
     );
   }
 
   return (
     <Box>
-      <HStack justify="space-between" mb={3}>
-        <Text fontWeight="semibold">
-          Pending {tokenLabel} Requests ({pendingRequests.length})
-        </Text>
-        <Badge colorScheme="orange">{pendingRequests.length} to review</Badge>
-      </HStack>
-
+      <Text as="h3" fontWeight="semibold" mb={3}>
+        Pending {tokenLabel} requests ({pendingRequests.length})
+      </Text>
       <Accordion allowMultiple>
         {pendingRequests.map((request) => {
           const metadata = request.metadata || metadataCache[request.ipfsHash];
+          const fetchingReason = request.ipfsHash && !request.metadata && fetchFromIpfs && metadata === undefined;
           const ownRequest = isOwnRequest(request);
           const requesterKnown = isValidAddress(request.requester);
-          const isLoading = loadingRequestId === request.requestId;
+          const amount = requestAmount(request.amount);
+          const isLoading = active?.id === request.id;
+          const disabled = !!active || !canReview || request.status !== 'Pending';
 
           return (
-            <AccordionItem key={request.id} border="1px" borderColor="gray.200" borderRadius="md" mb={2}>
+            <AccordionItem key={request.id} border="1px" borderColor="whiteAlpha.300" borderRadius="md" mb={2}>
               <AccordionButton>
-                <Box flex="1" textAlign="left">
-                  <HStack spacing={3}>
+                <Box flex="1" minW={0} textAlign="left">
+                  <HStack flexWrap="wrap" spacing={3} rowGap={0}>
                     <Text fontWeight="medium">
-                      {formatTokenAmount(request.amount)} {tokenLabel}
+                      {amount ? `${amount} ${tokenLabel}` : 'Amount unavailable'}
                     </Text>
-                    <Text fontSize="sm" color="gray.500">
+                    <Text fontSize="sm" color="gray.300">
                       from {formatAddress(request.requester)}
                     </Text>
                   </HStack>
@@ -268,11 +218,11 @@ const PendingRequestsPanel = () => {
               <AccordionPanel pb={4}>
                 <VStack align="stretch" spacing={3}>
                   <Box>
-                    <Text fontSize="sm" fontWeight="medium" color="gray.600">
-                      Reason:
+                    <Text fontSize="sm" fontWeight="medium" color="gray.300">
+                      Reason
                     </Text>
-                    <Text fontSize="sm">
-                      {metadata?.reason || 'Loading...'}
+                    <Text fontSize="sm" whiteSpace="pre-line">
+                      {fetchingReason ? 'Loading…' : typeof metadata?.reason === 'string' && metadata.reason ? metadata.reason : 'Reason unavailable.'}
                     </Text>
                   </Box>
 
@@ -280,22 +230,22 @@ const PendingRequestsPanel = () => {
 
                   <HStack justify="flex-end" spacing={2}>
                     {!isAuthHydrated ? (
-                      <Text fontSize="sm" color="gray.500">Checking your account before reviewing requests...</Text>
+                      <Text fontSize="sm" color="gray.300">Checking your account before reviewing requests...</Text>
                     ) : !isAuthenticated || !isValidAddress(accountAddress) ? (
-                      <Text fontSize="sm" color="gray.500">Sign in to review requests.</Text>
+                      <Text fontSize="sm" color="gray.300">Sign in to review requests.</Text>
                     ) : !requesterKnown ? (
-                      <Text fontSize="sm" color="gray.500">The member for this request is unavailable.</Text>
+                      <Text fontSize="sm" color="gray.300">The member for this request is unavailable.</Text>
                     ) : ownRequest ? (
                       <>
-                        <Text fontSize="sm" color="gray.500" fontStyle="italic">
+                        <Text fontSize="sm" color="gray.300" fontStyle="italic">
                           You cannot approve your own request. Another approver can review it.
                         </Text>
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => handleReject(request)}
-                          isLoading={isLoading}
-                          isDisabled={loadingRequestId !== null || !canReview || request.status !== 'Pending'}
+                          onClick={() => handleReview(request, false)}
+                          isLoading={(isLoading && !active.approve) || cancellations?.active === String(request.requestId)}
+                          isDisabled={disabled || cancellations?.active != null}
                         >
                           Cancel
                         </Button>
@@ -306,18 +256,18 @@ const PendingRequestsPanel = () => {
                           size="sm"
                           colorScheme="red"
                           variant="outline"
-                          onClick={() => handleReject(request)}
-                          isLoading={isLoading}
-                          isDisabled={loadingRequestId !== null || !canReview || request.status !== 'Pending'}
+                          onClick={() => handleReview(request, false)}
+                          isLoading={isLoading && !active.approve}
+                          isDisabled={disabled}
                         >
                           Reject
                         </Button>
                         <Button
                           size="sm"
                           colorScheme="green"
-                          onClick={() => handleApprove(request)}
-                          isLoading={isLoading}
-                          isDisabled={loadingRequestId !== null || !canReview || request.status !== 'Pending'}
+                          onClick={() => handleReview(request, true)}
+                          isLoading={isLoading && active.approve}
+                          isDisabled={disabled || !amount}
                         >
                           Approve
                         </Button>

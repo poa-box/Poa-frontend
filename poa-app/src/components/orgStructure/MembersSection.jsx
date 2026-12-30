@@ -25,6 +25,7 @@ import {
   FiThumbsUp,
 } from 'react-icons/fi';
 import PulseLoader from "@/components/shared/PulseLoader";
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import { usePOContext } from '@/context/POContext';
 import UserIdentity from '@/components/common/UserIdentity';
 
@@ -49,7 +50,7 @@ function formatDate(timestamp) {
  * row with the username. Without `roleBadges` (legacy orgs) a small status dot takes that slot.
  */
 export function MemberCard({ member, roleBadges }) {
-  const { tokenLabel = 'Shares' } = usePOContext() || {};
+  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext() || {};
   const {
     username,
     address,
@@ -86,21 +87,21 @@ export function MemberCard({ member, roleBadges }) {
 
         {roles.length > 0 ? (
           <Text fontSize="xs" lineHeight="short">
-            <Text as="span" color="coral.600" fontWeight="medium">{roles[0]}</Text>
-            {roles[1] && <Text as="span" color="warmGray.500">{' · '}{roles[1]}</Text>}
-            {extraRoles > 0 && <Text as="span" color="warmGray.400">{' · +'}{extraRoles}</Text>}
+            <Text as="span" color="coral.700" fontWeight="medium">{roles[0]}</Text>
+            {roles[1] && <Text as="span" color="warmGray.600">{' · '}{roles[1]}</Text>}
+            {extraRoles > 0 && <Text as="span" color="warmGray.600">{' · +'}{extraRoles}</Text>}
           </Text>
         ) : (
           <HStack spacing={1.5}>
             <Box boxSize={1.5} borderRadius="full" bg={isActive ? 'green.400' : 'warmGray.300'} />
-            <Text fontSize="xs" color="warmGray.500">{isActive ? 'Active' : 'Inactive'}</Text>
+            <Text fontSize="xs" color="warmGray.600">{isActive ? 'Active' : 'Inactive'}</Text>
           </HStack>
         )}
 
-        <Text fontSize="xs" color="warmGray.500" pt={1.5}>
-          {participationTokenBalance} {tokenLabel.toLowerCase()} · {totalTasksCompleted} task
+        <Text fontSize="xs" color="warmGray.600" pt={1.5}>
+          {participationTokenBalance} {tokenLabel} · {totalTasksCompleted} task
           {totalTasksCompleted === 1 ? '' : 's'} · {totalVotes} vote{totalVotes === 1 ? '' : 's'}
-          <Text as="span" color="warmGray.400"> · joined {formatDate(firstSeenAt)}</Text>
+          {firstSeenAt ? ` · joined ${formatDate(firstSeenAt)}` : ''}
         </Text>
       </VStack>
     </Box>

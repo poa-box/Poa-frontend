@@ -1,12 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import {
-  Modal,
-  ModalOverlay,
-  ModalContent,
-  ModalHeader,
   ModalBody,
   ModalFooter,
-  ModalCloseButton,
   VStack,
   HStack,
   Text,
@@ -18,187 +13,84 @@ import {
   Box,
   Link,
 } from '@chakra-ui/react';
+import DepositStatus from '@/components/treasury/DepositStatus';
+import TreasuryDialog from '@/components/treasury/TreasuryDialog';
 import PulseLoader from "@/components/shared/PulseLoader";
-import { FiCheck } from 'react-icons/fi';
-import { BigNumber } from '@ethersproject/bignumber';
-import { MaxUint256 } from '@ethersproject/constants';
-import { useRouter } from 'next/router';
-import { useWeb3 } from '@/hooks/useWeb3Services';
+import { FiAward, FiBriefcase, FiCheck, FiChevronRight } from 'react-icons/fi';
+import NextLink from 'next/link';
+import { useOrgName } from '@/hooks/useOrgName';
+import { orgUrl } from '@/util/orgUrl';
+import { useWeb3Services } from '@/hooks/useWeb3Services';
 import { useAuth } from '@/context/authState';
 import { useVoteCreateGate } from '@/hooks/useVoteCreateGate';
 import { FUND_BOUNTIES_DEEP_LINK } from '@/lib/voting/treasuryBatches';
 import { RefreshEvent } from '@/context/RefreshContext';
 import { getBountyTokenOptions } from '@/util/tokens';
-import { formatTokenAmount, parseTokenAmount } from '@/util/formatToken';
-import { createPublicClientForChain } from '@/services/web3/utils/publicChainClient';
-
-const ERC20_BALANCE_ABI = [
-  {
-    type: 'function',
-    name: 'balanceOf',
-    inputs: [{ name: 'account', type: 'address' }],
-    outputs: [{ name: '', type: 'uint256' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    name: 'allowance',
-    inputs: [
-      { name: 'owner', type: 'address' },
-      { name: 'spender', type: 'address' },
-    ],
-    outputs: [{ name: '', type: 'uint256' }],
-    stateMutability: 'view',
-  },
-];
-
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(0, 0, 0, .85)',
-};
+import { formatExactAmount } from '@/util/formatToken';
+import { useDepositSubmission, useDepositFunds, depositAmount } from '@/components/treasury/useDepositFunds';
 
 const DepositModal = ({
+  executeWithNotification,
   isOpen,
   onClose,
   paymentManagerAddress,
   orgChainId,
-  // Optional: override deposit target (e.g., TaskManager for bounty funding)
-  targetAddress,       // defaults to paymentManagerAddress
-  targetLabel,         // defaults to "Treasury"
-  useDirectTransfer,   // if true, use ERC20.transfer instead of PaymentManager.payERC20
+  taskManagerAddress,
 }) => {
-  const depositTarget = targetAddress || paymentManagerAddress;
-  const depositLabel = targetLabel || 'Treasury';
-  const { treasury, executeWithNotification, isReady } = useWeb3();
-  const { accountAddress } = useAuth();
-  const router = useRouter();
+  const [destination, setDestination] = useState(null);
+  const choices = [
+    { id: 'treasury', address: paymentManagerAddress, title: 'Treasury funds', icon: FiBriefcase,
+      description: 'Save for shared expenses and payouts members vote on.' },
+    { id: 'tasks', address: taskManagerAddress, title: 'Task rewards', icon: FiAward,
+      description: 'Pay members when they complete rewarded tasks.' },
+  ].filter(choice => choice.address);
+  const selected = choices.find(choice => choice.id === destination);
+  const depositTarget = selected?.address;
+  const useDirectTransfer = selected?.id === 'tasks';
+  const depositLabel = useDirectTransfer ? 'the task-reward pool' : 'the treasury';
+  const services = useWeb3Services();
+  const { treasury, isReady } = services;
+  const auth = useAuth();
+  const { accountAddress } = auth;
+  const orgName = useOrgName();
   // The direct-transfer variant moves the MEMBER's own tokens. A member who can
   // open binding votes gets the other door too: move the GROUP's money by vote.
   const { canCreateProposal } = useVoteCreateGate();
-  const proposeMoveHref = useDirectTransfer && canCreateProposal && router?.query?.userDAO
-    ? `/voting?userDAO=${encodeURIComponent(String(router.query.userDAO))}&propose=${FUND_BOUNTIES_DEEP_LINK}`
+  const proposeMoveHref = useDirectTransfer && canCreateProposal && orgName
+    ? orgUrl(orgName, 'voting', { propose: FUND_BOUNTIES_DEEP_LINK })
     : null;
 
   const [selectedToken, setSelectedToken] = useState(null);
   const [amount, setAmount] = useState('');
-  const [userBalance, setUserBalance] = useState('0');
-  const [currentAllowance, setCurrentAllowance] = useState('0');
-  const [isLoading, setIsLoading] = useState(false);
-  const [isFetchingBalance, setIsFetchingBalance] = useState(false);
+  const submitting = useDepositSubmission();
   const [step, setStep] = useState('form'); // 'form' | 'approving' | 'depositing' | 'success'
 
   const tokens = getBountyTokenOptions(orgChainId);
 
-  const resetForm = useCallback(() => {
-    setSelectedToken(null);
+  const isLoading = step === 'depositing' || step === 'approving';
+  const funds = useDepositFunds({
+    enabled: isOpen && !!selectedToken && !!depositTarget,
+    chainId: orgChainId, account: accountAddress, asset: selectedToken?.address,
+    spender: useDirectTransfer ? null : depositTarget,
+  });
+  const { raw: weiAmount, error } = depositAmount(amount, selectedToken?.decimals, funds.balance);
+  const canDeposit = !!depositTarget && !!weiAmount && !!treasury && isReady && !isLoading;
+
+  const goBack = () => {
+    if (submitting.current || step !== 'form') return;
     setAmount('');
-    setUserBalance('0');
-    setCurrentAllowance('0');
-    setIsLoading(false);
-    setIsFetchingBalance(false);
-    setStep('form');
-  }, []);
-
-  // Reset form when modal closes
-  useEffect(() => {
-    if (!isOpen) resetForm();
-  }, [isOpen, resetForm]);
-
-  // Fetch user balance and allowance when token is selected
-  useEffect(() => {
-    if (!selectedToken || !accountAddress || !depositTarget || !orgChainId) return;
-
-    let cancelled = false;
-
-    const fetchTokenData = async () => {
-      setIsFetchingBalance(true);
-      try {
-        const client = createPublicClientForChain(orgChainId);
-        if (!client || cancelled) return;
-
-        // Always fetch user balance; skip allowance for direct transfers (not needed)
-        const balancePromise = client.readContract({
-          address: selectedToken.address,
-          abi: ERC20_BALANCE_ABI,
-          functionName: 'balanceOf',
-          args: [accountAddress],
-        });
-
-        if (useDirectTransfer) {
-          const balance = await balancePromise;
-          if (!cancelled) {
-            setUserBalance(balance.toString());
-            setCurrentAllowance(MaxUint256.toString()); // skip approval
-          }
-        } else {
-          const [balance, allowance] = await Promise.all([
-            balancePromise,
-            client.readContract({
-              address: selectedToken.address,
-              abi: ERC20_BALANCE_ABI,
-              functionName: 'allowance',
-              args: [accountAddress, depositTarget],
-            }),
-          ]);
-          if (!cancelled) {
-            setUserBalance(balance.toString());
-            setCurrentAllowance(allowance.toString());
-          }
-        }
-      } catch (e) {
-        console.warn('Failed to fetch token data:', e.message);
-        if (!cancelled) {
-          setUserBalance('0');
-          setCurrentAllowance('0');
-        }
-      } finally {
-        if (!cancelled) setIsFetchingBalance(false);
-      }
-    };
-
-    fetchTokenData();
-    return () => { cancelled = true; };
-  }, [selectedToken, accountAddress, depositTarget, orgChainId, useDirectTransfer]);
+    setSelectedToken(null);
+    setDestination(null);
+  };
 
   const handleTokenChange = (e) => {
-    const address = e.target.value;
-    const token = tokens.find(t => t.address === address) || null;
-    setSelectedToken(token);
+    setSelectedToken(tokens.find(t => t.address === e.target.value) || null);
     setAmount('');
-  };
-
-  const handleMaxClick = () => {
-    if (!selectedToken || userBalance === '0') return;
-    const formatted = formatTokenAmount(userBalance, selectedToken.decimals, selectedToken.decimals <= 6 ? 6 : 4);
-    setAmount(formatted);
-  };
-
-  const formattedUserBalance = selectedToken
-    ? formatTokenAmount(userBalance, selectedToken.decimals, selectedToken.decimals <= 6 ? 6 : 4)
-    : '0';
-
-  const isAmountValid = () => {
-    if (!amount || !selectedToken || Number(amount) <= 0) return false;
-    try {
-      const weiAmount = parseTokenAmount(amount, selectedToken.decimals);
-      const balanceBN = BigNumber.from(userBalance);
-      const amountBN = BigNumber.from(weiAmount);
-      return amountBN.gt(0) && amountBN.lte(balanceBN);
-    } catch {
-      return false;
-    }
   };
 
   const handleDeposit = async () => {
-    if (!isAmountValid() || !treasury || !isReady) return;
-
-    setIsLoading(true);
-    const weiAmount = parseTokenAmount(amount, selectedToken.decimals);
-
+    if (!canDeposit || submitting.current) return;
+    submitting.current = true;
     try {
       if (useDirectTransfer) {
         // Direct ERC20 transfer (e.g., funding TaskManager for bounties)
@@ -219,16 +111,12 @@ const DepositModal = ({
 
         if (transferResult.success) {
           setStep('success');
-          setTimeout(() => { onClose(); }, 1500);
         } else {
           setStep('form');
         }
       } else {
         // Standard approve + deposit flow (PaymentManager)
-        const allowanceBN = BigNumber.from(currentAllowance);
-        const amountBN = BigNumber.from(weiAmount);
-
-        if (allowanceBN.lt(amountBN)) {
+        if (BigInt(funds.allowance) < BigInt(weiAmount)) {
           setStep('approving');
           const approveResult = await executeWithNotification(
             () => treasury.approveToken(
@@ -242,12 +130,13 @@ const DepositModal = ({
             }
           );
 
+          // The destination can change even within the same account and organization.
+          if (!submitting.current) return;
           if (!approveResult.success) {
             setStep('form');
-            setIsLoading(false);
             return;
           }
-          setCurrentAllowance(weiAmount);
+          funds.approved(weiAmount);
         }
 
         setStep('depositing');
@@ -267,7 +156,6 @@ const DepositModal = ({
 
         if (depositResult.success) {
           setStep('success');
-          setTimeout(() => { onClose(); }, 1500);
         } else {
           setStep('form');
         }
@@ -276,187 +164,192 @@ const DepositModal = ({
       console.error('Deposit failed:', error);
       setStep('form');
     } finally {
-      setIsLoading(false);
+      submitting.current = false;
     }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} isCentered size="md" closeOnOverlayClick={!isLoading}>
-      <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent
-        bg="transparent"
-        boxShadow="xl"
-        borderRadius="2xl"
-        position="relative"
-        color="whitesmoke"
-      >
-        <div style={glassLayerStyle} />
-        <ModalHeader borderBottom="1px solid" borderColor="whiteAlpha.100">
-          Deposit to {depositLabel}
-        </ModalHeader>
-        <ModalCloseButton isDisabled={isLoading} />
-
-        <ModalBody py={6}>
-          {step === 'success' ? (
-            <VStack spacing={4} py={8}>
-              <Box
-                w="64px"
-                h="64px"
-                borderRadius="full"
-                bg="green.500"
-                display="flex"
-                alignItems="center"
-                justifyContent="center"
+    <TreasuryDialog isOpen={isOpen} onClose={onClose} busy={isLoading} autoClose={step === 'success'} title={selected ? `Deposit to ${selected.title}` : 'Where should the money go?'}>
+      <ModalBody py={6}>
+        {!selected ? (
+          <VStack spacing={3} align="stretch">
+            {choices.map(({ id, title, description, icon: Icon }, index) => (
+              <Button
+                key={id}
+                type="button"
+                autoFocus={index === 0}
+                onClick={() => setDestination(id)}
+                variant="outline"
+                h="auto"
+                p={4}
+                gap={3}
+                textAlign="left"
+                whiteSpace="normal"
+                borderRadius="xl"
+                borderColor="whiteAlpha.300"
+                bg="whiteAlpha.50"
+                _hover={{ bg: 'whiteAlpha.100', borderColor: 'purple.300' }}
               >
-                <FiCheck size={32} color="white" />
-              </Box>
-              <Text fontSize="xl" fontWeight="bold">
-                Deposit Successful!
-              </Text>
-              <Text color="gray.400" textAlign="center">
-                {amount} {selectedToken?.symbol} has been deposited to {depositLabel}.
-              </Text>
-            </VStack>
-          ) : step === 'approving' || step === 'depositing' ? (
-            <VStack spacing={4} py={8}>
-              <PulseLoader size="xl" color="purple.400" />
-              <Text fontSize="lg" fontWeight="bold">
-                {step === 'approving'
-                  ? `Approving ${selectedToken?.symbol}...`
-                  : `Depositing ${amount} ${selectedToken?.symbol}...`}
-              </Text>
-              <Text color="gray.400" textAlign="center" fontSize="sm">
-                Please confirm the transaction in your wallet.
-              </Text>
-            </VStack>
-          ) : (
-            <VStack spacing={5}>
-              {useDirectTransfer && (
-                <Box
-                  w="100%"
-                  p={3}
-                  borderRadius="md"
-                  bg="rgba(148, 115, 220, 0.12)"
-                  border="1px solid rgba(148, 115, 220, 0.3)"
-                  data-testid="fund-bounties-disclosure"
-                >
-                  <Text fontSize="sm" color="gray.200">
-                    This sends <Text as="span" fontWeight="bold">your own</Text> tokens to {depositLabel}.
-                  </Text>
-                  {proposeMoveHref && (
-                    <Text fontSize="sm" color="gray.300" mt={1}>
-                      Using the group's money instead?{' '}
-                      <Link
-                        color="purple.200"
-                        fontWeight="medium"
-                        onClick={() => { onClose(); router.push(proposeMoveHref); }}
-                        data-testid="fund-bounties-propose-link"
-                      >
-                        Propose a move by vote →
-                      </Link>
-                    </Text>
-                  )}
+                <Box as="span" p={2} bg="purple.900" color="purple.100" borderRadius="lg">
+                  <Icon size={22} aria-hidden />
                 </Box>
-              )}
-              {/* Token selector */}
-              <Box w="100%">
-                <Text mb={2} fontSize="sm" fontWeight="medium" color="gray.300">
-                  Token
-                </Text>
-                <Select
-                  placeholder="Select token"
-                  value={selectedToken?.address || ''}
-                  onChange={handleTokenChange}
-                  bg="rgba(0, 0, 0, 0.4)"
-                  border="1px solid"
-                  borderColor="whiteAlpha.200"
-                  _hover={{ borderColor: 'purple.400' }}
-                  _focus={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
-                >
-                  {tokens.map(token => (
-                    <option key={token.address} value={token.address} style={{ background: '#1a1a2e' }}>
-                      {token.symbol} · {token.name}
-                    </option>
-                  ))}
-                </Select>
-              </Box>
-
-              {/* Amount input */}
-              <Box w="100%">
-                <HStack justify="space-between" mb={2}>
-                  <Text fontSize="sm" fontWeight="medium" color="gray.300">
-                    Amount
+                <Box as="span" flex="1">
+                  {title}
+                  <Text as="span" display="block" mt={1} color="gray.300" fontSize="sm" fontWeight="normal" lineHeight="short">
+                    {description}
                   </Text>
-                  {selectedToken && (
-                    <HStack spacing={1}>
-                      <Text fontSize="xs" color="gray.500">
-                        Balance: {isFetchingBalance ? '...' : formattedUserBalance}
-                      </Text>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        colorScheme="purple"
-                        onClick={handleMaxClick}
-                        isDisabled={!selectedToken || userBalance === '0' || isFetchingBalance}
-                      >
-                        MAX
-                      </Button>
-                    </HStack>
-                  )}
-                </HStack>
-                <InputGroup>
-                  <Input
-                    type="number"
-                    placeholder="0.00"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    isDisabled={!selectedToken}
-                    bg="rgba(0, 0, 0, 0.4)"
-                    border="1px solid"
-                    borderColor="whiteAlpha.200"
-                    _hover={{ borderColor: 'purple.400' }}
-                    _focus={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
-                    step="any"
-                  />
-                  {selectedToken && (
-                    <InputRightElement pr={3} pointerEvents="none">
-                      <Text fontSize="sm" color="gray.400" fontWeight="medium">
-                        {selectedToken.symbol}
-                      </Text>
-                    </InputRightElement>
-                  )}
-                </InputGroup>
-              </Box>
-
-              {/* Validation message */}
-              {amount && selectedToken && !isAmountValid() && (
-                <Text fontSize="xs" color="red.300">
-                  {Number(amount) <= 0
-                    ? 'Amount must be greater than 0'
-                    : 'Amount exceeds your balance'}
-                </Text>
-              )}
-            </VStack>
-          )}
-        </ModalBody>
-
-        {step === 'form' && (
-          <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.100" gap={3}>
-            <Button variant="ghost" onClick={onClose} isDisabled={isLoading}>
-              Cancel
-            </Button>
-            <Button
-              colorScheme="purple"
-              onClick={handleDeposit}
-              isDisabled={!isAmountValid() || isLoading || !isReady || isFetchingBalance}
-              isLoading={isLoading}
+                </Box>
+                <FiChevronRight aria-hidden />
+              </Button>
+            ))}
+          </VStack>
+        ) : step === 'success' ? (
+          <VStack role="status" spacing={4} py={8}>
+            <Box
+              w="64px"
+              h="64px"
+              borderRadius="full"
+              bg="green.500"
+              display="flex"
+              alignItems="center"
+              justifyContent="center"
             >
+              <FiCheck size={32} color="white" />
+            </Box>
+            <Text fontSize="xl" fontWeight="bold">
+              Deposit complete
+            </Text>
+            <Text color="gray.400" textAlign="center">
+              {amount} {selectedToken?.symbol} has been deposited to {depositLabel}.
+            </Text>
+          </VStack>
+        ) : step === 'approving' || step === 'depositing' ? (
+          <VStack role="status" spacing={4} py={8}>
+            <PulseLoader size="xl" color="purple.400" />
+            <Text fontSize="lg" fontWeight="bold">
+              {step === 'approving'
+                ? `Approving ${selectedToken?.symbol}...`
+                : `Depositing ${amount} ${selectedToken?.symbol}...`}
+            </Text>
+            <Text color="gray.400" textAlign="center" fontSize="sm">
+              Confirm the request when prompted.
+            </Text>
+          </VStack>
+        ) : (
+          <VStack spacing={5}>
+            {useDirectTransfer && (
+              <Box
+                w="100%"
+                p={3}
+                borderRadius="md"
+                bg="rgba(148, 115, 220, 0.12)"
+                border="1px solid rgba(148, 115, 220, 0.3)"
+                data-testid="fund-bounties-disclosure"
+              >
+                <Text fontSize="sm" color="gray.200">
+                  This sends <strong>your own funds</strong> to {depositLabel}.
+                </Text>
+                {proposeMoveHref && (
+                  <Text fontSize="sm" color="gray.300" mt={1}>
+                    <Link
+                      as={NextLink}
+                      href={proposeMoveHref}
+                      prefetch={false}
+                      color="purple.200"
+                      fontWeight="medium"
+                      data-testid="fund-bounties-propose-link"
+                    >
+                      Propose using treasury funds instead →
+                    </Link>
+                  </Text>
+                )}
+              </Box>
+            )}
+            {/* Token selector */}
+            <Box w="100%">
+              <Text as="label" htmlFor="deposit-asset" display="block" mb={2} fontSize="sm" fontWeight="medium" color="gray.300">
+                Asset
+              </Text>
+              <Select
+                autoFocus
+                id="deposit-asset"
+                placeholder="Select asset"
+                value={selectedToken?.address || ''}
+                onChange={handleTokenChange}
+              >
+                {tokens.map(token => (
+                  <option key={token.address} value={token.address} style={{ background: '#1a1a2e' }}>
+                    {token.symbol} · {token.name}
+                  </option>
+                ))}
+              </Select>
+            </Box>
+
+            {/* Amount input */}
+            <Box w="100%">
+              <HStack justify="space-between" flexWrap="wrap" mb={2}>
+                <Text as="label" htmlFor="deposit-amount" fontSize="sm" fontWeight="medium" color="gray.300">
+                  Amount
+                </Text>
+                {selectedToken && (
+                  <HStack spacing={1}>
+                    <Text fontSize="xs" color="gray.400">
+                      {funds.balance != null ? `Balance: ${formatExactAmount(funds.balance, selectedToken.decimals)}` : funds.loading ? 'Checking balance…' : ''}
+                    </Text>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      colorScheme="purple"
+                      onClick={() => setAmount(formatExactAmount(funds.balance, selectedToken.decimals))}
+                      isDisabled={!funds.balance || funds.balance === '0'}
+                    >
+                      Max
+                    </Button>
+                  </HStack>
+                )}
+              </HStack>
+              <InputGroup>
+                <Input
+                  id="deposit-amount"
+                  inputMode="decimal"
+                  pr={selectedToken ? 20 : 4}
+                  type="text"
+                  placeholder="0.00"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  isDisabled={!accountAddress || !selectedToken}
+                />
+                {selectedToken && (
+                  <InputRightElement w="auto" pr={3} pointerEvents="none">
+                    <Text fontSize="sm" color="gray.400" fontWeight="medium">
+                      {selectedToken.symbol}
+                    </Text>
+                  </InputRightElement>
+                )}
+              </InputGroup>
+            </Box>
+
+            <DepositStatus auth={auth} services={services} funds={funds} error={error} />
+          </VStack>
+        )}
+      </ModalBody>
+
+      {step === 'form' && (
+        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
+          {selected && (
+            <Button variant="ghost" color="gray.200" mr="auto" onClick={goBack}>Back</Button>
+          )}
+          <Button variant="ghost" color="gray.200" onClick={onClose} isDisabled={isLoading}>
+            Cancel
+          </Button>
+          {selected && (
+            <Button colorScheme="purple" onClick={handleDeposit} isDisabled={!canDeposit} isLoading={isLoading}>
               Deposit
             </Button>
-          </ModalFooter>
-        )}
-      </ModalContent>
-    </Modal>
+          )}
+        </ModalFooter>
+      )}
+    </TreasuryDialog>
   );
 };
 

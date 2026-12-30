@@ -47,13 +47,19 @@ export async function readTreasuryFinancialFacts({ client, orgId, chainId, endpo
   return { promised: entries[0], completed: entries[1], distributions: entries[2], payments: entries[3] };
 }
 
-// Original documents preserve route-warm cache identity and the host's extra display fields.
-export function useTreasuryReadQueries({ orgId, subgraphUrl, enabled = true }) {
-  const { orgChainId, taskManagerContractAddress, paymentManagerAddress } = usePOContext();
+// Only warm Apollo entries. The pinned history is component-owned state, so
+// reading it in a second hook instance would fetch every history page twice.
+export function useTreasuryWarmup({ orgId, subgraphUrl, enabled = true }) {
   const client = useSubgraphClient(subgraphUrl);
   const options = { variables: { orgId }, skip: !enabled || !orgId || !subgraphUrl, fetchPolicy: 'cache-first', client };
   const treasury = useQuery(FETCH_TREASURY_DATA, options);
   const gasPool = useQuery(FETCH_GAS_POOL_DATA, options);
+  return { client, treasury, gasPool };
+}
+
+export function useTreasuryReadQueries({ orgId, subgraphUrl, enabled = true }) {
+  const { orgChainId, taskManagerContractAddress, paymentManagerAddress } = usePOContext();
+  const { client, treasury, gasPool } = useTreasuryWarmup({ orgId, subgraphUrl, enabled });
   const [facts, setFacts] = useState({ scope: null, data: null, error: null, loading: false });
   const generation = useRef(0);
   const scopeKey = [orgId, subgraphUrl, orgChainId, taskManagerContractAddress, paymentManagerAddress, enabled].join(':');
@@ -63,7 +69,12 @@ export function useTreasuryReadQueries({ orgId, subgraphUrl, enabled = true }) {
     const request = ++generation.current;
     if (!enabled || !orgId || !subgraphUrl || !orgChainId) return;
     const current = () => generation.current === request && scopeRef.current === scopeKey;
-    setFacts({ scope: scopeKey, data: null, error: null, loading: true });
+    // Keep the pool's asset list stable while refreshing this same organization.
+    // No previous amounts or claim data are exposed as fresh financial facts.
+    setFacts(previous => ({
+      scope: scopeKey, data: null, error: null, loading: true,
+      poolRows: previous.scope === scopeKey ? previous.data?.promised?.data ?? previous.poolRows : null,
+    }));
     try {
       const data = await readTreasuryFinancialFacts({ client, orgId, chainId: orgChainId, endpoint: subgraphUrl,
         taskManager: taskManagerContractAddress, paymentManager: paymentManagerAddress });
@@ -72,6 +83,12 @@ export function useTreasuryReadQueries({ orgId, subgraphUrl, enabled = true }) {
   }, [client, orgId, subgraphUrl, orgChainId, taskManagerContractAddress, paymentManagerAddress, enabled, scopeKey]);
   useEffect(() => { const sequence = generation; refreshFacts(); return () => { sequence.current++; }; }, [refreshFacts]);
   const currentFacts = facts.scope === scopeKey ? facts : { data: null, error: null, loading: true };
-  return { treasury: { ...treasury, financialFacts: currentFacts.data, factsError: currentFacts.error, factsLoading: currentFacts.loading,
-    refetch: async (...args) => { const [result] = await Promise.all([treasury.refetch(...args), refreshFacts()]); return result; } }, gasPool };
+  const refetchLedger = treasury.refetch;
+  const refetch = useCallback(async (...args) => {
+    const [result] = await Promise.all([refetchLedger(...args), refreshFacts()]);
+    return result;
+  }, [refetchLedger, refreshFacts]);
+  return { treasury: { ...treasury, financialFacts: currentFacts.data, factsError: currentFacts.error,
+    factsLoading: currentFacts.loading, poolAssetRows: currentFacts.data?.promised?.data ?? currentFacts.poolRows,
+    refetch }, gasPool };
 }

@@ -35,3 +35,9 @@ export function parseTokenAmount(amount, decimals = 18) {
   if (!['string', 'number', 'bigint'].includes(typeof amount)) throw new Error('Invalid decimal amount.');
   return parseDecimalAmountToRaw(String(amount), decimals);
 }
+
+/** Use all asset decimals in a review or Max field. Trim only trailing fractional zeros. */
+export function formatExactAmount(raw, decimals = 18) {
+  const formatted = formatTokenAmount(raw, decimals, decimals);
+  return decimals ? formatted.replace(/\.?0+$/, '') || '0' : formatted;
+}

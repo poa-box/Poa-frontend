@@ -182,9 +182,10 @@ export function assertDeclaredLengthWithinLimit(response, maxBytes) {
  *
  * @param {Response} response
  * @param {number} maxBytes
+ * @param {Function} [onBytes] Called on nonempty stream chunks.
  * @returns {Promise<Uint8Array>}
  */
-export async function readCappedBytes(response, maxBytes = MAX_AVATAR_IMAGE_BYTES) {
+export async function readCappedBytes(response, maxBytes = MAX_AVATAR_IMAGE_BYTES, onBytes) {
   const declaredLength = assertDeclaredLengthWithinLimit(response, maxBytes);
 
   const reader = response?.body?.getReader?.();
@@ -210,6 +211,7 @@ export async function readCappedBytes(response, maxBytes = MAX_AVATAR_IMAGE_BYTE
         await reader.cancel().catch(() => {});
         throw new ImageTooLargeError(maxBytes, null);
       }
+      onBytes?.();
       chunks.push(value);
     }
   } finally {
@@ -263,6 +265,11 @@ export function createObjectUrlRegistry({
   };
 
   return {
+    /** Already decoded during this provider's lifetime, never a revoked URL. */
+    peek(key) {
+      return urls.get(key) || null;
+    },
+
     /** Create and track an object URL for `key`, evicting the oldest if needed. */
     create(key, blob) {
       const existing = urls.get(key);

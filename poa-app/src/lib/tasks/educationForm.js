@@ -1,5 +1,16 @@
-import { parseDecimalAmountToRaw, requireRawUint } from '@poa-box/core/amounts';
-import { formatTokenAmount } from '@/util/formatToken';
+import { parseDecimalAmountToRaw } from '@poa-box/core/amounts';
+export { rewardLabel as moduleRewardLabel } from '@/lib/tasks/rewardLabel';
+
+/** The content hash identifies the quiz metadata. Only the optional link is a reading resource. */
+export function moduleResourceHref(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 export function moduleRewardRaw(payout) {
   if (typeof payout === 'number' && (!Number.isFinite(payout) || Math.abs(payout) > Number.MAX_SAFE_INTEGER)) {
@@ -14,14 +25,6 @@ export function moduleRewardRaw(payout) {
 
 export function hasValidModuleReward(payout) {
   try { moduleRewardRaw(payout); return true; } catch { return false; }
-}
-
-/** Prefer exact raw rewards supplied by the library owner; old presentation rows remain compatible. */
-export function moduleRewardLabel(module) {
-  if (module.payoutRaw == null) return module.payout ?? '—';
-  let raw;
-  try { raw = requireRawUint(module.payoutRaw); } catch { return '—'; }
-  return formatTokenAmount(raw, 18, 18).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 }
 
 /** The input remains decimal text until the service's canonical builder scales it once. */

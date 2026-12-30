@@ -1,6 +1,5 @@
 import { useShareLink } from '@/hooks/useShareLink';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { keyframes } from '@emotion/react';
 import {
   Box,
   VStack,
@@ -23,16 +22,6 @@ import useTargetElevation from '../hooks/useTargetElevation';
 
 const useIsomorphicLayoutEffect =
   typeof window === 'undefined' ? useEffect : useLayoutEffect;
-
-const fadeIn = keyframes`
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-`;
-
-const pulse = keyframes`
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
-`;
 
 const PAD = 8;
 const TOOLTIP_W = 380;
@@ -200,7 +189,9 @@ export default function TourOverlay() {
     const handler = (e) => {
       const tag = document.activeElement?.tagName;
       const isContentEditable = document.activeElement?.isContentEditable;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || isContentEditable) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || isContentEditable) return;
+      // Let Enter activate the focused action, including Back and Skip tour.
+      if (e.defaultPrevented || (e.key === 'Enter' && document.activeElement?.closest('button, a[href], [role="button"]'))) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       if (e.key === 'Escape') { e.preventDefault(); skipTour(); }
       else if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); nextStep(); }
@@ -257,7 +248,6 @@ export default function TourOverlay() {
         {...style}
         zIndex={10000}
         pointerEvents="auto"
-        animation={`${fadeIn} 0.25s ease`}
         role="dialog"
         aria-label={`Tour step ${currentStep + 1} of ${totalSteps}: ${currentStepDef.title}`}
         tabIndex={-1}
@@ -292,12 +282,10 @@ function TooltipCard({ step, stepIndex, totalSteps, StepIcon, isFirst, isLast, i
   // Adaptive description for completion step
   // Must stay in step with the invite-link gate below (hasMemberRole) — promising a
   // link that does not render is how the old positional gate read to non-members.
-  const description = step.id === 'complete'
-    ? (tourCtx?.hasMemberRole
-        ? 'You\'re all set. Share the invite link below to bring in members, then head to the task board or the voting page.'
-        : tourCtx?.isAuthenticated
-          ? 'You\'re all set. Head to the task board to find tasks to claim, or the voting page to take part in governance.'
-          : 'Thanks for exploring. Connect your wallet to join this organization and start participating.')
+  const description = step.id === 'complete' && !tourCtx?.hasMemberRole
+    ? (tourCtx?.isAuthenticated
+        ? 'Browse open tasks or check which decisions are up for a vote.'
+        : 'Sign in to check how to join this organization.')
     : step.description;
 
   return (
@@ -322,7 +310,7 @@ function TooltipCard({ step, stepIndex, totalSteps, StepIcon, isFirst, isLast, i
           >
             <Icon as={StepIcon} boxSize="14px" color="white" />
           </Box>
-          <Text fontSize="11px" fontWeight="600" color="whiteAlpha.400" textTransform="uppercase" letterSpacing="0.08em">
+          <Text fontSize="11px" fontWeight="600" color="whiteAlpha.800" textTransform="uppercase" letterSpacing="0.08em">
             {stepIndex + 1} / {totalSteps}
           </Text>
         </HStack>
@@ -330,7 +318,7 @@ function TooltipCard({ step, stepIndex, totalSteps, StepIcon, isFirst, isLast, i
           icon={<CloseIcon boxSize="8px" />}
           size="xs"
           variant="ghost"
-          color="whiteAlpha.300"
+          color="whiteAlpha.800"
           _hover={{ color: 'white', bg: 'whiteAlpha.100' }}
           onClick={onSkip}
           aria-label="Skip tour"
@@ -368,7 +356,7 @@ function TooltipCard({ step, stepIndex, totalSteps, StepIcon, isFirst, isLast, i
                 icon={hasCopied ? <CheckIcon /> : <CopyIcon />}
                 size="xs"
                 variant="ghost"
-                color={hasCopied ? 'green.400' : 'whiteAlpha.400'}
+                color={hasCopied ? 'green.400' : 'whiteAlpha.800'}
                 onClick={onCopy}
                 isDisabled={!inviteLink}
                 aria-label="Copy invite link"
@@ -401,28 +389,27 @@ function TooltipCard({ step, stepIndex, totalSteps, StepIcon, isFirst, isLast, i
         <ProgressBar current={stepIndex} total={totalSteps} />
         <HStack spacing={1}>
           {!isFirst && (
-            <Button size="xs" variant="ghost" color="whiteAlpha.500" _hover={{ color: 'white', bg: 'whiteAlpha.100' }} onClick={onPrev} fontWeight="500">
+            <Button size="xs" variant="ghost" color="whiteAlpha.800" _hover={{ color: 'white', bg: 'whiteAlpha.100' }} onClick={onPrev} fontWeight="500">
               Back
             </Button>
           )}
           {isLast ? (
-            <Button size="xs" bg="amethyst.500" color="white" _hover={{ bg: 'amethyst.400' }} onClick={onNext} fontWeight="600" px={3}>
+            <Button size="xs" bg="amethyst.600" color="white" _hover={{ bg: 'amethyst.700' }} onClick={onNext} fontWeight="600" px={3}>
               Finish
             </Button>
           ) : isAction ? (
             <HStack spacing={2}>
               <HStack spacing={1.5} pr={1}>
-                <Box w="6px" h="6px" borderRadius="full" bg="amethyst.400" animation={`${pulse} 1.4s ease-in-out infinite`} />
                 <Text fontSize="11px" color="amethyst.400" fontWeight="600">
                   {step.ctaText}
                 </Text>
               </HStack>
-              <Button size="xs" variant="ghost" color="whiteAlpha.500" _hover={{ color: 'white', bg: 'whiteAlpha.100' }} onClick={onNext} fontWeight="500">
+              <Button size="xs" variant="ghost" color="whiteAlpha.800" _hover={{ color: 'white', bg: 'whiteAlpha.100' }} onClick={onNext} fontWeight="500">
                 Skip step
               </Button>
             </HStack>
           ) : (
-            <Button size="xs" bg="amethyst.500" color="white" _hover={{ bg: 'amethyst.400' }} onClick={onNext} fontWeight="600" px={3}>
+            <Button size="xs" bg="amethyst.600" color="white" _hover={{ bg: 'amethyst.700' }} onClick={onNext} fontWeight="600" px={3}>
               Next
             </Button>
           )}

@@ -1,492 +1,209 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Box,
-  VStack,
-  HStack,
-  Text,
-  Link,
-  Icon,
-  Button,
-  Collapse,
-  useBreakpointValue,
-} from '@chakra-ui/react';
-import { FiExternalLink, FiChevronRight } from 'react-icons/fi';
-import { formatTokenAmount } from '@/util/formatToken';
-import { getTokenByAddress } from '@/util/tokens';
-import { getNetworkByChainId } from '@/config/networks';
+import { useRouter } from 'next/router';
+import { FiChevronDown, FiExternalLink } from 'react-icons/fi';
+import { useIdentities } from '@/context/IdentityContext';
 import { usePOContext } from '@/context/POContext';
+import { getNetworkByChainId } from '@/config/networks';
+import { formatTokenAmount } from '@/util/formatToken';
+import { getBountyTokenOptions } from '@/util/tokens';
 import UserIdentity from '@/components/common/UserIdentity';
-import {
-  ACCENT,
-  INK,
-  HAIRLINE,
-  HAIRLINE_STRONG,
-  ROW_HOVER,
-  TABULAR,
-  eyebrowStyle,
-  SeriesDot,
-} from './treasuryStyles';
+import { ACCENT } from '@/components/treasury/treasuryStyles';
+import styles from '@/components/treasury/Activity.module.css';
 
-const FILTERS = [
-  { key: 'all', label: 'All' },
-  { key: 'in', label: 'Money in' },
-  { key: 'out', label: 'Shared out' },
-  { key: 'gas', label: 'Fees' },
-];
-
-// Identity per flow: the dot wears the accent; text stays in ink tokens.
-// Fee rows sit quiet — they're operational noise next to the money story.
-const KIND = {
-  'in':        { label: 'Money in',    dot: ACCENT.in,  quiet: false },
-  'out':       { label: 'Shared out',  dot: ACCENT.out, quiet: false },
-  'gas-in':    { label: 'Fees added',  dot: ACCENT.gas, quiet: true },
-  'gas-out':   { label: 'Fee covered', dot: ACCENT.gas, quiet: true },
-  'gas-group': { label: 'Fees',        dot: ACCENT.gas, quiet: true },
+const FILTERS = { all: 'All', in: 'Deposits', out: 'Payouts', gas: 'Fees' };
+const TYPES = {
+  in: { label: 'Deposit', color: ACCENT.in, sign: '+' },
+  out: { label: 'Payout', color: ACCENT.out, sign: '−' },
+  'gas-in': { label: 'Fees added', color: ACCENT.gas, sign: '+' },
+  'gas-out': { label: 'Fee covered', color: ACCENT.gas, sign: '−' },
+  'gas-group': { label: 'Fees covered', color: ACCENT.gas, sign: '−' },
 };
+const PAGE_SIZE = 12;
+const EMPTY = [];
+const date = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: 'numeric', timeZone: 'UTC' });
 
-const MAX_ROWS = 20;
+function amount(raw, currency, digits) {
+  if (!currency || !/^\d+$/.test(raw)) return null;
+  const formatted = formatTokenAmount(raw, currency.decimals, digits);
+  const tiny = BigInt(raw) > 0n && Number(formatted) === 0;
+  return `${tiny ? '<' + (10 ** -digits).toFixed(digits) : formatted} ${currency.symbol}`;
+}
 
-/**
- * ActivityFeed — the shared ledger. One chronological feed merging four event
- * sources: incoming payments, payouts, fee top-ups, and covered fees. Runs of
- * covered fees on the same day collapse into one expandable band so the money
- * story is never buried under fee dust. Every address routes through
- * UserIdentity; every row keeps its on-chain proof link.
- */
-const ActivityFeed = ({
-  distributions = [],
-  payments = [],
-  gasDepositEvents = [],
-  gasUsageEvents = [],
-}) => {
-  const { orgChainId } = usePOContext();
-  const isMobile = useBreakpointValue({ base: true, md: false });
-  // Money in leads by default — the ledger's job is the money story; fees and
-  // the full stream are one tap away.
-  const [filter, setFilter] = useState('in');
+// In the combined list, consecutive fees on the same UTC day take one line.
+// The Fees filter always lists individual events, including each proof.
+function groupFees(rows, native) {
+  const grouped = [];
+  for (let start = 0; start < rows.length;) {
+    const first = rows[start++];
+    if (first.kind !== 'gas-out') {
+      grouped.push(first);
+      continue;
+    }
+    const children = [first];
+    const day = Math.floor(first.timestamp / 86400);
+    while (rows[start]?.kind === 'gas-out' && Math.floor(rows[start].timestamp / 86400) === day) {
+      children.push(rows[start++]);
+    }
+    if (children.length === 1) {
+      grouped.push(first);
+      continue;
+    }
+    const total = children.every(row => row.amount)
+      ? children.reduce((sum, row) => sum + BigInt(row.raw), 0n).toString() : null;
+    grouped.push({
+      id: `group-${first.id}`, kind: 'gas-group', timestamp: first.timestamp, children,
+      detail: `${children.length} actions`, amount: amount(total, native, 6),
+    });
+  }
+  return grouped;
+}
+
+function ActivityRows({ rows, explorer }) {
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const [expanded, setExpanded] = useState(() => new Set());
+  const visible = rows.slice(0, limit);
+  const identities = useIdentities([...new Set(visible.map(r => r.address).filter(Boolean))]);
+  const toggle = id => setExpanded(previous => {
+    const next = new Set(previous);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
 
-  const network = getNetworkByChainId(orgChainId);
-  const nativeSymbol = network?.nativeCurrency?.symbol || 'ETH';
-  const explorer = network?.blockExplorer;
-
-  const rows = useMemo(() => {
-    const paymentRows = payments.map((p) => {
-      const token = getTokenByAddress(p.token);
-      return {
-        id: `pay-${p.id}`,
-        kind: 'in',
-        sign: '+',
-        amount: `${formatTokenAmount(p.amount, token.decimals, 2)} ${token.symbol}`,
-        timestamp: parseInt(p.receivedAt),
-        fromAddress: p.payer,
-        fromUsername: p.payerUsername || null,
-        detail: null,
-        txHash: p.transactionHash,
-      };
-    });
-
-    const distRows = distributions.map((d) => {
-      const token = getTokenByAddress(d.payoutToken);
-      return {
-        id: `dist-${d.id}`,
-        kind: 'out',
-        sign: '−',
-        amount: `${formatTokenAmount(d.totalAmount, token.decimals, 2)} ${token.symbol}`,
-        timestamp: parseInt(d.finalizedAt || d.createdAt),
-        fromAddress: null,
-        fromUsername: null,
-        detail: `${d.claims?.length || 0} members claimed`,
-        txHash: d.claims?.[0]?.transactionHash,
-      };
-    });
-
-    const gasInRows = gasDepositEvents.map((e) => ({
-      id: `gasd-${e.id}`,
-      kind: 'gas-in',
-      sign: '+',
-      amount: `${formatTokenAmount(e.amount, 18, 6)} ${nativeSymbol}`,
-      timestamp: parseInt(e.eventAt),
-      fromAddress: e.from,
-      fromUsername: null,
-      detail: null,
-      txHash: e.transactionHash,
-    }));
-
-    const gasOutRows = gasUsageEvents.map((e) => ({
-      id: `gasu-${e.id}`,
-      kind: 'gas-out',
-      sign: '−',
-      amount: `${formatTokenAmount(e.delta, 18, 6)} ${nativeSymbol}`,
-      timestamp: parseInt(e.eventAt),
-      rawWei: e.delta || '0',
-      fromAddress: null,
-      fromUsername: null,
-      detail: 'Network fee covered',
-      txHash: e.transactionHash,
-    }));
-
-    return [...paymentRows, ...distRows, ...gasInRows, ...gasOutRows].sort(
-      (a, b) => b.timestamp - a.timestamp
+  const renderRow = (row, child = false) => {
+    const type = TYPES[row.kind];
+    const open = expanded.has(row.id);
+    const moment = row.timestamp * 1000;
+    const hasDate = Number.isFinite(moment) && moment > 0 && moment <= 8.64e15;
+    const day = hasDate ? date.format(moment) : 'Date unavailable';
+    const proof = row.kind === 'out' ? 'View a member claim' : 'View transaction proof';
+    const content = (
+      <>
+        <span className={styles.when}>{child && hasDate ? time.format(moment) : day}</span>
+        <span className={styles.kind}><i style={{ backgroundColor: type.color }} />{type.label}</span>
+        <span className={styles.detail}>
+          {row.address ? (
+            <><span className={styles.from}>From </span><UserIdentity address={row.address} usernameHint={row.username} batchIdentity={identities.get(row.address.toLowerCase())}
+              size="2xs" nameFontSize="sm" nameColor="var(--commons-ink)" isTruncated /></>
+          ) : row.detail}
+        </span>
+        <span className={styles.amount}>{row.amount ? type.sign + row.amount : 'Unavailable'}</span>
+        {row.children ? (
+          <FiChevronDown className={styles.toggle} aria-hidden />
+        ) : explorer && row.hash ? (
+          <a className={styles.proof} href={`${explorer}/tx/${row.hash}`} target="_blank" rel="noopener noreferrer"
+            aria-label={`${proof} for ${type.label.toLowerCase()} on ${day}`} title={proof}>
+            <FiExternalLink aria-hidden />
+          </a>
+        ) : null}
+      </>
     );
-  }, [distributions, payments, gasDepositEvents, gasUsageEvents, nativeSymbol]);
 
-  const dayOf = (ts) => new Date(ts * 1000).toISOString().slice(0, 10);
-
-  // Collapse same-day runs of covered fees into one expandable band.
-  const grouped = useMemo(() => {
-    const out = [];
-    let run = [];
-    const flush = () => {
-      if (run.length === 0) return;
-      if (run.length === 1) {
-        out.push(run[0]);
-      } else {
-        const sum = run.reduce((acc, r) => acc + BigInt(r.rawWei || '0'), 0n);
-        out.push({
-          id: `fees-${run[0].id}`,
-          kind: 'gas-group',
-          sign: '−',
-          amount: `${formatTokenAmount(sum.toString(), 18, 6)} ${nativeSymbol}`,
-          timestamp: run[0].timestamp,
-          detail: `${run.length} network fees covered`,
-          children: run,
-        });
-      }
-      run = [];
-    };
-    for (const r of rows) {
-      if (r.kind === 'gas-out') {
-        if (run.length > 0 && dayOf(run[0].timestamp) !== dayOf(r.timestamp)) flush();
-        run.push(r);
-      } else {
-        flush();
-        out.push(r);
-      }
-    }
-    flush();
-    return out;
-  }, [rows, nativeSymbol]);
-
-  const filtered = useMemo(() => {
-    if (filter === 'all') return grouped.slice(0, MAX_ROWS);
-    // Filtered views show individual rows — no grouping to hide behind.
-    const match = (kind) =>
-      filter === 'gas' ? kind.startsWith('gas') : kind === filter;
-    return rows.filter((r) => match(r.kind)).slice(0, MAX_ROWS);
-  }, [rows, grouped, filter]);
-
-  const shownEntries = filtered.reduce((n, r) => n + (r.children?.length || 1), 0);
-
-  // Per-filter counts, shown on the pills so the ledger's totals cross-foot
-  // on screen ("54 entries" = money in + shared out + fees, visibly).
-  const counts = useMemo(() => ({
-    all: rows.length,
-    in: rows.filter((r) => r.kind === 'in').length,
-    out: rows.filter((r) => r.kind === 'out').length,
-    gas: rows.filter((r) => r.kind.startsWith('gas')).length,
-  }), [rows]);
-  const totalEntries = counts[filter];
-
-  const txHref = (h) => (explorer && h ? `${explorer}/tx/${h}` : null);
-  const formatDate = (ts) =>
-    new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-
-  if (rows.length === 0) {
     return (
-      <VStack py={6}>
-        <Text color={INK.secondary} fontSize="sm">No activity yet</Text>
-        <Text fontSize="xs" color={INK.muted}>Deposits, payouts, and fees appear here.</Text>
-      </VStack>
+      <li key={row.id}>
+        {row.children ? (
+          <>
+            <button type="button" className={styles.row} aria-expanded={open} onClick={() => toggle(row.id)}>
+              {content}
+            </button>
+            {open && <ol className={styles.children}>{row.children.map(item => renderRow(item, true))}</ol>}
+          </>
+        ) : <div className={styles.row}>{content}</div>}
+      </li>
     );
-  }
-
-  const toggleGroup = (id) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
   };
-
-  const kindCell = (r) => (
-    <HStack spacing={1.5}>
-      <SeriesDot color={KIND[r.kind].dot} size="6px" />
-      <Text fontSize="xs" color={KIND[r.kind].quiet ? INK.muted : INK.secondary} whiteSpace="nowrap">
-        {KIND[r.kind].label}
-      </Text>
-    </HStack>
-  );
-
-  const detailCell = (r) => {
-    if (r.fromAddress) {
-      return (
-        <HStack spacing={1}>
-          <Text color={INK.muted}>From</Text>
-          <UserIdentity
-            address={r.fromAddress}
-            usernameHint={r.fromUsername}
-            size="2xs"
-            nameFontSize="xs"
-            nameColor="gray.300"
-          />
-        </HStack>
-      );
-    }
-    return <Text color={INK.muted}>{r.detail || ''}</Text>;
-  };
-
-  const proofLink = (r) =>
-    txHref(r.txHash) ? (
-      <Link
-        href={txHref(r.txHash)}
-        isExternal
-        aria-label="View transaction proof"
-        display="inline-flex"
-        p={2}
-        m={-2}
-        color={INK.muted}
-        _hover={{ color: 'purple.300' }}
-      >
-        <Icon as={FiExternalLink} boxSize={3.5} />
-      </Link>
-    ) : null;
-
-  const amountColor = (r) => (KIND[r.kind].quiet ? INK.muted : INK.primary);
-
-  const filterBar = (
-    <HStack
-      spacing={0}
-      mb={4}
-      border={HAIRLINE_STRONG}
-      borderRadius="full"
-      p="3px"
-      w="fit-content"
-      maxW="100%"
-      overflowX="auto"
-    >
-      {FILTERS.map((f) => (
-        <Button
-          key={f.key}
-          size="xs"
-          h="26px"
-          px={3}
-          borderRadius="full"
-          variant="unstyled"
-          display="inline-flex"
-          alignItems="center"
-          fontWeight={filter === f.key ? 'semibold' : 'medium'}
-          color={filter === f.key ? 'white' : INK.muted}
-          bg={filter === f.key ? 'rgba(144,85,232,0.55)' : 'transparent'}
-          _hover={{ color: 'white' }}
-          onClick={() => setFilter(f.key)}
-          flexShrink={0}
-        >
-          {f.label}
-          <Text as="span" ml={1.5} fontWeight="normal" opacity={0.75} sx={TABULAR}>
-            {counts[f.key]}
-          </Text>
-        </Button>
-      ))}
-    </HStack>
-  );
-
-  const footer = totalEntries > shownEntries && (
-    <Text fontSize="xs" color={INK.muted} mt={3} sx={TABULAR}>
-      Latest {shownEntries} of {totalEntries} entries. Every entry has proof.
-    </Text>
-  );
-
-  const EMPTY_FILTER_COPY = {
-    in: 'No money in yet. Deposits appear here.',
-    out: 'Nothing shared out yet. Payouts appear here.',
-    gas: 'No network fees yet.',
-    all: 'No activity yet.',
-  };
-  const emptyFiltered = filtered.length === 0 && (
-    <Text fontSize="sm" color={INK.muted} py={5} textAlign="center">
-      {EMPTY_FILTER_COPY[filter]}
-    </Text>
-  );
-
-  if (isMobile) {
-    return (
-      <Box>
-        {filterBar}
-        {emptyFiltered}
-        <VStack spacing={0} align="stretch">
-          {filtered.map((r) => {
-            const isGroup = r.kind === 'gas-group';
-            const isOpen = isGroup && expanded.has(r.id);
-            return (
-              <Box key={r.id} borderBottom={HAIRLINE}>
-                <Box
-                  py={3}
-                  onClick={isGroup ? () => toggleGroup(r.id) : undefined}
-                  cursor={isGroup ? 'pointer' : 'default'}
-                  role={isGroup ? 'button' : undefined}
-                  tabIndex={isGroup ? 0 : undefined}
-                  aria-expanded={isGroup ? isOpen : undefined}
-                  aria-label={isGroup ? `${r.detail}, ${isOpen ? 'collapse' : 'expand'}` : undefined}
-                  onKeyDown={isGroup ? (e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      toggleGroup(r.id);
-                    }
-                  } : undefined}
-                  _focusVisible={{ bg: ROW_HOVER, outline: '1px solid rgba(144,85,232,0.6)', outlineOffset: '-1px' }}
-                >
-                  <HStack justify="space-between" mb={1}>
-                    <HStack spacing={1.5}>
-                      {kindCell(r)}
-                      {isGroup && (
-                        <Icon
-                          as={FiChevronRight}
-                          boxSize={3.5}
-                          color={INK.muted}
-                          transform={isOpen ? 'rotate(90deg)' : 'none'}
-                          transition="transform 0.2s ease"
-                        />
-                      )}
-                    </HStack>
-                    <Text fontSize="xs" color={INK.muted} sx={TABULAR}>{formatDate(r.timestamp)}</Text>
-                  </HStack>
-                  <HStack justify="space-between">
-                    <Text fontWeight="semibold" fontSize="sm" color={amountColor(r)} sx={TABULAR}>
-                      {r.sign}{r.amount}
-                    </Text>
-                    {!isGroup && proofLink(r)}
-                  </HStack>
-                  <Box fontSize="xs" mt={0.5}>{detailCell(r)}</Box>
-                </Box>
-                {isGroup && (
-                  <Collapse in={isOpen} animateOpacity>
-                    {r.children.map((c) => (
-                      <HStack key={c.id} justify="space-between" py={2} pl={4} borderTop={HAIRLINE}>
-                        <Text fontSize="xs" color={INK.muted} sx={TABULAR}>
-                          {c.sign}{c.amount}
-                        </Text>
-                        {proofLink(c)}
-                      </HStack>
-                    ))}
-                  </Collapse>
-                )}
-              </Box>
-            );
-          })}
-        </VStack>
-        {footer}
-      </Box>
-    );
-  }
-
-  let prevDate = null;
 
   return (
-    <Box>
-      {filterBar}
-      <Box overflowX="auto" role="table" aria-label="Treasury activity ledger">
-        {/* Ledger header */}
-        <HStack
-          role="row"
-          spacing={4}
-          pb={2}
-          borderBottom={HAIRLINE_STRONG}
-          sx={{ '& > *': { ...eyebrowStyle, fontSize: '10px', whiteSpace: 'nowrap' } }}
-        >
-          <Text role="columnheader" w="110px" flexShrink={0}>When</Text>
-          <Text role="columnheader" w="110px" flexShrink={0}>Activity</Text>
-          <Text role="columnheader" flex={1} textAlign="right">Amount</Text>
-          <Text role="columnheader" w="220px" flexShrink={0} pl={6}>Details</Text>
-          <Text role="columnheader" w="56px" flexShrink={0} textAlign="right">Proof</Text>
-        </HStack>
-
-        {emptyFiltered}
-        {filtered.map((r) => {
-          const isGroup = r.kind === 'gas-group';
-          const isOpen = isGroup && expanded.has(r.id);
-          const dateStr = formatDate(r.timestamp);
-          const showDate = dateStr !== prevDate;
-          prevDate = dateStr;
-
-          const mainRow = (
-            <HStack
-              role="row"
-              key={r.id}
-              spacing={4}
-              py={2.5}
-              borderBottom={isOpen ? 'none' : HAIRLINE}
-              transition="background 0.12s ease"
-              _hover={{ bg: ROW_HOVER }}
-              onClick={isGroup ? () => toggleGroup(r.id) : undefined}
-              cursor={isGroup ? 'pointer' : 'default'}
-              tabIndex={isGroup ? 0 : undefined}
-              aria-expanded={isGroup ? isOpen : undefined}
-              aria-label={isGroup ? `${r.detail}, ${isOpen ? 'collapse' : 'expand'}` : undefined}
-              onKeyDown={isGroup ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  toggleGroup(r.id);
-                }
-              } : undefined}
-              _focusVisible={{ bg: ROW_HOVER, outline: '1px solid rgba(144,85,232,0.6)', outlineOffset: '-1px' }}
-            >
-              <Text role="cell" w="110px" flexShrink={0} fontSize="xs" color={showDate ? INK.muted : 'transparent'} sx={TABULAR}>
-                {dateStr}
-              </Text>
-              <Box role="cell" w="110px" flexShrink={0}>{kindCell(r)}</Box>
-              <Text
-                role="cell"
-                flex={1}
-                textAlign="right"
-                fontWeight="semibold"
-                fontSize="sm"
-                color={amountColor(r)}
-                sx={TABULAR}
-              >
-                {r.sign}{r.amount}
-              </Text>
-              <Box role="cell" w="220px" flexShrink={0} pl={6} fontSize="xs">{detailCell(r)}</Box>
-              <Box role="cell" w="56px" flexShrink={0} textAlign="right">
-                {isGroup ? (
-                  <Icon
-                    as={FiChevronRight}
-                    boxSize={3.5}
-                    color={INK.muted}
-                    aria-hidden="true"
-                    transform={isOpen ? 'rotate(90deg)' : 'none'}
-                    transition="transform 0.2s ease"
-                  />
-                ) : proofLink(r)}
-              </Box>
-            </HStack>
-          );
-
-          if (!isGroup) return mainRow;
-          return (
-            <Box key={r.id} borderBottom={isOpen ? HAIRLINE : 'none'}>
-              {mainRow}
-              <Collapse in={isOpen} animateOpacity>
-                {r.children.map((c) => (
-                  <HStack role="row" key={c.id} spacing={4} py={1.5} pl="126px" _hover={{ bg: ROW_HOVER }}>
-                    <Box role="cell" w="110px" flexShrink={0}>
-                      <Text fontSize="xs" color={INK.muted}>Fee covered</Text>
-                    </Box>
-                    <Text role="cell" flex={1} textAlign="right" fontSize="xs" color={INK.muted} sx={TABULAR}>
-                      {c.sign}{c.amount}
-                    </Text>
-                    <Box role="cell" w="220px" flexShrink={0} pl={6} />
-                    <Box role="cell" w="56px" flexShrink={0} textAlign="right">{proofLink(c)}</Box>
-                  </HStack>
-                ))}
-              </Collapse>
-            </Box>
-          );
-        })}
-      </Box>
-      {footer}
-    </Box>
+    <>
+      <div className={`${styles.row} ${styles.head}`} aria-hidden>
+        <span>Date (UTC)</span><span>Activity</span><span>Details</span><span>Amount</span><span>Proof</span>
+      </div>
+      <ol className={styles.list} aria-label="Treasury activity ledger">{visible.map(row => renderRow(row))}</ol>
+      {rows.length > limit && (
+        <button type="button" className={styles.more} onClick={() => setLimit(n => n + PAGE_SIZE)}>
+          Show {Math.min(PAGE_SIZE, rows.length - limit)} more
+        </button>
+      )}
+    </>
   );
-};
+}
 
-export default ActivityFeed;
+export default function ActivityFeed({
+  distributions = EMPTY, payments = EMPTY, gasDepositEvents = EMPTY, gasUsageEvents = EMPTY,
+  isLoading = false, isUnavailable = false,
+}) {
+  const { orgChainId, orgId } = usePOContext();
+  const network = getNetworkByChainId(orgChainId);
+  const native = network?.nativeCurrency;
+  const router = useRouter();
+  const selected = router.query.activity;
+  const filter = typeof selected === 'string' && Object.hasOwn(FILTERS, selected) ? selected : 'all';
+  const setFilter = key => {
+    if (filter === key) return;
+    const query = { ...router.query };
+    if (key === 'all') delete query.activity;
+    else query.activity = key;
+    void router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
+  };
+  const rows = useMemo(() => {
+    // The zero address represents native currency in payment history, unlike
+    // the task picker where the same address means a participation reward.
+    const assets = new Map(getBountyTokenOptions(orgChainId).map(token => [token.address.toLowerCase(), token]));
+    assets.set('0x0000000000000000000000000000000000000000', native);
+    const asset = address => assets.get(address?.toLowerCase());
+    return [
+      ...payments.map(p => ({
+        id: `pay-${p.id}`, kind: 'in', timestamp: Number(p.receivedAt), amount: amount(p.amount, asset(p.token), 2),
+        address: p.payer, username: p.payerUsername, hash: p.transactionHash,
+      })),
+      ...distributions.map(d => {
+        const n = d.claims?.length;
+        return {
+          id: `dist-${d.id}`, kind: 'out', timestamp: Number(d.createdAt || d.finalizedAt),
+          amount: amount(d.totalAmount, asset(d.payoutToken), 2),
+          detail: n == null ? 'Claim count unavailable' : `${n}${n >= 200 ? '+' : ''} member${n === 1 ? '' : 's'} claimed`,
+          hash: d.claims?.[0]?.transactionHash,
+        };
+      }),
+      ...gasDepositEvents.map(e => ({
+        id: `gasd-${e.id}`, kind: 'gas-in', timestamp: Number(e.eventAt), amount: amount(e.amount, native, 6),
+        address: e.from, hash: e.transactionHash,
+      })),
+      ...gasUsageEvents.map(e => ({
+        id: `gasu-${e.id}`, kind: 'gas-out', timestamp: Number(e.eventAt), amount: amount(e.delta, native, 6),
+        raw: e.delta, hash: e.transactionHash,
+      })),
+    ].sort((a, b) => b.timestamp - a.timestamp);
+  }, [distributions, payments, gasDepositEvents, gasUsageEvents, native, orgChainId]);
+
+  const filtered = useMemo(() => {
+    if (filter === 'all') return groupFees(rows, native);
+    return rows.filter(row => filter === 'gas' ? row.kind.startsWith('gas') : row.kind === filter);
+  }, [rows, native, filter]);
+
+  const counts = { all: rows.length, in: payments.length, out: distributions.length, gas: gasDepositEvents.length + gasUsageEvents.length };
+  if (!rows.length) {
+    return <p className={styles.notice} role="status">{isLoading ? 'Loading activity…' : isUnavailable
+      ? 'Activity is unavailable right now.' : 'Deposits, payouts and fees will appear here.'}</p>;
+  }
+  return (
+    <>
+      <div className={styles.filters} role="group" aria-label="Filter treasury activity">
+        {Object.entries(FILTERS).map(([key, label]) => (
+          <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+            {label} <span>{counts[key]}</span>
+          </button>
+        ))}
+      </div>
+      {isUnavailable && !isLoading && <p className={styles.notice} role="status">Some activity is unavailable.</p>}
+      {filtered.length ? (
+        <ActivityRows key={`${orgChainId}-${orgId}-${filter}`} rows={filtered} explorer={network?.blockExplorer} />
+      ) : (
+        <p className={styles.notice} role="status">
+          {isLoading ? 'Loading activity…' : isUnavailable ? 'No entries to show.' : `No ${FILTERS[filter].toLowerCase()} yet.`}
+        </p>
+      )}
+    </>
+  );
+}

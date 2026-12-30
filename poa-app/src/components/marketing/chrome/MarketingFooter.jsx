@@ -78,7 +78,7 @@ export default function MarketingFooter() {
           align-items: start;
         }
         .pa-footer :global(.pa-rail) {
-          color: var(--signal);
+          color: var(--signal-inverse);
         }
         .pa-footer-brand {
           grid-column: 2 / 8;
@@ -118,7 +118,7 @@ export default function MarketingFooter() {
           font-size: 11px;
           letter-spacing: 0.12em;
           text-transform: uppercase;
-          color: var(--signal);
+          color: var(--signal-inverse);
           margin-bottom: 16px;
         }
         .pa-footer-list {
@@ -137,7 +137,7 @@ export default function MarketingFooter() {
           text-decoration: none;
         }
         .pa-footer-list :global(.pa-footer-link):hover {
-          color: var(--signal);
+          color: var(--signal-inverse);
         }
 
         .pa-footer-rules {
@@ -174,7 +174,7 @@ export default function MarketingFooter() {
           align-items: baseline;
         }
         .pa-footer-fine-id {
-          color: var(--signal);
+          color: var(--signal-inverse);
         }
         .pa-footer-grace {
           margin-left: auto;

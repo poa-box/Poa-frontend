@@ -50,7 +50,7 @@ const TaskBar = ({ task, anchorMs, perDayPx, rowHeight, rangeEndMs, nowMsValue }
 
   const isDone = task.columnId === 'completed';
   const color = COLUMN_COLORS[task.columnId] || '#A0AEC0';
-  const opacity = isDone ? 0.45 : 0.85;
+  const opacity = isDone ? 0.9 : 1;
   const barH = rowHeight - 16;
   const barY = (rowHeight - barH) / 2;
 
@@ -174,7 +174,7 @@ const TaskBar = ({ task, anchorMs, perDayPx, rowHeight, rangeEndMs, nowMsValue }
           {safeW > 60 && (
             <Text
               fontSize="2xs"
-              color="rgba(0,0,0,0.7)"
+              color="gray.900"
               fontWeight="600"
               px={1.5}
               lineHeight={`${barH}px`}
@@ -196,7 +196,7 @@ const TaskBar = ({ task, anchorMs, perDayPx, rowHeight, rangeEndMs, nowMsValue }
           w={`${Math.max(dueX - barEndX, 2)}px`}
           h={`${barH}px`}
           border="1px dashed"
-          borderColor={softOverdue ? OVERDUE_COLOR : 'whiteAlpha.400'}
+          borderColor={softOverdue ? OVERDUE_COLOR : 'gray.500'}
           borderLeft="none"
           borderRadius="0 2px 2px 0"
           pointerEvents="none"
@@ -243,7 +243,7 @@ const TaskBar = ({ task, anchorMs, perDayPx, rowHeight, rangeEndMs, nowMsValue }
           w="8px"
           h="8px"
           transform="rotate(45deg)"
-          bg={softOverdue ? OVERDUE_COLOR : 'whiteAlpha.800'}
+          bg={softOverdue ? OVERDUE_COLOR : 'gray.600'}
           border="1px solid rgba(0,0,0,0.35)"
           borderRadius="1px"
           pointerEvents="none"

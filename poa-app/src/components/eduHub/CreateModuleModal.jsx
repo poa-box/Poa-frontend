@@ -32,7 +32,7 @@ import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import { educationDialogStyle, educationFieldStyle } from '@/components/eduHub/educationStyles';
 import { useWeb3 } from '@/hooks/useWeb3Services';
 import { getNetworkByChainId } from '@/config/networks';
-import { hasValidModuleReward, prepareModuleForm } from '@/lib/tasks/educationForm';
+import { hasValidModuleReward, moduleResourceHref, prepareModuleForm } from '@/lib/tasks/educationForm';
 import { assertTaskHostScope } from '@/lib/tasks/hostScope';
 
 const fieldStyle = educationFieldStyle;
@@ -43,16 +43,6 @@ const labelStyle = {
   color: 'gray.200',
   mb: 2,
 };
-
-function validResourceLink(value) {
-  if (!value.trim()) return true;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === 'http:' || url.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
 
 export default function CreateModuleModal({ isOpen, onClose }) {
   const { educationHubAddress, orgId, subgraphUrl, orgChainId, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
@@ -80,7 +70,7 @@ export default function CreateModuleModal({ isOpen, onClose }) {
   const errors = {
     title: !moduleTitle.trim(),
     description: !moduleDescription.trim(),
-    link: !validResourceLink(moduleLink),
+    link: Boolean(moduleLink.trim()) && !moduleResourceHref(moduleLink),
     question: !moduleQuestion.trim(),
     payout: !hasValidModuleReward(payout),
     answers: answers.some((answer) => !answer.trim()),

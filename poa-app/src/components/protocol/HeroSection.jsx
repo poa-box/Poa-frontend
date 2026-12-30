@@ -1,67 +1,39 @@
 import React from 'react';
 import Link from 'next/link';
-import { Box, Container, Heading, Text, SimpleGrid, VStack, HStack, Icon } from '@chakra-ui/react';
-import { motion } from 'framer-motion';
-import { HiGlobeAlt, HiUserGroup, HiCube, HiLink, HiLightningBolt } from 'react-icons/hi';
+import { Box, Container, Flex, Heading, SimpleGrid, Text } from '@chakra-ui/react';
 
-const MotionBox = motion.create(Box);
-
-const StatPill = ({ icon, value, label }) => (
-  <VStack spacing={1} px={6} py={4} bg="rgba(255,255,255,0.08)" borderRadius="xl" minW="120px">
-    <Icon as={icon} boxSize={5} color="amethyst.200" />
-    <Text fontSize="2xl" fontWeight="bold" color="white">{value}</Text>
-    <Text fontSize="xs" color="whiteAlpha.700" textTransform="uppercase" letterSpacing="0.05em">{label}</Text>
-  </VStack>
-);
+const figures = [
+  ['totalOrgs', 'Organizations'],
+  ['totalAccounts', 'Accounts'],
+  ['chainsActive', 'Networks reporting'],
+  ['totalBeacons', 'Beacon types'],
+  ['totalUserOps', 'Sponsored transactions'],
+];
 
 const HeroSection = ({ aggregated, isLoading }) => (
-  <Box
-    bg="linear-gradient(135deg, #1a1030 0%, #0d0d1a 50%, #1a0d2e 100%)"
-    pt={{ base: 24, md: 32 }}
-    pb={{ base: 16, md: 20 }}
-    position="relative"
-    overflow="hidden"
-  >
-    {/* Gradient orbs */}
-    <Box position="absolute" top="-100px" right="-100px" w="400px" h="400px" borderRadius="full" bg="radial-gradient(circle, rgba(144,85,232,0.15), transparent 70%)" />
-    <Box position="absolute" bottom="-50px" left="-50px" w="300px" h="300px" borderRadius="full" bg="radial-gradient(circle, rgba(232,93,133,0.1), transparent 70%)" />
-
-    <Container maxW="6xl" position="relative">
-      <MotionBox
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6 }}
-        textAlign="center"
-      >
-        <Text fontSize="sm" fontWeight="600" color="amethyst.300" letterSpacing="0.1em" textTransform="uppercase" mb={3}>
-          Protocol Dashboard
-        </Text>
-        <Heading as="h1" fontSize={{ base: '3xl', md: '5xl' }} fontWeight="800" color="white" mb={4} letterSpacing="-0.02em">
-          Poa Protocol. Live transparency.
-        </Heading>
-        <Text fontSize={{ base: 'md', md: 'lg' }} color="whiteAlpha.700" maxW="720px" mx="auto" mb={6} lineHeight="1.7">
-          Poa Protocol is the open-source infrastructure that powers every community-owned organization on poa.box. The dashboard below shows indexed information across supported chains: deployed organizations, solidarity-fund balance, gas sponsorship metrics, and protocol upgrade history. Updates can take time to appear, and unavailable sources are shown separately.
-        </Text>
-        <Text fontSize={{ base: 'sm', md: 'md' }} color="whiteAlpha.600" maxW="640px" mx="auto" mb={10} lineHeight="1.7">
-          New here? See the{' '}
-          <Link href="/docs/what-is-poa" style={{ color: '#C4B5FD', textDecoration: 'underline' }}>
-            introduction to Poa
-          </Link>{' '}
-          for what the protocol can do, or the{' '}
-          <Link href="/docs/TheGraph" style={{ color: '#C4B5FD', textDecoration: 'underline' }}>
-            subgraph overview
-          </Link>{' '}
-          for how this dashboard reads on-chain state.
-        </Text>
-
-        <HStack spacing={4} justify="center" flexWrap="wrap">
-          <StatPill icon={HiUserGroup} value={isLoading ? '...' : (aggregated.totalOrgs ?? '—')} label="Organizations" />
-          <StatPill icon={HiGlobeAlt} value={isLoading ? '...' : (aggregated.totalAccounts ?? '—')} label="Accounts" />
-          <StatPill icon={HiLink} value={isLoading ? '...' : aggregated.chainsActive} label="Chains" />
-          <StatPill icon={HiCube} value={isLoading ? '...' : (aggregated.totalBeacons ?? '—')} label="Beacon Types" />
-          <StatPill icon={HiLightningBolt} value={isLoading ? '...' : (aggregated.totalUserOps ?? '—')} label="Txs Sponsored" />
-        </HStack>
-      </MotionBox>
+  <Box bg="#1a1030" pt={{ base: 24, md: 28 }} pb={8} color="white" textAlign="center">
+    <Container maxW="6xl">
+      <Heading as="h1" fontSize={{ base: '2xl', md: '4xl' }} fontWeight="600" mb={3}>
+        Poa protocol activity
+      </Heading>
+      <Text color="whiteAlpha.900" maxW="64ch" mx="auto" lineHeight="1.6">
+        Track organizations, the solidarity fund, sponsored transactions and upgrades across supported networks.
+        Updates may be delayed. Unavailable sources are listed separately.
+      </Text>
+      <SimpleGrid as="dl" columns={{ base: 2, md: 5 }} gap={4} my={6} aria-busy={isLoading}>
+        {figures.map(([key, label]) => (
+          <Flex key={key} direction="column-reverse" justify="flex-end" gridColumn={{ base: key === 'totalUserOps' ? '1 / -1' : 'auto', md: 'auto' }}>
+            <Text as="dt" fontSize="sm" color="whiteAlpha.900">{label}</Text>
+            <Text as="dd" m={0} fontSize="2xl" fontWeight="600" sx={{ fontVariantNumeric: 'tabular-nums' }} overflowWrap="anywhere">
+              {isLoading ? '…' : (aggregated[key] ?? '—')}
+            </Text>
+          </Flex>
+        ))}
+      </SimpleGrid>
+      <Flex justify="center" wrap="wrap" columnGap={5} color="#C4B5FD" fontSize="sm">
+        <Box as={Link} href="/docs/what-is-poa" py={3} textDecoration="underline">Introduction to Poa</Box>
+        <Box as={Link} href="/docs/TheGraph" py={3} textDecoration="underline">How Poa collects this data</Box>
+      </Flex>
     </Container>
   </Box>
 );

@@ -28,6 +28,26 @@ beforeEach(() => {
 });
 afterEach(async () => { await host.unmount(); expect(fetch).not.toHaveBeenCalled(); vi.unstubAllGlobals(); });
 describe('mounted learning source lifecycle through real core readers', () => {
+  it('defers missing material until Learn opens without requerying the library or retrying on tab switches', async () => {
+    options.loadContent = false;
+    options.safeFetchFromIpfs.mockResolvedValueOnce(null);
+    await host.render(<Harness />); await loaded();
+    const reads = options.client.query.mock.calls.length;
+    expect(host.container.textContent).toContain('Shared knowledge');
+    expect(options.safeFetchFromIpfs).not.toHaveBeenCalled();
+    options.loadContent = true;
+    await host.render(<Harness />);
+    await vi.waitFor(() => expect(observed.contentUnavailable).toBe(true));
+    options.loadContent = false;
+    await host.render(<Harness />);
+    options.loadContent = true;
+    await host.render(<Harness />);
+    expect(options.safeFetchFromIpfs).toHaveBeenCalledTimes(1);
+    expect(options.client.query).toHaveBeenCalledTimes(reads);
+    await host.click(host.button('Retry'));
+    await vi.waitFor(() => expect(observed.data[0].question).toBe('How do we work?'));
+    expect(observed.contentUnavailable).toBe(false);
+  });
   it('keeps current lesson rewards and readable material independent of missing historic payout analytics', async () => {
     await host.render(<Harness />); await loaded();
     await vi.waitFor(async () => { await act(async () => { await Promise.resolve(); }); expect(host.container.textContent).toContain('How do we work?'); });

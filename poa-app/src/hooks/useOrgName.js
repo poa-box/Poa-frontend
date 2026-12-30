@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useRouter } from 'next/router';
 import { getDefaultOrgForHost, resolveOrgAlias } from '@/config/hostDefaultOrg';
 
@@ -15,38 +15,27 @@ import { getDefaultOrgForHost, resolveOrgAlias } from '@/config/hostDefaultOrg';
  * Blockchain") still resolve, and every link this value builds carries the
  * current name forward.
  *
- * SSR-safe: the initial render uses only `router.query`, which Next produces
- * identically on server and client. The `window.location`/`hostname` fallbacks
- * (needed for full-page loads where `router.isReady` lags) run inside an
- * effect, avoiding hydration mismatches in every consumer that builds a link
- * with this value.
+ * During hydration match the server's query-only value. On client-side
+ * navigation the current browser URL is already available, including on a
+ * white-label host just after it strips the redundant organization parameter.
  */
+const subscribe = () => () => {};
+const serverSnapshot = () => false;
+const browserSnapshot = () => typeof window !== 'undefined' && Boolean(window.location);
+function browserOrg() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('org') || params.get('userDAO') || getDefaultOrgForHost() || '';
+}
+
 export function useOrgNameState() {
-  const router = useRouter();
-  const fromRouter = router.query.org || router.query.userDAO || '';
-  // `checked` flips once the window.location / host-default fallback has
-  // actually run. Without it, "no org selected" is indistinguishable from "not
-  // resolved yet": on a hard load `router.query` is empty and the host default
-  // only lands inside the effect, so the FIRST client render of every page has
-  // no name. A consumer that reads that as "no org" flashes a dead end on every
-  // page load. Stays false on the server render, so hydration is unaffected.
-  const [browser, setBrowser] = useState({ name: '', checked: false });
-
-  useEffect(() => {
-    if (fromRouter) return;
-    let next = '';
-    try {
-      const params = new URLSearchParams(window.location.search);
-      next = params.get('org') || params.get('userDAO') || '';
-    } catch {}
-    if (!next) next = getDefaultOrgForHost() || '';
-    setBrowser({ name: next, checked: true });
-  }, [fromRouter]);
-
+  const { query } = useRouter();
+  const fromRouter = query.org || query.userDAO || '';
+  // The Next router is the subscription. useSyncExternalStore distinguishes
+  // hydration from later mounts without a per-component mount/setState cycle.
+  const browser = useSyncExternalStore(subscribe, browserSnapshot, serverSnapshot);
   return {
-    orgName: resolveOrgAlias(fromRouter || browser.name || ''),
-    // True once we know WHETHER a name exists, whatever the answer.
-    resolved: !!fromRouter || browser.checked,
+    orgName: resolveOrgAlias(fromRouter || (browser ? browserOrg() : '')),
+    resolved: Boolean(fromRouter) || browser,
   };
 }
 

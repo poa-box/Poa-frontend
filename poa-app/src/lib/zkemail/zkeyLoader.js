@@ -1,76 +1,104 @@
-/**
- * Chunked zkey loader for in-browser proving.
- *
- * The proving key (~400-650 MB) is split into ~8 MB parts (circuits/scripts/split-zkey.mjs), each pinned
- * individually on IPFS (The Graph's free endpoint caps uploads at ~10 MB, so per-part CIDs rather than a
- * directory). A per-circuit MANIFEST (JSON, its own CID) lists the part CIDs + the wasm CID + sha256.
- *
- * This fetches the manifest, then the parts in parallel (with retries) via a gateway, reassembles them
- * byte-perfectly into one Uint8Array, caches it in IndexedDB (localforage, keyed by sha256), and returns
- * it as snarkjs's `{ type: 'mem', data }` fastfile — standard snarkjs 0.7.6, no fork.
- *
- * `gateway` is a URL template with a `{cid}` placeholder, e.g.
- *   https://api.thegraph.com/ipfs/api/v0/cat?arg={cid}   (default; CORS-enabled, serves Graph-pinned CIDs)
- *   https://ipfs.io/ipfs/{cid}
- */
+// The configured manifest CID authenticates the ordered part CIDs, WASM CID and whole-key digest.
+// The optional mirror uses the same UnixFS verification as the shared fallback.
 import localforage from 'localforage';
+import { isValidIpfsCid, legacyRoot } from '@/lib/ipfs/integrity';
+import { readCappedBytes } from '@/lib/ipfs/imageBytes';
+import { hybridFetchBytes } from '@/lib/ipfs/hybridFetch';
 
 const CONCURRENCY = 6;
-const RETRIES = 4;
-
+const ATTEMPTS = 3;
+const PART_BYTES = 8 * 1024 * 1024;
+const MAX_PARTS = 96;
+const MAX_MANIFEST_BYTES = 64 * 1024;
+const MAX_WASM_BYTES = 16 * 1024 * 1024;
 const store = localforage.createInstance({ name: 'pop-zkey-cache', storeName: 'zkeys' });
 
-function fileUrl(gateway, cid) {
-  return gateway.includes('{cid}') ? gateway.replace('{cid}', cid) : `${gateway.replace(/\/$/, '')}/${cid}`;
+function isRoot(value) {
+  return typeof value === 'string' && !value.includes('/') && isValidIpfsCid(value);
 }
 
-// Read-side resilience: if a part isn't served by the primary gateway (The Graph's free IPFS is
-// best-effort — it can GC unpinned content or rate-limit), fall through to public gateways by CID.
-// Content addressing makes this safe: any gateway that resolves the CID returns the same bytes, and
-// loadZkey still sha256-verifies the reassembled key. (The durable fix is dual-pinning on the write side.)
-// Path-form gateways (work for the CIDv0 'Qm...' CIDs this system produces — subdomain gateways like
-// {cid}.ipfs.dweb.link require lowercase base32 CIDv1 and would silently never resolve a Qm CID).
-const FALLBACK_GATEWAYS = [
-  'https://ipfs.io/ipfs/{cid}',
-  'https://dweb.link/ipfs/{cid}',
-  'https://gateway.pinata.cloud/ipfs/{cid}',
-];
-
-function candidateUrls(primaryGateway, cid) {
-  return [fileUrl(primaryGateway, cid), ...FALLBACK_GATEWAYS.map((g) => fileUrl(g, cid))];
+// Existing deployments can specify an HTTPS base path or a cat?arg={cid} template.
+// Only legacy file roots can be reconstructed from a plain file response.
+async function fetchMirror(gateway, cid, maxBytes, parent) {
+  const template = gateway.includes('{cid}') ? gateway : `${gateway.replace(/\/$/, '')}/{cid}`;
+  const url = new URL(template.replace('{cid}', cid));
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
+      template.split('{cid}').length !== 2 || !url.href.includes(cid)) {
+    throw new Error('Invalid artifact gateway');
+  }
+  const timeout = AbortSignal.timeout(20000);
+  const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
+  const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (response.status !== 200) {
+    void response.body?.cancel();
+    throw new Error('Artifact mirror unavailable');
+  }
+  const bytes = await readCappedBytes(response, maxBytes);
+  if (await legacyRoot(bytes, signal) !== cid) throw new Error('Artifact CID mismatch');
+  return bytes;
 }
 
-async function fetchCidBytes(primaryGateway, cid) {
-  const urls = candidateUrls(primaryGateway, cid);
-  let lastErr;
-  for (let attempt = 0; attempt < RETRIES; attempt++) {
-    const url = urls[Math.min(attempt, urls.length - 1)]; // primary first, then rotate through fallbacks
+function parseManifest(bytes, expectedName) {
+  const manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const { schema, name, totalSize, numParts, parts, sha256, wasmCid } = manifest ?? {};
+  if (schema !== 'pop.zkey-chunks/2' || !['PopRoleClaim', 'PopRoleClaimV2'].includes(name) ||
+      (expectedName && name !== expectedName) || !Number.isSafeInteger(totalSize) || totalSize <= 0 ||
+      numParts !== Math.ceil(totalSize / PART_BYTES) || numParts > MAX_PARTS ||
+      !Array.isArray(parts) || parts.length !== numParts || !parts.every(isRoot) || !isRoot(wasmCid) ||
+      typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) {
+    throw new Error('Invalid proving key manifest');
+  }
+  return manifest;
+}
+
+async function fetchCidBytes(gateway, cid, maxBytes, signal) {
+  for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
+    if (gateway && cid.startsWith('Qm')) {
+      try {
+        return await fetchMirror(gateway, cid, maxBytes, signal);
+      } catch {
+        // A corrupt or unavailable mirror must not prevent independent verified retrieval.
+        signal?.throwIfAborted();
+      }
+    }
     try {
-      const res = await fetch(url, { cache: 'force-cache' });
-      if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-      return new Uint8Array(await res.arrayBuffer());
-    } catch (e) {
-      lastErr = e;
-      await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+      const bytes = await hybridFetchBytes(cid, { maxBytes, signal });
+      if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > maxBytes) {
+        throw new Error('Invalid artifact size');
+      }
+      return bytes;
+    } catch (error) {
+      if (signal?.aborted || attempt === ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
     }
   }
-  throw lastErr;
 }
 
-async function fetchParts(gateway, cids, onProgress) {
-  const parts = new Array(cids.length);
+// Copy each verified part straight into its final position, even on out-of-order completion.
+async function fetchParts(gateway, { parts, totalSize }, onProgress) {
+  const data = new Uint8Array(totalSize);
+  const controller = new AbortController();
   let next = 0;
   let done = 0;
   async function worker() {
-    while (next < cids.length) {
-      const i = next++;
-      parts[i] = await fetchCidBytes(gateway, cids[i]);
-      done += 1;
-      if (onProgress) onProgress({ phase: 'download', done, total: cids.length });
+    try {
+      while (!controller.signal.aborted && next < parts.length) {
+        const i = next++;
+        const offset = i * PART_BYTES;
+        const size = Math.min(PART_BYTES, totalSize - offset);
+        const part = await fetchCidBytes(gateway, parts[i], size, controller.signal);
+        if (part.length !== size) throw new Error('Proving key part size mismatch');
+        data.set(part, offset);
+        onProgress({ phase: 'download', done: ++done, total: parts.length });
+      }
+    } catch (error) {
+      controller.abort();
+      throw error;
     }
   }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, cids.length) }, worker));
-  return parts;
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, parts.length) }, worker));
+  return data;
 }
 
 /**
@@ -98,79 +126,57 @@ function _entry(manifestCid) {
  * Fire-and-forget warm-up: start (or join) the load so the key is ready before proving. Never throws —
  * a failed prefetch just means prove-time falls back to a fresh, error-surfacing load.
  */
-export function prefetchZkey(gateway, manifestCid, onProgress) {
-  if (!gateway || !manifestCid) return;
-  loadZkey(gateway, manifestCid, onProgress).catch(() => {
+export function prefetchZkey(gateway, manifestCid, onProgress, expectedName) {
+  if (!manifestCid) return;
+  loadZkey(gateway, manifestCid, onProgress, expectedName).catch(() => {
     /* swallowed — prefetch is best-effort; loadZkey cleared the slot so prove retries cleanly */
   });
 }
 
-/**
- * Load a chunked zkey from `gateway` given its `manifestCid`. Deduplicates concurrent calls and
- * memoizes the result for the session (the assembled buffer is reused, not re-read from IndexedDB).
- * @returns {Promise<{ zkey: { type: 'mem', data: Uint8Array }, wasmUrl: string }>}
- */
-export function loadZkey(gateway, manifestCid, onProgress) {
-  if (!gateway || !manifestCid) return Promise.reject(new Error('ZK artifacts gateway/manifest CID not configured.'));
-
-  const entry = _entry(manifestCid);
-  if (onProgress) entry.listeners.add(onProgress);
+// Use separate slots if the two circuit settings accidentally point to the same manifest.
+export function loadZkey(gateway, manifestCid, onProgress, expectedName) {
+  if (!isRoot(manifestCid)) return Promise.reject(new Error('Invalid manifest CID'));
+  const key = `${expectedName || ''}:${manifestCid}`;
+  const entry = _entry(key);
+  if (onProgress && entry.listeners) entry.listeners.add(onProgress);
   if (!entry.promise) {
-    const fanOut = (p) => entry.listeners.forEach((fn) => fn(p));
-    entry.promise = _loadZkeyUncached(gateway, manifestCid, fanOut).catch((e) => {
-      inFlight.delete(manifestCid); // let the next call retry from scratch
-      throw e;
-    });
+    const fanOut = (p) => entry.listeners?.forEach((fn) => fn(p));
+    entry.promise = loadArtifacts(gateway, manifestCid, fanOut, expectedName).catch((error) => {
+      inFlight.delete(key);
+      throw error;
+    }).finally(() => { entry.listeners = null; });
   }
   return entry.promise;
 }
 
-async function _loadZkeyUncached(gateway, manifestCid, onProgress) {
-  const manifestBytes = await fetchCidBytes(gateway, manifestCid);
-  const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
-  const wasmUrl = fileUrl(gateway, manifest.wasmCid);
-  const cacheKey = `${manifest.name}:${manifest.sha256 || manifest.totalSize}`;
+async function matchesDigest(data, expected) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('') === expected;
+}
 
-  try {
-    const cached = await store.getItem(cacheKey);
-    if (cached) {
-      if (onProgress) onProgress({ phase: 'cache-hit' });
-      return { zkey: { type: 'mem', data: new Uint8Array(cached) }, wasmUrl };
-    }
-  } catch (_) {
-    /* cache unavailable — re-download */
-  }
+async function loadArtifacts(gateway, manifestCid, onProgress, expectedName) {
+  const manifest = parseManifest(await fetchCidBytes(gateway, manifestCid, MAX_MANIFEST_BYTES), expectedName);
+  const cacheKey = `${manifest.name}:${manifest.sha256}`;
+  const [wasmBytes, cached] = await Promise.all([
+    fetchCidBytes(gateway, manifest.wasmCid, MAX_WASM_BYTES),
+    store.getItem(cacheKey).catch(() => null),
+  ]);
 
-  const parts = await fetchParts(gateway, manifest.parts, onProgress);
-  if (onProgress) onProgress({ phase: 'assemble' });
-
-  const data = new Uint8Array(manifest.totalSize);
-  let offset = 0;
-  for (const part of parts) {
-    data.set(part, offset);
-    offset += part.length;
-  }
-  if (offset !== manifest.totalSize) {
-    throw new Error(`chunked zkey size mismatch for ${manifest.name}: got ${offset}, expected ${manifest.totalSize}`);
-  }
-
-  // Integrity: verify the reassembled key against the manifest sha256. A flaky gateway (or a host that
-  // silently corrupts binary — e.g. UTF-8-mangled uploads) can return same-size-but-wrong bytes that the
-  // length check misses; feeding those to snarkjs fails with a cryptic witness error. Fail loudly instead.
-  if (manifest.sha256 && globalThis.crypto && globalThis.crypto.subtle) {
-    const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
-    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-    if (hex !== manifest.sha256) {
-      throw new Error(
-        `chunked zkey sha256 mismatch for ${manifest.name}: got ${hex.slice(0, 12)}…, expected ${manifest.sha256.slice(0, 12)}…`,
-      );
+  if (cached instanceof ArrayBuffer && cached.byteLength === manifest.totalSize) {
+    const data = new Uint8Array(cached);
+    if (await matchesDigest(data, manifest.sha256)) {
+      onProgress({ phase: 'cache-hit' });
+      return { zkey: { type: 'mem', data }, wasmBytes };
     }
   }
 
+  const data = await fetchParts(gateway, manifest, onProgress);
+  onProgress({ phase: 'assemble' });
+  if (!await matchesDigest(data, manifest.sha256)) throw new Error('Proving key sha256 mismatch');
   try {
     await store.setItem(cacheKey, data.buffer);
   } catch (_) {
     /* IndexedDB quota — proceed uncached */
   }
-  return { zkey: { type: 'mem', data }, wasmUrl };
+  return { zkey: { type: 'mem', data }, wasmBytes };
 }

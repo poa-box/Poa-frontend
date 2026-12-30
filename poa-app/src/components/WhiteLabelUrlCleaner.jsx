@@ -22,6 +22,9 @@ export default function WhiteLabelUrlCleaner() {
 
     const clean = () => {
       const url = new URL(window.location.href);
+      // Removing the canonical selector must never promote a legacy override
+      // or silently resolve an ambiguous link.
+      if (url.searchParams.has('userDAO') || url.searchParams.getAll('org').length !== 1) return;
       // Alias-resolved so a link carrying the org's retired name is stripped
       // too — useOrgName resolves it to the same org, so leaving it would pin
       // a dead name in the URL bar of the org's own domain.

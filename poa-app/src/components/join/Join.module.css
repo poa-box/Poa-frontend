@@ -1,0 +1,11 @@
+.logo {
+  width: 64px;
+  height: 64px;
+  font: 670 28px/1 var(--commons-heading);
+  color: white;
+  background: #233756;
+  border-radius: 15px;
+}
+@media (max-width: 48em) {
+  .logo { width: 46px; height: 46px; border-radius: 10px; font-size: 20px; }
+}
