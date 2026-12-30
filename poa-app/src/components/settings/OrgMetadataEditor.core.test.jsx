@@ -42,9 +42,9 @@ beforeEach(() => {
   fixture.writable = vi.fn(() => ({ marker: 'host-contract' }));
 });
 
-function render(flag, symbol = 'MiXeD', links = []) {
+function render(flag, symbol = 'MiXeD', links = [], logo = 'retained-logo') {
   return renderToStaticMarkup(<OrgMetadataEditor orgId={orgId} orgChainId={100} currentName="Café"
-    currentDescription="Changed description" currentLinks={links} currentLogoHash="retained-logo"
+    currentDescription="Changed description" currentLinks={links} currentLogoHash={logo}
     currentHideTreasury={false} currentUseTokenSymbol={flag} currentTokenSymbol={symbol}
     currentTaskPayoutHoursOnly={true} currentTaskPayoutHourlyRate={12.5} />);
 }
@@ -68,6 +68,13 @@ describe('settings editor core adapter integration', () => {
       ], { value: '0' });
     },
   );
+
+  it('keeps the saved logo removable while its verified preview is unavailable', () => {
+    const cid = bytes32ToCidV0(ethers.utils.id('missing-logo'));
+    const html = render(false, 'MiXeD', [], cid);
+    expect(html).not.toContain(`/ipfs/${cid}`);
+    expect(fixture.actions.find(action => action.children === 'Remove logo')?.onClick).toBeTypeOf('function');
+  });
 
   it('distinguishes repeated links and the two background controls', () => {
     const html = render(false, '', [

@@ -26,12 +26,31 @@ export async function serveVerifiedFetchWorker(port, createClient) {
       try {
         const { verifiedFetch } = await ready;
         if (controller.signal.aborted) return;
-        const response = await verifiedFetch(data.resource, { ...data.options, signal: controller.signal });
+        // Only a missing root warrants racing a whole file. A missing child
+        // of a partially cached DAG must not trigger an early full download.
+        let missed = false;
+        const onProgress = (event) => {
+          if (missed || controller.signal.aborted || event.type !== 'blocks:get:providers:get') return;
+          if (data.resource !== `ipfs://${event.detail}`) return;
+          missed = true;
+          port.postMessage({ type: 'cache-miss', id: data.id });
+        };
+        // Send only occasional progress signals, never partial payloads.
+        let lastUpdate = -Infinity;
+        const onBytes = () => {
+          const now = performance.now();
+          if (controller.signal.aborted || now - lastUpdate < 250) return;
+          lastUpdate = now;
+          port.postMessage({ type: 'progress', id: data.id });
+        };
+        const response = await verifiedFetch(data.resource, {
+          ...data.options, maxBytes: data.maxBytes, signal: controller.signal, onBytes, onProgress,
+        });
         if (controller.signal.aborted) return;
         // The caller rejects error statuses; avoid downloading their bodies.
         if (!response.ok) await response.body?.cancel().catch(() => {});
         const bytes = !response.ok ? new Uint8Array(0) : data.maxBytes > 0
-          ? await readCappedBytes(response, data.maxBytes)
+          ? await readCappedBytes(response, data.maxBytes, onBytes)
           : new Uint8Array(await response.arrayBuffer());
         if (controller.signal.aborted) return;
         port.postMessage({ type: 'result', id: data.id, status: response.status, statusText: response.statusText, bytes: bytes.buffer }, [bytes.buffer]);
@@ -79,7 +98,7 @@ export function connectVerifiedFetchWorker(worker, { startupTimeoutMs = 10000 } 
       for (const id of pending.keys()) finish(id, error);
     };
     const onError = (event) => stop(new Error(event.message || 'Verified retrieval worker failed'));
-    const verifiedFetch = (resource, { signal, maxBytes = 0, ...options } = {}) => new Promise((resolve, reject) => {
+    const verifiedFetch = (resource, { signal, maxBytes = 0, onBytes, onCacheMiss, ...options } = {}) => new Promise((resolve, reject) => {
       if (failure) return reject(failure);
       if (signal?.aborted) return reject(aborted());
       const id = ++nextId;
@@ -87,7 +106,7 @@ export function connectVerifiedFetchWorker(worker, { startupTimeoutMs = 10000 } 
         finish(id, aborted());
         try { worker.postMessage({ type: 'cancel', id }); } catch (error) { stop(error); }
       };
-      pending.set(id, { resolve, reject, cleanup: () => signal?.removeEventListener('abort', cancel) });
+      pending.set(id, { resolve, reject, onBytes, onCacheMiss, cleanup: () => signal?.removeEventListener('abort', cancel) });
       signal?.addEventListener('abort', cancel, { once: true });
       try { worker.postMessage({ type: 'fetch', id, resource: String(resource), maxBytes, options }); }
       catch (error) { finish(id, error); }
@@ -98,6 +117,10 @@ export function connectVerifiedFetchWorker(worker, { startupTimeoutMs = 10000 } 
         resolveReady({ verifiedFetch, disabled: false });
       } else if (data.type === 'init-error') {
         stop(decodeError(data.error));
+      } else if (data.type === 'cache-miss') {
+        pending.get(data.id)?.onCacheMiss?.();
+      } else if (data.type === 'progress') {
+        pending.get(data.id)?.onBytes?.();
       } else if (data.type === 'error') {
         finish(data.id, decodeError(data.error));
       } else if (data.type === 'result' && pending.has(data.id)) {

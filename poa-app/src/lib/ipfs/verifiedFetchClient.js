@@ -5,14 +5,27 @@ import { trustlessGateway } from '@helia/block-brokers';
 import { delegatedHTTPRouting, httpGatewayRouting } from '@helia/routers';
 import { IDBBlockstore } from 'blockstore-idb';
 import { IDBDatastore } from 'datastore-idb';
+import { readUnixfsFile } from '@/lib/ipfs/rawGateway';
+import { gatewayOrigin, verifyBlock } from '@/lib/ipfs/integrity';
+
+// The broker verifies network blocks. Recheck persistent storage on read too.
+class VerifiedBlockstore extends IDBBlockstore {
+  async *get(cid, options) {
+    for await (const bytes of super.get(cid, options)) {
+      await verifyBlock(cid, bytes);
+      yield bytes;
+    }
+  }
+}
 
 const TRUSTLESS_GATEWAYS = [
+  gatewayOrigin(),
   'https://trustless-gateway.link',
   'https://gateway.pinata.cloud',
-];
+].filter(Boolean);
 
 export async function createClient() {
-  const blockstore = new IDBBlockstore('poa-helia-blocks');
+  const blockstore = new VerifiedBlockstore('poa-helia-blocks');
   const datastore = new IDBDatastore('poa-helia-data');
   let libp2p;
   let helia;
@@ -44,7 +57,15 @@ export async function createClient() {
     await helia.start();
     // This entry point excludes the default WebRTC/Bitswap factory from the
     // dependency graph, while retaining UnixFS/IPLD verification and caching.
-    const verifiedFetch = await createVerifiedFetchWithHelia(helia);
+    const fetchRoot = await createVerifiedFetchWithHelia(helia);
+    const verifiedFetch = async (resource, { onBytes, ...options }) => {
+      const ref = resource.slice('ipfs://'.length);
+      if (!ref.includes('/')) return fetchRoot(resource, options);
+      // Resolve literal UnixFS paths, bypassing website redirects, IPNS
+      // resolution and directory indexes even if present in a verified DAG.
+      const bytes = await readUnixfsFile(helia.blockstore, ref, options.signal, options.maxBytes, onBytes);
+      return new Response(bytes);
+    };
     return { verifiedFetch, disabled: false };
   } catch (error) {
     // Release partially initialized resources before gateway-only fallback.

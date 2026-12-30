@@ -7,6 +7,7 @@ vi.mock('@zk-email/helpers/dist/dkim', () => ({ verifyDKIMSignature: mocks.verif
 vi.mock('@zk-email/helpers/dist/input-generators', () => ({ generateEmailVerifierInputsFromDKIMResult: mocks.inputs }));
 vi.mock('@/lib/zkemail/zkeyLoader', () => ({ loadZkey: mocks.load }));
 vi.mock('snarkjs', () => ({ groth16: { fullProve: mocks.prove } }));
+const wasmBytes = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
 const ADDRESS = `0x${'11'.repeat(20)}`;
 const header = `from:Alice <Alice@ACME.org>\r\nsubject:${buildCommand(ADDRESS)}\r\ndkim-signature:d=provider.net;`;
 const emlText = `From: Alice <Alice@ACME.org>\r\nSubject: ${buildCommand(ADDRESS)}\r\nDKIM-Signature: d=provider.net;\r\n\r\nMocked email`;
@@ -17,7 +18,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.verify.mockResolvedValue({ headers: new TextEncoder().encode(header) });
   mocks.inputs.mockImplementation(({ headers }) => ({ emailHeader: [...headers, ...new Array(1024 - headers.length).fill(0)].map(String), emailHeaderLength: '192' }));
-  mocks.load.mockResolvedValue({ zkey: 'offline key', wasmUrl: 'offline circuit' });
+  mocks.load.mockResolvedValue({ zkey: 'offline key', wasmBytes });
   vi.stubGlobal('fetch', () => { throw new Error('Network forbidden'); });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -31,6 +32,7 @@ describe('browser proof transport with canonical preparation', () => {
     expect(result.meta.fromEmail).toBe('Alice@ACME.org');
     expect(emailProofProjection(result.proof, version, ADDRESS).proof).toBe(result.proof);
     expect(mocks.inputs).toHaveBeenCalledWith(expect.any(Object), { ignoreBodyHashCheck: true, maxHeadersLength: 1024 });
+    expect(mocks.prove.mock.calls[0][1]).toBe(wasmBytes);
     const inputs = mocks.prove.mock.calls[0][0];
     expect(inputs.commandIndex).toBe(String(header.indexOf('Claim POP role')));
     expect(inputs.fromWindowIndex).toBe('0');
