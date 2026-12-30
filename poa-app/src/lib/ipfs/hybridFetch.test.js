@@ -312,11 +312,13 @@ describe('adaptive worker head start', () => {
 
 describe('verified race', () => {
   it.each([
-    ['https://gateway.pinata.cloud', ''],
-    ['https://mirror.example', 'https://mirror.example'],
-  ])('allows a seven-second first byte from %s after Graph fails', async (origin, configured) => {
+    ['https://gateway.pinata.cloud', '', ''],
+    ['https://mirror.example', 'https://mirror.example', ''],
+    ['https://static.example', '', 'https://static.example'],
+  ])('allows a seven-second first byte from %s when Graph fails', async (origin, configured, fileMirror) => {
     vi.useFakeTimers();
     vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', configured);
+    vi.stubEnv('NEXT_PUBLIC_IPFS_FILE_MIRROR', fileMirror);
     getVerifiedFetch.mockResolvedValue({ disabled: true });
     const resultBytes = new TextEncoder().encode(JSON_TEXT);
     let mirrorSignal;
@@ -367,11 +369,16 @@ describe('verified race', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(['stalled', 'delayed 503'])('reaches the last public raw gateway with %s mirrors', async (mode) => {
+  it.each([
+    ['stalled', ''],
+    ['stalled', 'https://static.example'],
+    ['delayed 503', ''],
+  ])('reaches the last public raw gateway with %s mirrors and static origin "%s"', async (mode, fileMirror) => {
     // Keep module loading outside the simulated network deadline.
     await import('@/lib/ipfs/rawGateway');
     vi.useFakeTimers();
     vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', 'https://mirror.example');
+    vi.stubEnv('NEXT_PUBLIC_IPFS_FILE_MIRROR', fileMirror);
     if (mode === 'stalled') getVerifiedFetch.mockReturnValue(new Promise(() => {}));
     else getVerifiedFetch.mockResolvedValue({ disabled: true });
     const stalled = [];

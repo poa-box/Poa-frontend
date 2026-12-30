@@ -74,6 +74,7 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
     }],
   ];
   const configured = gatewayOrigin();
+  const fileMirror = legacy ? gatewayOrigin(process.env.NEXT_PUBLIC_IPFS_FILE_MIRROR || '') : null;
   const pinata = 'https://gateway.pinata.cloud';
   const trustless = 'https://trustless-gateway.link';
   const publicGateways = ['https://ipfs.io', 'https://dweb.link'];
@@ -81,8 +82,7 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
   if (legacy) {
     // Static exports have whole files only. Never advertise their origin to
     // Helia or ask them for raw blocks, paths, or other CID layouts.
-    const mirror = gatewayOrigin(process.env.NEXT_PUBLIC_IPFS_FILE_MIRROR || '');
-    const fileOrigins = new Set([mirror, GRAPH_ORIGIN, configured, pinata, ...publicGateways]);
+    const fileOrigins = new Set([fileMirror, GRAPH_ORIGIN, configured, pinata, ...publicGateways]);
     for (const origin of fileOrigins) {
       if (!origin || origin === trustless) continue;
       const graph = origin === GRAPH_ORIGIN;
@@ -160,7 +160,7 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
       }
       const [[source, read, origin]] = sources.splice(index, 1);
       if (source === 'gateway') triedMirror = true;
-      const isMirror = source === 'gateway' && (origin === pinata || origin === configured);
+      const isMirror = source === 'gateway' && (origin === pinata || origin === configured || origin === fileMirror);
       const learnGraphHealth = source === 'graph' && !constrainedConnection();
       const startedAt = performance.now();
       if (learnGraphHealth) graphWaitingSince = startedAt;
