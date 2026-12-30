@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import {
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
+  rmSync, rmdirSync, statSync, writeFileSync,
+} from 'node:fs'
+import { isAbsolute, join, parse as parsePath, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
@@ -151,19 +154,26 @@ function parse(bytes) {
   try { return JSON.parse(bytes) } catch { throw Error('Invalid JSON') }
 }
 
+function checked(store, { cid: root, limit, exact }, bytes) {
+  if (bytes.length > limit || (exact && bytes.length !== limit)) throw Error('Unexpected size')
+  store.verify(root, bytes)
+  return bytes
+}
+
+function pinnedBytes(store, entry) {
+  if (!store.pinned(entry.cid)) throw Error('Missing recursive pin')
+  return checked(store, entry, store.read(entry.cid, entry.limit))
+}
+
 export async function obtain(store, entry, request = transport()) {
-  const { cid: root, limit, exact } = entry
-  function checked(bytes) {
-    if (bytes.length > limit || (exact && bytes.length !== limit)) throw Error('Unexpected size')
-    store.verify(root, bytes)
-    return bytes
-  }
-  if (store.pinned(root)) return checked(store.read(root, limit))
-  if (entry.manifestBytes) return checked(entry.manifestBytes)
+  const { cid: root, limit } = entry
+  const verify = bytes => checked(store, entry, bytes)
+  if (store.pinned(root)) return verify(store.read(root, limit))
+  if (entry.manifestBytes) return verify(entry.manifestBytes)
   try {
-    return checked(await request('https://api.thegraph.com/ipfs/api/v0/cat?arg=' + root, limit))
+    return verify(await request('https://api.thegraph.com/ipfs/api/v0/cat?arg=' + root, limit))
   } catch {
-    return checked(await request('https://gateway.pinata.cloud/ipfs/' + root, limit))
+    return verify(await request('https://gateway.pinata.cloud/ipfs/' + root, limit))
   }
 }
 
@@ -192,11 +202,60 @@ export async function replicate(store, entries, remote, request, log = console.l
   return failed
 }
 
-async function main([mode, ...args]) {
-  if (!['--dry-run', '--local', '--pinata'].includes(mode) || !args.length || args.length > 160) {
-    throw Error('Use --dry-run|--local|--pinata followed by --email or up to 160 approved CIDv0s')
+// Walk the supplied path before normalizing '..' so a link cannot be hidden by it.
+// Use a trusted, single-writer parent and keep the export outside the Kubo repo.
+function freshDirectory(path, repo) {
+  const { root } = parsePath(path)
+  let parent = root || process.cwd()
+  const parts = path.slice(root.length).split(sep).filter(Boolean)
+  const name = parts.pop()
+  if (!name || name === '.' || name === '..') throw Error('Expected a fresh export directory')
+  for (const part of parts) {
+    parent = join(parent, part)
+    if (!lstatSync(parent).isDirectory()) throw Error('Expected a directory without symlinks')
   }
-  const store = kubo(process.env.IPFS_PATH)
+  const repository = statSync(repo)
+  for (let dir = parent; ; dir = join(dir, '..')) {
+    const info = statSync(dir)
+    if (info.dev === repository.dev && info.ino === repository.ino) throw Error('Cannot export inside Kubo repository')
+    if (dir === join(dir, '..')) break
+  }
+  const directory = join(parent, name)
+  mkdirSync(directory, { mode: 0o700 })
+  return directory
+}
+
+function exportGateway(store, entries, path, repo) {
+  const directory = freshDirectory(path, repo)
+  let staging
+  try {
+    staging = mkdtempSync(join(directory, '.staging-'))
+    for (const entry of entries) {
+      try {
+        const bytes = pinnedBytes(store, entry)
+        writeFileSync(join(staging, entry.cid), bytes, { flag: 'wx' })
+      } catch (error) {
+        throw Error(entry.label + ' ' + entry.cid + ' failed: ' + error.message)
+      }
+    }
+    // Publish the entire verified route in one same-filesystem rename.
+    renameSync(staging, join(directory, 'ipfs'))
+  } catch (error) {
+    if (staging) rmSync(staging, { recursive: true, force: true })
+    rmdirSync(directory)
+    throw error
+  }
+}
+
+export async function main([mode, ...args], repo = process.env.IPFS_PATH, openStore = kubo) {
+  const exporting = mode === '--export'
+  const path = exporting && args.shift()
+  if ((!exporting && !['--dry-run', '--local', '--pinata'].includes(mode)) ||
+      (exporting && (!path || path.startsWith('-'))) || !args.length || args.length > 160) {
+    throw Error('Use --dry-run|--local|--pinata|--export DIR followed by --email or up to 160 approved CIDv0s')
+  }
+  const store = openStore(repo)
+  const manifest = exporting ? pinnedBytes : obtain
   const remote = mode === '--pinata' && pinata(process.env.PINATA_JWT, process.env.PINATA_GATEWAY)
   let entries
   if (args.length === 1 && args[0] === '--email') {
@@ -207,13 +266,13 @@ async function main([mode, ...args]) {
         throw Error('Review changed prover defaults before mirroring')
       }
       try {
-        manifests.set(root, await obtain(store, { cid: root, limit: 65536 }))
+        manifests.set(root, await manifest(store, { cid: root, limit: 65536 }))
       } catch (error) {
         throw Error(name + ' manifest ' + root + ' failed: ' + error.message)
       }
     }
     entries = inventory([...manifests.values()].map(parse))
-    if (mode !== '--dry-run') {
+    if (!exporting && mode !== '--dry-run') {
       for (const entry of entries) {
         if (manifests.has(entry.cid)) entry.manifestBytes = manifests.get(entry.cid)
       }
@@ -222,7 +281,10 @@ async function main([mode, ...args]) {
     entries = [...new Set(args.map(cid))].map(root => ({ cid: root, label: 'approved', limit: maxFile }))
   }
   if (mode === '--dry-run') console.log(JSON.stringify(entries, null, 2))
-  else if (await replicate(store, entries, remote)) process.exitCode = 1
+  else if (exporting) {
+    exportGateway(store, entries, path, repo)
+    console.log('exported', entries.length, 'verified files')
+  } else if (await replicate(store, entries, remote)) process.exitCode = 1
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -5,8 +5,7 @@ const getVerifiedFetch = vi.fn();
 vi.mock('./heliaClient', () => ({ getVerifiedFetch: () => getVerifiedFetch() }));
 vi.mock('./ipfsMetrics', () => ({ recordOutcome: vi.fn() }));
 
-const { hybridFetchBytes } = await import('./hybridFetch');
-const { ImageTooLargeError, MAX_AVATAR_IMAGE_BYTES } = await import('./imageBytes');
+let hybridFetchBytes, ImageTooLargeError, MAX_AVATAR_IMAGE_BYTES;
 
 const CID = 'QmWCc2B7zWRiyFNRSAVJn3cTReMHxrYat38j7b4hJbwKj1';
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -42,7 +41,11 @@ function streamed(payload, headers = {}) {
 
 let originalFetch;
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Simulate a fresh tab for every case, including the gateway health state.
+  vi.resetModules();
+  ({ hybridFetchBytes } = await import('./hybridFetch'));
+  ({ ImageTooLargeError, MAX_AVATAR_IMAGE_BYTES } = await import('./imageBytes'));
   originalFetch = globalThis.fetch;
   getVerifiedFetch.mockReset();
 });
@@ -309,11 +312,13 @@ describe('adaptive worker head start', () => {
 
 describe('verified race', () => {
   it.each([
-    ['https://gateway.pinata.cloud', ''],
-    ['https://mirror.example', 'https://mirror.example'],
-  ])('allows a seven-second first byte from %s after Graph fails', async (origin, configured) => {
+    ['https://gateway.pinata.cloud', '', ''],
+    ['https://mirror.example', 'https://mirror.example', ''],
+    ['https://static.example', '', 'https://static.example'],
+  ])('allows a seven-second first byte from %s when Graph fails', async (origin, configured, fileMirror) => {
     vi.useFakeTimers();
     vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', configured);
+    vi.stubEnv('NEXT_PUBLIC_IPFS_FILE_MIRROR', fileMirror);
     getVerifiedFetch.mockResolvedValue({ disabled: true });
     const resultBytes = new TextEncoder().encode(JSON_TEXT);
     let mirrorSignal;
@@ -364,11 +369,16 @@ describe('verified race', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(['stalled', 'delayed 503'])('reaches the last public raw gateway with %s mirrors', async (mode) => {
+  it.each([
+    ['stalled', ''],
+    ['stalled', 'https://static.example'],
+    ['delayed 503', ''],
+  ])('reaches the last public raw gateway with %s mirrors and static origin "%s"', async (mode, fileMirror) => {
     // Keep module loading outside the simulated network deadline.
     await import('@/lib/ipfs/rawGateway');
     vi.useFakeTimers();
     vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', 'https://mirror.example');
+    vi.stubEnv('NEXT_PUBLIC_IPFS_FILE_MIRROR', fileMirror);
     if (mode === 'stalled') getVerifiedFetch.mockReturnValue(new Promise(() => {}));
     else getVerifiedFetch.mockResolvedValue({ disabled: true });
     const stalled = [];
@@ -574,4 +584,176 @@ describe('verified race', () => {
     for (const [, { signal }] of globalThis.fetch.mock.calls) expect(signal.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+describe('Graph cooldown across roots', () => {
+  const graph = cid => `https://api.thegraph.com/ipfs/api/v0/cat?arg=${cid}`;
+  const mirror = cid => `https://mirror.example/ipfs/${cid}`;
+  const calls = () => globalThis.fetch.mock.calls.map(([url]) => url);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', 'https://mirror.example/');
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    globalThis.fetch = vi.fn(async url => new Response(url.includes(FILE) ? 'hello' : JSON_TEXT));
+  });
+
+  it.each([429, 503])('promotes a verified configured mirror after %i until expiry', async status => {
+    globalThis.fetch.mockResolvedValueOnce(new Response(null, { status }));
+    await hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(new TextDecoder().decode(await hybridFetchBytes(FILE))).toBe('hello');
+    await vi.advanceTimersByTimeAsync(1);
+    await hybridFetchBytes(JSON_CID);
+    expect(calls()).toEqual([graph(JSON_CID), mirror(JSON_CID), mirror(FILE), graph(JSON_CID)]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('learns when a fast mirror wins after a silent worker expires just before Graph', async () => {
+    getVerifiedFetch.mockReturnValue(new Promise(() => {}));
+    globalThis.fetch.mockImplementationOnce(() => new Promise(() => {}));
+    const first = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(2500);
+    await first;
+    expect(calls()).toEqual([graph(JSON_CID), mirror(JSON_CID)]);
+    const next = hybridFetchBytes(FILE);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(new TextDecoder().decode(await next)).toBe('hello');
+    expect(calls()).toEqual([graph(JSON_CID), mirror(JSON_CID), mirror(FILE)]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects corrupt mirror bytes and restores Graph after verified fallback success', async () => {
+    globalThis.fetch.mockResolvedValueOnce(new Response(null, { status: 502 }));
+    await hybridFetchBytes(JSON_CID);
+    globalThis.fetch.mockResolvedValueOnce(new Response('wrong'));
+    expect(new TextDecoder().decode(await hybridFetchBytes(FILE))).toBe('hello');
+    await hybridFetchBytes(JSON_CID);
+    expect(calls()).toEqual([graph(JSON_CID), mirror(JSON_CID), mirror(FILE), graph(FILE), graph(JSON_CID)]);
+  });
+
+  it('bypasses worker preference after a first-byte expiry, retaining both legs', async () => {
+    vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', 'https://api.thegraph.com');
+    let worker;
+    getVerifiedFetch.mockResolvedValue({
+      verifiedFetch: (_, options) => new Promise(resolve => {
+        worker = { ...options, respond: () => resolve(new Response(JSON_TEXT)) };
+        options.onCacheMiss();
+      }),
+    });
+    globalThis.fetch.mockImplementation(() => new Promise(() => {}));
+    const first = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(2000);
+    worker.onBytes();
+    await vi.advanceTimersByTimeAsync(649);
+    expect(calls()).toEqual([graph(JSON_CID)]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(globalThis.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    worker.respond();
+    await first;
+
+    const controller = new AbortController();
+    const next = hybridFetchBytes(FILE, { signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(149);
+    expect(calls()).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls()).toEqual([
+      graph(JSON_CID),
+      `https://gateway.pinata.cloud/ipfs/${JSON_CID}`,
+      `https://gateway.pinata.cloud/ipfs/${FILE}`,
+    ]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(calls()).toHaveLength(3);
+    expect(worker.signal.aborted).toBe(false);
+    controller.abort();
+    await expect(next).rejects.toMatchObject({ name: 'AbortError' });
+    expect(worker.signal.aborted).toBe(true);
+    expect(globalThis.fetch.mock.calls.every(([, { signal }]) => signal.aborted)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['404', 'size', 'integrity', 'saveData', '2g', 'partial'])(
+    'keeps Graph first after %s', async mode => {
+      vi.stubGlobal('navigator', { connection: { saveData: mode === 'saveData', effectiveType: mode } });
+      const responses = {
+        size: () => new Response('x'.repeat(100)),
+        integrity: () => new Response('wrong'),
+        partial: () => new Response(new ReadableStream({
+          start(controller) { controller.enqueue(new Uint8Array([1])); },
+        })),
+      };
+      globalThis.fetch.mockResolvedValueOnce(responses[mode]?.() ??
+        new Response(null, { status: mode === '404' ? 404 : 503 }));
+      if (mode === 'partial') globalThis.fetch.mockImplementationOnce(() => new Promise(() => {}));
+      const first = hybridFetchBytes(JSON_CID, { maxBytes: 32 });
+      if (mode === 'partial') await vi.advanceTimersByTimeAsync(2500);
+      await first;
+      vi.unstubAllGlobals();
+      await hybridFetchBytes(FILE);
+      expect(calls().at(-1)).toBe(graph(FILE));
+    },
+  );
+
+  it.each(['cancelled', 'superseded'])('ignores late 503 from a %s leg', async mode => {
+    let release;
+    globalThis.fetch.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const controller = new AbortController();
+    const first = hybridFetchBytes(JSON_CID, { signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(0);
+    if (mode === 'cancelled') {
+      controller.abort();
+      await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    } else {
+      await vi.advanceTimersByTimeAsync(400);
+      await first;
+    }
+    expect(globalThis.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    release(new Response(null, { status: 503 }));
+    await vi.advanceTimersByTimeAsync(0);
+    await hybridFetchBytes(FILE);
+    expect(calls().at(-1)).toBe(graph(FILE));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('static file mirror', () => {
+  const host = 'https://static.example';
+  beforeEach(() => {
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    vi.stubEnv('NEXT_PUBLIC_IPFS_FILE_MIRROR', host + '/');
+  });
+
+  it('uses an anonymous verified file before Graph when configured', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('hello'));
+    expect(new TextDecoder().decode(await hybridFetchBytes(FILE))).toBe('hello');
+    expect(globalThis.fetch).toHaveBeenCalledExactlyOnceWith(host + '/ipfs/' + FILE, expect.objectContaining({
+      credentials: 'omit', referrerPolicy: 'no-referrer',
+    }));
+  });
+
+  it('rejects a corrupt static file and retains the verified fallback', async () => {
+    globalThis.fetch = vi.fn(async url => new Response(url.startsWith(host) ? 'wrong' : 'hello'));
+    expect(new TextDecoder().decode(await hybridFetchBytes(FILE))).toBe('hello');
+    expect(globalThis.fetch.mock.calls.map(([url]) => url)).toEqual([
+      host + '/ipfs/' + FILE, 'https://api.thegraph.com/ipfs/api/v0/cat?arg=' + FILE,
+    ]);
+  });
+
+  it('never sends raw requests to a file-only origin', async () => {
+    globalThis.fetch = vi.fn(async url => url.includes('format=raw')
+      ? new Response(Buffer.from(blocks[FILE], 'base64')) : new Response(null, { status: 404 }));
+    for (const root of [FILE, ContentId.parse(FILE).toV1().toString()]) {
+      expect(new TextDecoder().decode(await hybridFetchBytes(root))).toBe('hello');
+    }
+    expect(globalThis.fetch.mock.calls.map(([url]) => url).filter(url => url.startsWith(host)))
+      .toEqual([host + '/ipfs/' + FILE]);
+  });
+
+  it.each(['http://static.example', 'https://user@static.example', 'https://static.example/path'])(
+    'ignores invalid or credentialed origins %s', async value => {
+      vi.stubEnv('NEXT_PUBLIC_IPFS_FILE_MIRROR', value);
+      globalThis.fetch = vi.fn(async () => new Response('hello'));
+      await hybridFetchBytes(FILE);
+      expect(globalThis.fetch.mock.calls[0][0]).toContain('https://api.thegraph.com/');
+    },
+  );
 });

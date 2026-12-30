@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useCallback, useRef, useEffect } from 'react';
 import { IPFSError, IPFSErrorCode, IPFSOperation } from '@/lib/errors/IPFSError';
-import { hybridFetchBytes } from '@/lib/ipfs/hybridFetch';
+import { fetchVerifiedFile } from '@/lib/ipfs/verifiedFileCache';
 import {
     MAX_AVATAR_IMAGE_BYTES,
     createObjectUrlRegistry,
@@ -112,13 +112,14 @@ export const IPFSprovider = ({ children }) => {
 
         const promise = (async () => {
             try {
-                const bytes = await hybridFetchBytes(validHash, { maxBytes: MAX_DOCUMENT_BYTES });
-                const stringData = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-                try {
-                    return JSON.parse(stringData);
-                } catch (parseError) {
-                    throw IPFSError.parseFailed(validHash, parseError);
-                }
+                return await fetchVerifiedFile(validHash, MAX_DOCUMENT_BYTES, bytes => {
+                    const stringData = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+                    try {
+                        return JSON.parse(stringData);
+                    } catch (parseError) {
+                        throw IPFSError.parseFailed(validHash, parseError);
+                    }
+                });
             } catch (error) {
                 if (error instanceof IPFSError) throw error;
                 throw IPFSError.fetchFailed(validHash, error);
@@ -165,17 +166,16 @@ export const IPFSprovider = ({ children }) => {
                 // so cap the download before buffering and only render bytes that
                 // really are one of the formats the upload path accepts. The old
                 // code labelled every payload image/png regardless of content.
-                const bytes = await hybridFetchBytes(validHash, {
-                    maxBytes: MAX_AVATAR_IMAGE_BYTES,
+                return await fetchVerifiedFile(validHash, MAX_AVATAR_IMAGE_BYTES, bytes => {
+                    const mimeType = detectImageMimeType(bytes);
+                    if (!mimeType) {
+                        throw new Error(
+                            `IPFS content ${validHash} is not a PNG/JPEG/GIF/WebP image`
+                        );
+                    }
+                    const blob = new Blob([bytes], { type: mimeType });
+                    return objectUrlsRef.current.create(validHash, blob);
                 });
-                const mimeType = detectImageMimeType(bytes);
-                if (!mimeType) {
-                    throw new Error(
-                        `IPFS content ${validHash} is not a PNG/JPEG/GIF/WebP image`
-                    );
-                }
-                const blob = new Blob([bytes], { type: mimeType });
-                return objectUrlsRef.current.create(validHash, blob);
             } catch (error) {
                 if (error instanceof IPFSError) throw error;
                 throw new IPFSError(

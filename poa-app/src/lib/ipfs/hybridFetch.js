@@ -5,7 +5,7 @@ import { gatewayOrigin, isValidIpfsCid, legacyRoot, warmLegacyLeaf } from '@/lib
 
 const HEDGE_DELAY_MS = 400;
 // After a confirmed cache miss, allow a fast block request (~100 ms in
-// browser replays) to finish before also asking The Graph for the file.
+// browser replays) to finish before also asking for the whole file.
 const CACHE_MISS_GRACE_MS = 150;
 // If a worker still wins an accelerated race, avoid repeatedly issuing
 // redundant requests during the same burst of reads. No CIDs are stored.
@@ -18,12 +18,33 @@ const FETCH_TIMEOUT_MS = 20000;
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
 const GRAPH_CAT = 'https://api.thegraph.com/ipfs/api/v0/cat';
 
+// One tab-local observation, independent of the worker and content being read.
+const GRAPH_COOLDOWN_MS = 15_000;
+const GRAPH_ORIGIN = new URL(GRAPH_CAT).origin;
+let graphCooldownUntil = 0;
+
+function constrainedConnection() {
+  const connection = globalThis.navigator?.connection;
+  return connection?.saveData || ['slow-2g', '2g'].includes(connection?.effectiveType);
+}
+
+function preferMirror() {
+  return performance.now() < graphCooldownUntil && !constrainedConnection();
+}
+
+class GatewayHttpError extends Error {
+  constructor(status) {
+    super(`IPFS gateway returned HTTP ${status}`);
+    this.unavailable = status === 429 || (status >= 500 && status < 600);
+  }
+}
+
 async function fileFetch(url, cid, signal, maxBytes, onBytes) {
   warmLegacyLeaf();
-  const res = await fetch(url, { signal });
+  const res = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
   if (res.status !== 200) {
     void res.body?.cancel().catch(() => {});
-    throw new Error(`IPFS gateway returned HTTP ${res.status}`);
+    throw new GatewayHttpError(res.status);
   }
   const bytes = await readCappedBytes(res, maxBytes, onBytes);
   if (await legacyRoot(bytes, signal) !== cid) throw new Error('IPFS file integrity check failed');
@@ -52,17 +73,21 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
       return readCappedBytes(res, maxBytes, onBytes);
     }],
   ];
-  if (legacy) sources.push(['graph', (signal, onBytes) => fileFetch(`${GRAPH_CAT}?arg=${cid}`, cid, signal, maxBytes, onBytes)]);
   const configured = gatewayOrigin();
+  const fileMirror = legacy ? gatewayOrigin(process.env.NEXT_PUBLIC_IPFS_FILE_MIRROR || '') : null;
   const pinata = 'https://gateway.pinata.cloud';
   const trustless = 'https://trustless-gateway.link';
   const publicGateways = ['https://ipfs.io', 'https://dweb.link'];
-  const fileOrigins = new Set([configured, pinata, ...publicGateways]);
   const rawOrigins = new Set([configured, trustless, pinata, ...publicGateways]);
   if (legacy) {
+    // Static exports have whole files only. Never advertise their origin to
+    // Helia or ask them for raw blocks, paths, or other CID layouts.
+    const fileOrigins = new Set([fileMirror, GRAPH_ORIGIN, configured, pinata, ...publicGateways]);
     for (const origin of fileOrigins) {
       if (!origin || origin === trustless) continue;
-      sources.push(['gateway', (signal, onBytes) => fileFetch(`${origin}/ipfs/${cid}`, cid, signal, maxBytes, onBytes), origin]);
+      const graph = origin === GRAPH_ORIGIN;
+      const url = graph ? `${GRAPH_CAT}?arg=${cid}` : `${origin}/ipfs/${cid}`;
+      sources.push([graph ? 'graph' : 'gateway', (signal, onBytes) => fileFetch(url, cid, signal, maxBytes, onBytes), origin]);
     }
   }
   for (const origin of rawOrigins) {
@@ -79,6 +104,8 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
     let hedge;
     let earlyHedge;
     let racedEarly = false;
+    let triedMirror = false;
+    let graphWaitingSince;
     let settled = false;
     let failure;
     const deadline = setTimeout(() => finish(new DOMException('IPFS retrieval timed out', 'TimeoutError')), FETCH_TIMEOUT_MS);
@@ -97,6 +124,13 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
         controller.abort();
       }
       active.clear();
+      // A worker can time out first. A verified mirror can then finish just
+      // before Graph's own timeout. Learn from that prolonged wait too, but
+      // never from normal cancellation or a response already streaming.
+      if (source === 'gateway' && graphWaitingSince != null && !constrainedConnection() &&
+          performance.now() - graphWaitingSince >= IDLE_TIMEOUT_MS - HEDGE_DELAY_MS) {
+        graphCooldownUntil = performance.now() + GRAPH_COOLDOWN_MS;
+      }
       if (source === 'worker' && racedEarly) {
         preferWorkerUntil.set(worker, performance.now() + WORKER_PREFERENCE_MS);
       }
@@ -115,17 +149,32 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
       }
       // Keep the other slot available for independent routes. Retry a mirror
       // as raw blocks only after its file request fails or stalls.
-      const index = sources.findIndex(([, , origin]) => !activeOrigins.has(origin));
+      const available = ([, , origin]) => !activeOrigins.has(origin);
+      let index = sources.findIndex(available);
       if (index < 0) return;
+      // Promote just one independent file mirror. Graph remains next in
+      // line if that mirror fails or needs a hedge.
+      if (!triedMirror && sources[index][0] === 'graph' && preferMirror()) {
+        const mirrorIndex = sources.findIndex(leg => leg[0] === 'gateway' && available(leg));
+        if (mirrorIndex >= 0) index = mirrorIndex;
+      }
       const [[source, read, origin]] = sources.splice(index, 1);
-      const isMirror = origin && (origin === pinata || origin === configured);
+      if (source === 'gateway') triedMirror = true;
+      const isMirror = source === 'gateway' && (origin === pinata || origin === configured || origin === fileMirror);
+      const learnGraphHealth = source === 'graph' && !constrainedConnection();
       const startedAt = performance.now();
+      if (learnGraphHealth) graphWaitingSince = startedAt;
       if (origin) activeOrigins.add(origin);
       const controller = new AbortController();
       // Expire even an unresponsive worker startup or fetch that ignores abort.
       // A late result must never win or free another slot.
-      function fail(error) {
+      function fail(error, firstByteTimeout = false) {
         if (!active.has(controller)) return;
+        if (source === 'graph') graphWaitingSince = undefined;
+        if (learnGraphHealth && !constrainedConnection() &&
+            (firstByteTimeout || (error instanceof GatewayHttpError && error.unavailable))) {
+          graphCooldownUntil = performance.now() + GRAPH_COOLDOWN_MS;
+        }
         clearTimeout(active.get(controller));
         active.delete(controller);
         activeOrigins.delete(origin);
@@ -144,25 +193,25 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
         if (controller.signal.aborted) return;
         clearTimeout(active.get(controller));
         active.set(controller, setTimeout(() => {
-          fail(new DOMException('IPFS source stalled', 'TimeoutError'));
+          fail(new DOMException('IPFS source stalled', 'TimeoutError'), !receivedBytes);
         }, ms));
       }
       // Keep the original timer as a backstop for slow startup, unsupported
-      // workers and stalled streams. Only shorten the first worker → Graph
+      // workers and stalled streams. Only shorten the first worker → file
       // race. A miss is a timing hint, never proof of download progress.
       let receivedBytes = false;
       const onCacheMiss = () => {
         if (!legacy || receivedBytes || controller.signal.aborted || active.size !== 1 || earlyHedge != null) return;
-        const connection = globalThis.navigator?.connection;
-        if (connection?.saveData || ['slow-2g', '2g'].includes(connection?.effectiveType)) return;
+        if (constrainedConnection()) return;
         earlyHedge = setTimeout(() => {
           // A concurrent read may have completed while this one was waiting.
-          if (performance.now() < (preferWorkerUntil.get(worker) ?? 0)) return;
+          if (!preferMirror() && performance.now() < (preferWorkerUntil.get(worker) ?? 0)) return;
           racedEarly = true;
           void startNext();
         }, CACHE_MISS_GRACE_MS);
       };
       const onBytes = () => {
+        if (source === 'graph') graphWaitingSince = undefined;
         if (!receivedBytes && earlyHedge != null) clearTimeout(earlyHedge);
         receivedBytes = true;
         armTimeout(IDLE_TIMEOUT_MS);
@@ -174,6 +223,7 @@ export async function hybridFetchBytes(cid, { maxBytes = DEFAULT_MAX_BYTES, sign
       try {
         const bytes = await read(controller.signal, onBytes, onCacheMiss);
         if (controller.signal.aborted) return;
+        if (source === 'graph') graphCooldownUntil = 0;
         finish(null, source, bytes);
       } catch (error) {
         fail(error);
