@@ -60,13 +60,34 @@ describe('frontend cleanup regressions', () => {
     await act(async () => observed.handlePollClick({ id: 'poll-1' }));
     expect(state.router.push).toHaveBeenCalledWith({ pathname: '/votes', query: {
       org: 'Test6', userDAO: 'Test6', q: 'budget', chainId: '100', poll: 'poll-1',
-    } }, undefined, { shallow: true });
+    } }, undefined, { shallow: true, scroll: false });
     state.router.query = { ...state.router.query, poll: 'poll-1' };
     await act(async () => observed.onDetailClose());
     expect(state.router.replace).toHaveBeenCalledWith({ pathname: '/votes', query: {
       org: 'Test6', q: 'budget', chainId: '100',
-    } }, undefined, { shallow: true });
+    } }, undefined, { shallow: true, scroll: false });
     expect(observed.isDetailOpen).toBe(false);
+  });
+  it('closes the vote when going Back and reopens it on Forward without pushing new history', async () => {
+    const poll = { id: 'poll-1', title: 'Spring budget' };
+    const render = () => host.render(<NotificationProvider><Navigation /></NotificationProvider>);
+    completed.push(poll);
+    try {
+      await render();
+      state.router.query.poll = poll.id;
+      await render();
+      expect(observed.isDetailOpen).toBe(true);
+      delete state.router.query.poll;
+      await render();
+      expect(observed.isDetailOpen).toBe(false);
+      state.router.query.poll = poll.id;
+      await render();
+      expect(observed.isDetailOpen).toBe(true);
+      expect(state.router.push).not.toHaveBeenCalled();
+      expect(state.router.replace).not.toHaveBeenCalled();
+    } finally {
+      completed.pop();
+    }
   });
   it('removes selectable old matches during the next debounce and ignores a late response', async () => {
     vi.useFakeTimers();

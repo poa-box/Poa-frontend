@@ -5,7 +5,7 @@
  */
 
 import SEOHead from '@/components/common/SEOHead';
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Box,
   Container,
@@ -17,30 +17,25 @@ import {
   Card,
   CardBody,
   Grid,
-  Badge,
   IconButton,
   Tooltip,
   Skeleton,
   Button,
   Icon,
-  useToast,
   useColorModeValue,
 } from '@chakra-ui/react';
-import { CopyIcon, CheckIcon } from '@chakra-ui/icons';
 import { FiGithub, FiTwitter, FiGlobe } from 'react-icons/fi';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import Navbar from '@/components/landing/Navbar';
 import { usePublicProfile, useProfileMemberships } from '@/features/application/pages/publicProfileReads';
 import { filterUserOrgsForViewedProfile } from '@/util/profileOrgFilter';
+import CopyAddressButton from '@/components/profile/CopyAddressButton';
 import UserOrgCard from '@/components/profile/UserOrgCard';
 import useIpfsImage from '@/hooks/useIpfsImage';
 
 const PublicProfilePage = () => {
   const router = useRouter();
-  const toast = useToast();
-
-  const [copiedAddress, setCopiedAddress] = useState(false);
 
   const bgGradient = useColorModeValue(
     'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
@@ -56,15 +51,6 @@ const PublicProfilePage = () => {
   const { organizations, isLoading: orgsLoading, isComplete: orgsComplete, isUnavailable: orgsUnavailable, refetch: refetchOrgs } = useProfileMemberships(profile?.address);
 
   const visibleOrganizations = filterUserOrgsForViewedProfile(organizations, username);
-
-  const handleCopyAddress = () => {
-    if (profile?.address) {
-      navigator.clipboard.writeText(profile.address);
-      setCopiedAddress(true);
-      toast({ title: 'Address copied!', status: 'success', duration: 2000 });
-      setTimeout(() => setCopiedAddress(false), 2000);
-    }
-  };
 
   const formatAddress = (addr) => {
     if (!addr) return '';
@@ -142,16 +128,7 @@ const PublicProfilePage = () => {
                       <Text color={subtextColor} fontFamily="mono" fontSize="sm">
                         {formatAddress(profile?.address)}
                       </Text>
-                      <Tooltip label={copiedAddress ? 'Copied!' : 'Copy address'}>
-                        <IconButton
-                          icon={copiedAddress ? <CheckIcon /> : <CopyIcon />}
-                          aria-label="Copy address"
-                          size="xs"
-                          variant="ghost"
-                          onClick={handleCopyAddress}
-                          colorScheme={copiedAddress ? 'green' : 'gray'}
-                        />
-                      </Tooltip>
+                      <CopyAddressButton address={profile?.address} />
                     </HStack>
 
                     {/* Bio */}
@@ -223,13 +200,13 @@ const PublicProfilePage = () => {
                       <Heading size="md" color={textColor}>
                         Organizations
                       </Heading>
-                      <Badge colorScheme="purple" fontSize="md" px={3} py={1} borderRadius="full">
-                        {orgsComplete ? visibleOrganizations.length : 'Unavailable'}
-                      </Badge>
+                      <Text role="status" fontWeight="medium" color={textColor}>
+                        {orgsLoading ? 'Loading…' : orgsComplete ? visibleOrganizations.length : 'Unavailable'}
+                      </Text>
                     </HStack>
 
-                    {orgsUnavailable && <HStack><Text role="status" color={subtextColor}>Some organizations are unavailable.</Text><Button onClick={refetchOrgs}>Try again</Button></HStack>}
-                    {orgsLoading && <Skeleton height="60px" width="100%" />}
+                    {!orgsLoading && orgsUnavailable && <HStack><Text role="status" color={subtextColor}>Some organizations are unavailable.</Text><Button onClick={refetchOrgs}>Try again</Button></HStack>}
+                    {orgsLoading && visibleOrganizations.length === 0 && <Skeleton height="60px" width="100%" />}
                     {visibleOrganizations.length === 0 && orgsComplete ? (
                       <Text color={subtextColor} textAlign="center" py={4}>
                         Not a member of any organizations yet.

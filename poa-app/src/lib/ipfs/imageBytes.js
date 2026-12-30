@@ -263,6 +263,11 @@ export function createObjectUrlRegistry({
   };
 
   return {
+    /** Already decoded during this provider's lifetime, never a revoked URL. */
+    peek(key) {
+      return urls.get(key) || null;
+    },
+
     /** Create and track an object URL for `key`, evicting the oldest if needed. */
     create(key, blob) {
       const existing = urls.get(key);

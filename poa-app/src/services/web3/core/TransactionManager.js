@@ -8,7 +8,10 @@ import { unknownSubmissionError, reconcileUserOperationSubmission } from '@/serv
 import { managerIntentKey, snapshotCallValue, snapshotExecutionArguments, assertBeforeSend } from '@/services/web3/core/managerSubmissionScope';
 import { installManagerLifecycle } from '@/services/web3/core/managerLifecycle';
 import { parseError } from '@/lib/errors';
-import { createGasOptions, getNetworkByChainId } from '@/config';
+// The shared provider imports this manager before a member opens a ballot.
+// Keep governance proposal builders out of that initial download.
+import { createGasOptions } from '@/config/gas';
+import { getNetworkByChainId } from '@/config/networks';
 import { BigNumber } from 'ethers';
 import { guardedRpcSigner } from '@poa-box/core/browser/wallet';
 

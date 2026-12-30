@@ -1,11 +1,7 @@
+import PageRecovery from '@/components/shared/PageRecovery';
+
 function Error({ statusCode }) {
-  return (
-    <p>
-      {statusCode
-        ? `An error ${statusCode} occurred on server`
-        : "An error occurred on client"}
-    </p>
-  );
+  return <PageRecovery statusCode={statusCode} />;
 }
 
 Error.seo = {

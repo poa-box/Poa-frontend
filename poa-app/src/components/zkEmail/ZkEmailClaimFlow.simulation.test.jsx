@@ -15,7 +15,7 @@ import { ACCOUNT, OTHER, MODULE, REGISTRY, FACTORY, ORG, HASH, TX, ZERO, EMAIL_R
   credential, deliveredMail, invitationFixture, simulatedProofResult, exactOperationReceipt } from '@/test/zkemail/emailHostFixture';
 
 const f = vi.hoisted(() => ({ auth: {}, po: {}, chain: {}, service: null, list: null, client: {}, bundler: {},
-  summary: {}, graphUsername: '', proofVersion: 'v2', switchChain: vi.fn(), fetchDoc: vi.fn(), tx: vi.fn(),
+  prefetch: vi.fn(), summary: {}, graphUsername: '', proofVersion: 'v2', switchChain: vi.fn(), fetchDoc: vi.fn(), tx: vi.fn(),
   verify: vi.fn(), inputs: vi.fn(), load: vi.fn(), prove: vi.fn(), create: vi.fn(), signRegistration: vi.fn(),
   signOp: vi.fn(), activate: vi.fn(), emit: vi.fn(), join: vi.fn(), query: vi.fn(), push: vi.fn(), addNotification: vi.fn(), updateNotification: vi.fn() }));
 vi.hoisted(() => {
@@ -52,11 +52,13 @@ vi.mock('@apollo/client', async original => ({ ...await original(), useQuery: ()
 } }) }));
 vi.mock('@/util/apolloClient', () => ({ getClient: () => ({ query: f.query }) }));
 vi.mock('@/hooks/useZkEmailInviteSummary', async original => ({ ...await original(), useZkEmailInviteSummary: () => f.summary }));
+vi.mock('next/link', () => ({ default: ({ children }) => children }));
 vi.mock('next/router', () => ({ useRouter: () => ({ push: f.push }) }));
 vi.mock('@/components/common/WalletActionButton', () => ({ default: () => null }));
 vi.mock('@/components/passkey/SignInModal', () => ({ default: () => null }));
 vi.mock('@zk-email/helpers/dist/dkim', () => ({ verifyDKIMSignature: f.verify }));
 vi.mock('@zk-email/helpers/dist/input-generators', () => ({ generateEmailVerifierInputsFromDKIMResult: f.inputs }));
+vi.mock('@/lib/zkemail/prover', async original => ({ ...await original(), prefetchCircuitArtifacts: f.prefetch }));
 vi.mock('@/lib/zkemail/zkeyLoader', () => ({ loadZkey: f.load, prefetchZkey: vi.fn() }));
 vi.mock('snarkjs', () => ({ groth16: { fullProve: f.prove } }));
 vi.mock('@/services/web3/passkey/passkeyCreate', () => ({ createPasskeyCredential: f.create }));
@@ -69,7 +71,7 @@ const render = () => host.render(<ZkEmailClaimFlow />);
 const flush = async () => act(async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); });
 const tick = async ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const text = () => host.container.textContent;
-const confetti = () => host.nodes().find(node => node.attributes['aria-hidden'] === 'true');
+const confetti = () => host.nodes().find(node => node.attributes['data-component'] === 'Box' && node.attributes['aria-hidden'] === 'true');
 const fileInput = () => host.nodes().find(node => node.tagName === 'INPUT' && host.props(node)?.hidden);
 const pick = async (eml = deliveredMail(), name = 'claim.eml', custom) => {
   const target = { files: [custom || { name, arrayBuffer: async () => Uint8Array.from(eml, c => c.charCodeAt(0)).buffer }], value: name };
@@ -179,7 +181,7 @@ describe('mounted email UI → actual claim hook → actual core/prover adapters
     await render();
     let picking;
     await act(async () => { picking = host.props(fileInput()).onChange({ target: { files: [{ name: 'claim.eml', arrayBuffer: async () => new TextEncoder().encode(deliveredMail()).buffer }], value: '' } }); for (let i = 0; i < 40; i++) await Promise.resolve(); });
-    expect(text()).toContain('Computing your proof'); expect(f.tx).not.toHaveBeenCalled();
+    expect(text()).toContain('Verifying your email'); expect(f.tx).not.toHaveBeenCalled();
     await act(async () => { proof.resolve(simulatedProofResult(f.inputs.mock.results[0].value, f.list, 'v2')); await picking; });
     expect(text()).toContain('Email verified'); expect(f.tx).not.toHaveBeenCalled();
     await clickFinish();
@@ -289,6 +291,47 @@ describe('actual inbox/manual lifecycle with mounted hook', () => {
     await pick(); expect(text()).toContain('Email verified'); await clickFinish(); expect(text()).toContain('Welcome');
   });
 
+  it.each([
+    ['mixed list', 1, true, false, null],
+    ['reduced data', 0, true, true, null],
+    ['specific addresses only', 1, false, false, 'email'],
+    ['domain only', 0, true, false, 'domain'],
+  ])('warms only the correct file on explicit compose for %s', async (_name, emailCount, domain, saveData, expected) => {
+    navigator.connection = { saveData };
+    f.summary.emailCount = emailCount;
+    if (!domain) f.summary.domains = [];
+    await render();
+    expect(f.prefetch).not.toHaveBeenCalled();
+    const compose = host.nodes().find(node => node.tagName === 'A' && node.textContent.includes('Open my mail app'));
+    const gmail = host.nodes().find(node => node.tagName === 'A' && node.textContent.includes('Open Gmail'));
+    const draft = new URL(host.props(compose).href);
+    const web = new URL(host.props(gmail).href);
+    expect(draft.pathname).toBe('claim@example.test');
+    expect(web.searchParams.get('to')).toBe(draft.pathname);
+    expect(web.searchParams.get('su')).toBe(draft.searchParams.get('subject'));
+    expect(web.searchParams.get('su')).toContain(ACCOUNT);
+    await host.click(compose);
+    if (expected) expect(f.prefetch).toHaveBeenCalledExactlyOnceWith(expected);
+    else expect(f.prefetch).not.toHaveBeenCalled();
+    expect(f.prove).not.toHaveBeenCalled();
+    expect(f.tx).not.toHaveBeenCalled();
+  });
+
+  it('slows down an idle inbox while keeping manual verification available', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 404 });
+    await render();
+    await tick(30_000);
+    const early = fetchMock.mock.calls.length;
+    expect(early).toBe(16);
+    await tick(90_000);
+    expect(fetchMock.mock.calls.length - early).toBe(18);
+    await tick(60_000);
+    expect(fetchMock.mock.calls.length - early).toBe(24);
+    await pick();
+    expect(text()).toContain('Email verified');
+    expect(f.tx).not.toHaveBeenCalled();
+  });
+
   it('bounds a hanging request and the 10-minute window, then Keep watching starts a fresh window', async () => {
     fetchMock.mockImplementation(() => new Promise(() => {}));
     await render(); await tick(10_000);
@@ -379,7 +422,10 @@ const asNewAccount = () => {
 };
 const createAccount = async () => {
   const input = host.nodes().find(node => node.tagName === 'INPUT' && !host.props(node)?.hidden);
-  await host.change(input, 'member'); await host.click(host.button('Create passkey & continue'));
+  await host.change(input, 'member');
+  expect(host.button('Create passkey & continue').disabled).toBe(false);
+  const form = host.nodes().find(node => node.tagName === 'FORM');
+  await act(async () => { await host.props(form).onSubmit({ preventDefault() {} }); });
 };
 
 describe('new-account actual onboarding/journal/core simulation', () => {

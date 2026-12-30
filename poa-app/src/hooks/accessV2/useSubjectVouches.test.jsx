@@ -42,9 +42,22 @@ describe('first vouch for a fresh target', () => {
   f.evidence.snapshot.data.memberships.push({ user: USER, subject: { subjectId: '7' }, vouchEpoch: '2', vouchCount: '0' });
   await render(); expect(f.result.vouchGate.can).toBe(true); expect(f.reader.readEffectiveVouchCount).not.toHaveBeenCalled();
  });
- it('keeps an unavailable counter unknown and the vouch disabled', async () => {
-  f.reader.readEffectiveVouchCount.mockRejectedValue(new Error('Read unavailable')); await render();
+ it('distinguishes a failed counter from a pending one and retries only that read', async () => {
+  const current = deferred();
+  f.evidence.refetch = vi.fn();
+  f.reader.readEffectiveVouchCount.mockRejectedValueOnce(new Error('Read unavailable')).mockReturnValueOnce(current.promise);
+  await render();
   expect(f.result.progress.known).toBe(false); expect(f.result.vouchGate.can).toBe(false);
+  expect(f.result.checking).toBe(false);
+  await act(async () => { f.result.retryVouches(); });
+  expect(f.result.checking).toBe(true);
+  expect(f.result.progress.count).toBeNull();
+  expect(f.result.vouchGate.can).toBe(false);
+  await act(async () => { current.resolve(countFact()); });
+  expect(f.result.checking).toBe(false);
+  expect(f.result.progress).toMatchObject({ known: true, count: 0 });
+  expect(f.reader.readEffectiveVouchCount).toHaveBeenCalledTimes(2);
+  expect(f.evidence.refetch).not.toHaveBeenCalled();
  });
  it.each(['account','contract','chainId','block','indexed','method'])('rejects a returned counter with mismatched %s', async field => {
   const bad = { account: VIEWER, contract: VIEWER, chainId: 42161, block: { ...source.block, hash: `0x${'cd'.repeat(32)}` }, indexed: true, method: 'indexed-count' };

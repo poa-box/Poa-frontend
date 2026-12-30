@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countdownFigure, lifecycleVariant, turnoutInputs } from './votingDisplay';
+import { countdownFigure, lifecycleVariant, turnoutInputs, leadingOption } from '@/components/voting/votingDisplay';
 import { outcomeProblem, outcomeHeadline, confirmedWinningOption, turnoutCopy, PRIOR_RULES_NOTE } from '@/config/votingVocabulary';
 
 // Fixed clock — these helpers take `now` explicitly so a card can tick.
@@ -233,4 +233,13 @@ describe('turnoutInputs — settled tracks the on-chain status, not the deadline
     expect(turnoutInputs({ ...proposal, isOngoing: false, isValid: null }, 24).hasResult).toBe(false);
     expect(turnoutInputs({ ...proposal, isOngoing: false, wasExecuted: true, isValid: null }, 24).hasResult).toBe(true);
   });
+});
+
+it('only presents a single, positive provisional leader', () => {
+  const leader = (...values) => leadingOption({ options: values.map(percentage => ({ percentage })) });
+  expect(leader(0, 0)).toBeNull();
+  expect(leader(20, 40, 40)).toBeNull();
+  expect(leader(30, 30, 40)?.index).toBe(2);
+  expect(leader(45, 45, 10)).toBeNull();
+  expect(leader(null, null)).toBeNull();
 });

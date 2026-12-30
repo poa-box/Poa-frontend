@@ -21,7 +21,7 @@ export function executionStatus(p = {}) {
       key: 'applied',
       label: 'Decision Applied',
       colorScheme: 'green',
-      explain: "The winning option's action was applied on-chain.",
+      explain: "The organization carried out the winning action.",
       canRetry: false,
     };
   }
@@ -46,7 +46,7 @@ export function executionStatus(p = {}) {
       // 0x5c0dee5d0000…". Decode it: the outer wrapper is always `Executor.CallFailed`, and the
       // cause is the inner revert. Falls back to the short selector, then to the generic line.
       explain: describeExecutionFailure(p.executionError)
-        || "The winning option's on-chain action failed to run — it can be retried.",
+        || "The winning action failed. It can be retried.",
       canRetry: true,
     };
   }
@@ -64,7 +64,7 @@ export function executionStatus(p = {}) {
       key: 'signal',
       label: 'Signal vote',
       colorScheme: 'blue',
-      explain: 'This was a sentiment check with no on-chain action.',
+      explain: 'This vote recorded a preference without making a change.',
       canRetry: false,
     };
   }

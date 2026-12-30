@@ -1,38 +1,34 @@
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useTour } from '@/features/tour';
-import {
-  Box,
-  VStack,
-  Grid,
-  GridItem,
-  Text,
-  Center,
-  useDisclosure,
-  usePrefersReducedMotion,
-} from '@chakra-ui/react';
+import { Center, useDisclosure, usePrefersReducedMotion } from '@chakra-ui/react';
+import { FiPlus } from 'react-icons/fi';
+import styles from '@/components/treasury/Treasury.module.css';
 import CommunityLoadingState from "@/components/shared/CommunityLoadingState";
 import { useRouter } from 'next/router';
 import { useQuery } from '@apollo/client';
 import { getClient } from '@/util/apolloClient';
+import { useAuth } from '@/context/authState';
+import { notificationIdentity } from '@/hooks/transactionNotificationLifecycle';
 import { usePOContext } from '@/context/POContext';
 import { useVoteCreateGate } from '@/hooks/useVoteCreateGate';
 import { useOrgName } from '@/hooks/useOrgName';
+import { useTransactionWithNotification } from '@/hooks/useTransactionWithNotification';
 import { useRefreshSubscription, RefreshEvent } from '@/context/RefreshContext';
 import Navbar from '@/templateComponents/studentOrgDAO/NavBar';
 import { FETCH_INFRASTRUCTURE_ADDRESSES } from '@/util/queries';
 import { useTreasuryReadQueries } from '@/hooks/useTreasuryReadQueries';
-import { getBountyTokenOptions, getTokenByAddress } from '@/util/tokens';
+import { getBountyTokenOptions, getTokenByAddress, hasBounty } from '@/util/tokens';
 import { committedBountiesByToken, bountyShortfall } from '@/util/bountyFunding';
 import { formatTokenAmount } from '@/util/formatToken';
 import { createPublicClientForChain } from '@/services/web3/utils/publicChainClient';
-import TreasuryHeader from './TreasuryHeader';
-import TokenBalancesGrid from './TokenBalancesGrid';
-import CurrentDistributions from './CurrentDistributions';
-import HistoricalOverview from './HistoricalOverview';
-import ActivityFeed from './ActivityFeed';
-import GasPoolSection from './GasPoolSection';
-import { SectionHeader, LEDGER_GLASS, Rise, flashRing } from './treasuryStyles';
+import TreasuryHeader from '@/components/treasury/TreasuryHeader';
+import TokenBalancesGrid from '@/components/treasury/TokenBalancesGrid';
+import CurrentDistributions from '@/components/treasury/CurrentDistributions';
+import HistoricalOverview from '@/components/treasury/HistoricalOverview';
+import ActivityFeed from '@/components/treasury/ActivityFeed';
+import GasPoolSection from '@/components/treasury/GasPoolSection';
+import { SectionHeader } from '@/components/treasury/treasuryStyles';
 import { useOrgTheme } from '@/hooks/useOrgTheme';
 import { useOrgGate } from '@/components/shared/OrgDeadEnd';
 
@@ -42,17 +38,6 @@ const ParticipationTokenModal = dynamic(() => import('@/components/treasury/Part
 const DepositModal = dynamic(() => import('@/components/treasury/DepositModal'));
 const CreateDistributionModal = dynamic(() => import('@/components/treasury/CreateDistributionModal'));
 const GasPoolDepositModal = dynamic(() => import('@/components/treasury/GasPoolDepositModal'));
-
-// The ledger's glass surface — the accent palette in treasuryStyles.js was
-// validated against this exact opacity over the mint page.
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: LEDGER_GLASS,
-};
 
 const BALANCE_OF_ABI = [
   {
@@ -68,6 +53,8 @@ const TreasuryPage = () => {
   const router = useRouter();
   const userDAO = useOrgName();
   const orgGate = useOrgGate();
+  const po = usePOContext();
+  const auth = useAuth();
   const {
     orgId,
     poContextLoading,
@@ -78,11 +65,14 @@ const TreasuryPage = () => {
     subgraphUrl,
     hideTreasury,
     orgChainId,
-  } = usePOContext();
+  } = po;
   // "Propose a payout" submits a HybridVoting governance proposal, so the button
   // follows the on-chain proposal-creator hats — the gate createProposal enforces.
   const { canCreateProposal } = useVoteCreateGate();
   const { pageBackground } = useOrgTheme();
+  // Deposits close their dialogs before the balance refresh finishes indexing.
+  // Keep the notification and refresh lifecycle mounted here until we leave.
+  const { executeWithNotification } = useTransactionWithNotification();
 
   // Redirect to dashboard if treasury is hidden (skip during tour to prevent bricking)
   const { isActive: isTourActive } = useTour();
@@ -92,7 +82,9 @@ const TreasuryPage = () => {
     }
   }, [hideTreasury, poContextLoading, isTourActive, router, userDAO]);
 
-  // Modal state
+  // A new account or destination must start with a blank deposit. Keep the
+  // public ledger mounted so this does not repeat its balance/history reads.
+  const depositScope = notificationIdentity({ auth, po });
   const { isOpen: isPTModalOpen, onOpen: onPTModalOpen, onClose: onPTModalClose } = useDisclosure();
   const { isOpen: isDepositOpen, onOpen: onDepositOpen, onClose: onDepositClose } = useDisclosure();
   const { isOpen: isBountyDepositOpen, onOpen: onBountyDepositOpen, onClose: onBountyDepositClose } = useDisclosure();
@@ -138,7 +130,6 @@ const TreasuryPage = () => {
     return projects.flatMap(p => p.tasks || []);
   }, [treasuryData, treasury.financialFacts]);
 
-  // Active distributions drive Zone 2 (the member's claimable payouts).
   // "Open" for the header count means genuinely claimable — an Active payout
   // whose pool is fully claimed must not be advertised as open.
   const activeDistributions = useMemo(
@@ -153,23 +144,28 @@ const TreasuryPage = () => {
     [activeDistributions]
   );
 
-  // Claim CTA in the hero scrolls to the payouts zone, which answers with a
-  // brief ring so the eye knows where it landed.
   const payoutsRef = useRef(null);
-  const [payoutsFlash, setPayoutsFlash] = useState(false);
+  const activityRef = useRef(null);
   const prefersReducedMotion = usePrefersReducedMotion();
-  const scrollToPayouts = useCallback(() => {
-    payoutsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setPayoutsFlash(true);
-    setTimeout(() => setPayoutsFlash(false), 1600);
-  }, []);
+  const scrollTo = section => {
+    section.current?.focus({ preventScroll: true });
+    section.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'instant' : 'smooth', block: 'start' });
+  };
 
   // ERC20 treasury balance fetching
   const [rawErc20Balances, setErc20Balances] = useState([]);
   const [rawBountyPoolBalances, setBountyPoolBalances] = useState([]);
   const [balancesLoading, setBalancesLoading] = useState(false);
   const [resolvedBalanceScope, setResolvedBalanceScope] = useState(null);
-  const balanceScope = [orgId, subgraphUrl, orgChainId, paymentManager?.id, taskManagerAddress].join(':');
+  // Tasks without a monetary reward carry a zero address. Only new, funded
+  // assets should change the read plan when the full task history arrives.
+  const extraPoolAssets = useMemo(() => {
+    const configured = getBountyTokenOptions(orgChainId).map(t => t.address.toLowerCase());
+    const promised = treasury.poolAssetRows || [];
+    return [...new Set(promised.filter(row => hasBounty(row.bountyToken, row.bountyPayout))
+      .map(row => row.bountyToken.toLowerCase()).filter(address => !configured.includes(address)))].sort().join(',');
+  }, [orgChainId, treasury.poolAssetRows]);
+  const balanceScope = [orgId, subgraphUrl, orgChainId, paymentManager?.id, taskManagerAddress, extraPoolAssets].join(':');
   const balanceScopeRef = useRef(balanceScope);
   balanceScopeRef.current = balanceScope;
   const balanceGeneration = useRef(0);
@@ -184,8 +180,7 @@ const TreasuryPage = () => {
     [treasury.financialFacts, orgChainId]
   );
 
-  // Non-stable holdings the hero must disclose beside the $ figure ("the group
-  // also holds X — no reliable dollar price"). Display-zero balances excluded.
+  // Non-stable holdings are disclosed but excluded from the dollar estimate.
   const otherHoldings = useMemo(
     () => erc20Balances
       .filter(t => !t.isStable)
@@ -201,53 +196,42 @@ const TreasuryPage = () => {
 
     const tokens = getBountyTokenOptions(orgChainId);
 
-    // The task-reward pool can owe a token the chain list doesn't carry —
-    // resolve those from the promised-bounty map so an exotic bounty still shows.
-    const poolTokens = [...tokens];
-    const promisedAssets = treasury.financialFacts?.promised?.data?.map(row => row.bountyToken).filter(Boolean) || [];
-    for (const address of new Set([...Object.keys(committedBounties || {}), ...promisedAssets.map(a => a.toLowerCase())])) {
-      if (!poolTokens.some(t => t.address.toLowerCase() === address)) {
-        poolTokens.push(getTokenByAddress(address));
-      }
-    }
-    if (tokens.length === 0 && poolTokens.length === 0) return;
-
+    const poolTokens = extraPoolAssets ? [...tokens, ...extraPoolAssets.split(',').map(getTokenByAddress)] : tokens;
     const client = createPublicClientForChain(orgChainId);
-    if (!client) return;
-
-    const readAll = (list, holder) => Promise.all(
-      list.map(async (token) => {
-        try {
-          const balance = await client.readContract({
-            address: token.address,
-            abi: BALANCE_OF_ABI,
-            functionName: 'balanceOf',
-            args: [holder],
-          });
-          return { ...token, balance: balance.toString() };
-        } catch (e) {
-          console.warn(`Failed to fetch balance for ${token.symbol}:`, e.message);
-          return { ...token, balance: null };
-        }
-      })
-    );
-
     setBalancesLoading(true);
     try {
+      // All holdings and the personal estimate refer to the same block.
+      const blockNumber = await client?.getBlockNumber();
+      if (!current()) return;
+      if (blockNumber == null) throw new Error('No balance snapshot available');
+      const readAll = (list, holder) => Promise.all(list.map(async token => {
+        try {
+          const balance = await client.readContract({
+            address: token.address, abi: BALANCE_OF_ABI, functionName: 'balanceOf', args: [holder], blockNumber,
+          });
+          return { ...token, balance: balance.toString() };
+        } catch {
+          return { ...token, balance: null };
+        }
+      }));
       const [balances, poolBalances] = await Promise.all([
         readAll(tokens, paymentManager.id),
-        taskManagerAddress ? readAll(poolTokens, taskManagerAddress) : Promise.resolve([]),
+        taskManagerAddress ? readAll(poolTokens, taskManagerAddress) : [],
       ]);
       if (!current()) return;
-      setResolvedBalanceScope(balanceScope);
       setErc20Balances(balances);
       setBountyPoolBalances(poolBalances);
-    } catch (e) {
-      // Unknown balances stay unavailable; source errors are not zero holdings.
+    } catch {
+      if (!current()) return;
+      setErc20Balances(tokens.map(token => ({ ...token, balance: null })));
+      setBountyPoolBalances(taskManagerAddress ? poolTokens.map(token => ({ ...token, balance: null })) : []);
     } finally {
-      if (current()) setBalancesLoading(false);
+      if (current()) {
+        setResolvedBalanceScope(balanceScope);
+        setBalancesLoading(false);
+      }
     }
-  }, [paymentManager?.id, orgChainId, taskManagerAddress, committedBounties, treasury.financialFacts, balanceScope]);
+  }, [paymentManager?.id, orgChainId, taskManagerAddress, extraPoolAssets, balanceScope]);
 
   // Task-reward pool rows for the ledger: pool balance beside what live tasks
   // promise, so an underfunded pot is visible before a completion reverts.
@@ -272,24 +256,26 @@ const TreasuryPage = () => {
 
   // Refetch immediately — executeWithNotification already waited for the
   // subgraph to index the transaction block before emitting these events.
+  // Apollo publishes refresh failures on the observed query. A failed
+  // background read must not turn a confirmed deposit into a rejected action.
+  const refreshLedger = useCallback(() => refetch().catch(() => {}), [refetch]);
   useRefreshSubscription(RefreshEvent.TREASURY_DEPOSITED, () => {
-    refetch();
+    refreshLedger();
     fetchErc20Balances();
-  }, [fetchErc20Balances]);
+  }, [refreshLedger, fetchErc20Balances]);
 
   useRefreshSubscription(RefreshEvent.GAS_POOL_DEPOSITED, () => {
-    refetchGasPool();
+    refetchGasPool().catch(() => {});
   }, [refetchGasPool]);
 
-  const zoneBox = {
-    borderRadius: '2xl',
-    bg: 'transparent',
-    boxShadow: 'lg',
-    position: 'relative',
-    zIndex: 2,
-  };
+  const ledgerLoading = !!paymentManager?.id && !!orgChainId && (balancesLoading || resolvedBalanceScope !== balanceScope);
+  const activityLoading = treasury.factsLoading || gasPoolLoading;
+  const activityUnavailable = !!(treasury.error || treasury.factsError || gasPool.error)
+    || !paymentManager || treasury.financialFacts?.payments?.coverage?.status !== 'complete'
+    || treasury.financialFacts?.distributions?.coverage?.status !== 'complete';
+  const activityCount = payments.length + distributions.length + gasDepositEvents.length + gasUsageEvents.length;
+  const fundRewards = taskManagerAddress ? onBountyDepositOpen : undefined;
 
-  // No org to render: a dead end, not a pending state. After every hook.
   if (orgGate) return orgGate;
   return (
     <>
@@ -299,134 +285,88 @@ const TreasuryPage = () => {
           <CommunityLoadingState label="Loading your shared treasury…" />
         </Center>
       ) : (
-        <Box p={{ base: 2, md: 4 }} mt={{ base: 16, md: 0 }} minH="100vh" background={pageBackground()}>
-          <Grid
-            color="whitesmoke"
-            templateAreas={{
-              base: `
-                'hero'
-                'payouts'
-                'insights'
-                'gas'
-                'feed'
-              `,
-              md: `
-                'hero hero hero'
-                'payouts payouts payouts'
-                'insights insights gas'
-                'feed feed feed'
-              `,
-            }}
-            templateColumns={{ base: '1fr', md: 'repeat(3, 1fr)' }}
-            gap={{ base: 3, md: 4 }}
-          >
-            {/* Zone 1 — Hero: what we hold + what's yours (+ the holdings ledger) */}
-            <GridItem area="hero">
-              <Rise w="100%" {...zoneBox}>
-                <div style={glassLayerStyle} />
-                <TreasuryHeader
-                  memberCount={poMembers}
-                  activeDistributionCount={openDistributionCount}
-                  isAdmin={canCreateProposal}
-                  onCreateDistribution={onCreateDistOpen}
-                  onDeposit={onDepositOpen}
-                  onFundBounties={taskManagerAddress ? onBountyDepositOpen : undefined}
-                  onClaimScroll={scrollToPayouts}
-                  otherHoldings={otherHoldings}
-                />
-                <Box px={{ base: 4, md: 8 }} pb={{ base: 5, md: 7 }} pt={{ base: 4, md: 6 }}>
-                  <SectionHeader mb={1}>What we hold</SectionHeader>
-                  <TokenBalancesGrid
-                    totalSupply={totalSupply}
-                    onPTClick={onPTModalOpen}
-                    isLoading={treasuryLoading || balancesLoading}
-                    erc20Balances={erc20Balances}
-                    bountyPool={bountyPool}
-                    onFundBounties={taskManagerAddress ? onBountyDepositOpen : undefined}
-                  />
-                </Box>
-              </Rise>
-            </GridItem>
-
-            {/* Zone 2 — Payouts you can claim */}
-            <GridItem area="payouts" ref={payoutsRef}>
-              <Rise
-
-                h="100%"
-                {...zoneBox}
-                animation={flashRing(payoutsFlash, prefersReducedMotion)}
-              >
-                <div style={glassLayerStyle} />
-                <Box px={{ base: 4, md: 8 }} py={{ base: 4, md: 6 }}>
-                  <SectionHeader
-                    meta={openDistributionCount > 0
-                      ? `${openDistributionCount} open to claim`
-                      : undefined}
-                  >
-                    Payouts
-                  </SectionHeader>
-                  <CurrentDistributions
-                    distributions={activeDistributions}
-                    paymentManagerAddress={paymentManager?.id}
-                    hybridVotingId={hybridVotingContractAddress}
-                    subgraphUrl={subgraphUrl}
-                    refetch={refetch}
-                  />
-                </Box>
-              </Rise>
-            </GridItem>
-
-            {/* Zone 3a — Money in & out (insight strip + chart) */}
-            <GridItem area="insights">
-              <Rise h="100%" {...zoneBox}>
-                <div style={glassLayerStyle} />
-                <Box px={{ base: 4, md: 8 }} py={{ base: 4, md: 6 }}>
-                  <SectionHeader>Money in &amp; out</SectionHeader>
-                  <HistoricalOverview
-                    financialFacts={treasury.financialFacts}
-                    distributions={distributions}
-                    payments={payments}
-                  />
-                </Box>
-              </Rise>
-            </GridItem>
-
-            {/* Zone 3c — Compact network-fees card (hugs its content) */}
-            <GridItem area="gas" alignSelf="start">
-              <Rise {...zoneBox}>
-                <div style={glassLayerStyle} />
-                <Box px={{ base: 4, md: 6 }} py={{ base: 4, md: 6 }}>
-                  <GasPoolSection
-                    gasPoolData={gasPoolData}
-                    isLoading={gasPoolLoading}
-                    onDeposit={onGasPoolDepositOpen}
-                    paymasterHubAddress={paymasterHubAddress}
-                  />
-                </Box>
-              </Rise>
-            </GridItem>
-
-            {/* Zone 3b — Recent activity (unified feed) */}
-            <GridItem area="feed">
-              <Rise {...zoneBox}>
-                <div style={glassLayerStyle} />
-                <Box px={{ base: 4, md: 8 }} py={{ base: 4, md: 6 }}>
-                  <SectionHeader
-                    meta={`${payments.length + distributions.length + gasDepositEvents.length + gasUsageEvents.length} entries`}
-                  >
-                    Recent activity
-                  </SectionHeader>
-                  <ActivityFeed
-                    distributions={distributions}
-                    payments={payments}
-                    gasDepositEvents={gasDepositEvents}
-                    gasUsageEvents={gasUsageEvents}
-                  />
-                </Box>
-              </Rise>
-            </GridItem>
-          </Grid>
-        </Box>
+        <main className={`poa-commons ${styles.page}`}>
+          <TreasuryHeader
+            memberCount={poMembers}
+            activeDistributionCount={openDistributionCount}
+            isAdmin={canCreateProposal}
+            onCreateDistribution={onCreateDistOpen}
+            onDeposit={paymentManager?.id ? onDepositOpen : undefined}
+            onClaimScroll={() => scrollTo(payoutsRef)}
+            otherHoldings={otherHoldings}
+            ledgerBalances={erc20Balances}
+            ledgerLoading={ledgerLoading}
+            onRetry={paymentManager?.id ? fetchErc20Balances : refreshLedger}
+          />
+          <div className={styles.columns}>
+            <section>
+              <SectionHeader mb={0} after={fundRewards && (
+                <button type="button" onClick={fundRewards} className={styles.link}>
+                  <FiPlus aria-hidden /> Fund task rewards
+                </button>
+              )}>What we hold</SectionHeader>
+              <TokenBalancesGrid
+                totalSupply={totalSupply}
+                onPTClick={onPTModalOpen}
+                isLoading={ledgerLoading}
+                isUnavailable={!paymentManager?.id}
+                erc20Balances={erc20Balances}
+                bountyPool={bountyPool}
+                onFundBounties={fundRewards}
+              />
+            </section>
+            <section className={styles.payouts} ref={payoutsRef} tabIndex={-1} aria-label="Payouts">
+              <SectionHeader meta={openDistributionCount > 0 ? `${openDistributionCount} open to claim` : undefined}>
+                Payouts
+              </SectionHeader>
+              <CurrentDistributions
+                onViewHistory={distributions.length ? async () => {
+                  await router.replace({ pathname: router.pathname, query: { ...router.query, activity: 'out' } },
+                    undefined, { shallow: true, scroll: false });
+                  scrollTo(activityRef);
+                } : undefined}
+                distributions={activeDistributions}
+                paymentManagerAddress={paymentManager?.id}
+                hybridVotingId={hybridVotingContractAddress}
+                subgraphUrl={subgraphUrl}
+                refetch={refreshLedger}
+                isLoading={treasury.factsLoading}
+                isUnavailable={!!treasury.error || !!treasury.factsError || !paymentManager || treasury.financialFacts?.distributions?.coverage?.status !== 'complete'}
+              />
+            </section>
+            <section>
+              <SectionHeader>Money in &amp; out</SectionHeader>
+              <HistoricalOverview
+                financialFacts={treasury.financialFacts}
+                distributions={distributions}
+                payments={payments}
+                isLoading={treasury.factsLoading}
+              />
+            </section>
+            <section>
+              <GasPoolSection
+                gasPoolData={gasPoolData}
+                isLoading={gasPoolLoading}
+                onDeposit={onGasPoolDepositOpen}
+                paymasterHubAddress={paymasterHubAddress}
+              />
+            </section>
+          </div>
+          <section ref={activityRef} tabIndex={-1} aria-label="Recent activity" className={styles.payouts}>
+            <SectionHeader meta={!activityLoading && !activityUnavailable && activityCount > 0
+              ? `${activityCount} ${activityCount === 1 ? 'entry' : 'entries'}` : undefined}>
+              Recent activity
+            </SectionHeader>
+            <ActivityFeed
+              distributions={distributions}
+              payments={payments}
+              gasDepositEvents={gasDepositEvents}
+              gasUsageEvents={gasUsageEvents}
+              isLoading={activityLoading}
+              isUnavailable={activityUnavailable}
+            />
+          </section>
+        </main>
       )}
 
       {/* PT Stats Modal */}
@@ -440,7 +380,9 @@ const TreasuryPage = () => {
       />}
 
       {/* Deposit Modal (Treasury) */}
-      {isDepositOpen && <DepositModal
+      {isDepositOpen && paymentManager?.id && <DepositModal
+        key={`${depositScope}:${paymentManager.id}`}
+        executeWithNotification={executeWithNotification}
         isOpen={isDepositOpen}
         onClose={onDepositClose}
         paymentManagerAddress={paymentManager?.id}
@@ -450,6 +392,8 @@ const TreasuryPage = () => {
       {/* Deposit Modal (Task Bounties) */}
       {isBountyDepositOpen && taskManagerAddress && (
         <DepositModal
+          key={`${depositScope}:${taskManagerAddress}`}
+          executeWithNotification={executeWithNotification}
           isOpen={isBountyDepositOpen}
           onClose={onBountyDepositClose}
           paymentManagerAddress={paymentManager?.id}
@@ -470,7 +414,9 @@ const TreasuryPage = () => {
       />}
 
       {/* Gas Pool Deposit Modal */}
-      {isGasPoolDepositOpen && <GasPoolDepositModal
+      {isGasPoolDepositOpen && paymasterHubAddress && <GasPoolDepositModal
+        key={`${depositScope}:${paymasterHubAddress}`}
+        executeWithNotification={executeWithNotification}
         isOpen={isGasPoolDepositOpen}
         onClose={onGasPoolDepositClose}
         paymasterHubAddress={paymasterHubAddress}

@@ -32,7 +32,7 @@ import { VOTE_PALETTE } from './votingDisplay';
 
 const { amethyst, amethystBright, leaderText, coral } = VOTE_PALETTE;
 
-function YouDot() {
+function YouDot({ light }) {
   return (
     <Box
       as="span"
@@ -47,14 +47,14 @@ function YouDot() {
       border="1px solid rgba(242, 131, 107, 0.4)"
     >
       <Box as="span" w="6px" h="6px" borderRadius="full" bg={coral} />
-      <Text as="span" fontSize="2xs" fontWeight="700" color="#F6B3A0" letterSpacing="0.04em">
+      <Text as="span" fontSize="2xs" fontWeight="700" color={light ? "#99402a" : "#F6B3A0"} letterSpacing="0.04em">
         YOU
       </Text>
     </Box>
   );
 }
 
-function Row({ option, index, isWinner, showSeal, isUserPick, userWeight, animate, reduceMotion, size }) {
+function Row({ option, index, isWinner, showSeal, isUserPick, userWeight, animate, reduceMotion, size, light }) {
   const target = Math.max(0, Math.min(100, Number(option.percentage) || 0));
   // Start collapsed only when animating; otherwise render at final width.
   const [w, setW] = useState(animate && !reduceMotion ? 0 : target);
@@ -72,14 +72,15 @@ function Row({ option, index, isWinner, showSeal, isUserPick, userWeight, animat
   const barColor = isWinner
     ? `linear-gradient(90deg, ${amethyst}, ${amethystBright})`
     : 'linear-gradient(90deg, rgba(148,115,220,0.35), rgba(148,115,220,0.55))';
-  const nameColor = isWinner ? leaderText : 'gray.100';
+  const leaderColor = light ? 'var(--commons-violet)' : leaderText;
+  const nameColor = isWinner ? leaderColor : light ? 'var(--commons-ink)' : 'gray.100';
   const fontSize = size === 'sm' ? 'xs' : 'sm';
   const barH = size === 'sm' ? '7px' : '10px';
 
   return (
     <Box w="100%">
-      <HStack justify="space-between" mb={1} spacing={2} align="baseline">
-        <HStack spacing={0} minW={0} flex={1} align="center">
+      <HStack justify="space-between" mb={1} spacing={2} align="baseline" flexWrap="wrap">
+        <HStack spacing={0} minW={light ? 'min(105px, 100%)' : 0} flex={1} align="center">
           <Text
             fontSize={fontSize}
             fontWeight={isWinner ? '700' : '500'}
@@ -103,35 +104,36 @@ function Row({ option, index, isWinner, showSeal, isUserPick, userWeight, animat
                 as={PiSealCheck}
                 aria-hidden
                 boxSize={size === 'sm' ? '14px' : '16px'}
-                color={VOTE_PALETTE.pass}
+                color={light ? '#137353' : VOTE_PALETTE.pass}
                 ml={1.5}
                 flexShrink={0}
               />
               <VisuallyHidden as="span"> (winner)</VisuallyHidden>
             </>
           )}
-          {isUserPick && <YouDot />}
+          {isUserPick && <YouDot light={light} />}
         </HStack>
-        <HStack spacing={2} flexShrink={0} align="baseline">
+        <HStack spacing={2} flexShrink={0} align="baseline" flexWrap="wrap" maxW="100%">
           {isUserPick && userWeight != null && userWeight < 100 && (
-            <Text fontSize="2xs" color="#F6B3A0" fontWeight="600">
+            <Text fontSize="2xs" color={light ? "#99402a" : "#F6B3A0"} fontWeight="600">
               you · {Math.round(userWeight)}%
             </Text>
           )}
-          <Text fontSize={fontSize} fontWeight="700" color={isWinner ? leaderText : 'gray.200'}>
+          <Text fontSize={fontSize} fontWeight="700" color={isWinner ? leaderColor : light ? 'var(--commons-ink)' : 'gray.200'}>
             {option.percentage == null ? '—' : `${option.approximate ? '~' : ''}${Math.round(target)}%`}
           </Text>
-          <Text fontSize="2xs" color="gray.400">
+          <Text fontSize={light ? 'xs' : '2xs'} color={light ? 'var(--commons-muted)' : 'gray.400'}>
             {option.tallyUnavailable ? 'Votes unavailable' : `${voters} ${Number(voters) === 1 ? 'voter' : 'voters'}`}
           </Text>
         </HStack>
       </HStack>
-      <Box w="100%" h={barH} borderRadius="full" bg="whiteAlpha.200" overflow="hidden">
+      <Box w="100%" h={barH} borderRadius="full" bg={light ? '#f0eef7' : 'whiteAlpha.200'} overflow="hidden">
         <Box
           h="100%"
           w={`${w}%`}
           borderRadius="full"
-          bgGradient={barColor}
+          bgGradient={light ? undefined : barColor}
+          bg={light ? (isWinner ? '#8e64de' : '#c2b6d8') : undefined}
           transition={animate && !reduceMotion ? 'width 0.6s cubic-bezier(0.22,1,0.36,1)' : 'none'}
           boxShadow={isUserPick ? '0 0 8px rgba(242,131,107,0.45)' : 'none'}
         />
@@ -153,6 +155,7 @@ export function ResultBars({
   animate = false,
   reduceMotion = false,
   size = 'md',
+  light = false,
   // Caption + damped bars for results built from very few ballots — a 1-voter
   // 100% bar must not read like consensus (panel: ghost-town optics).
   earlyCaption = null,
@@ -191,9 +194,9 @@ export function ResultBars({
   const staggerBase = 0.05; // 50ms lead so the first bar isn't at t=0 exactly
 
   return (
-    <VStack align="stretch" spacing={size === 'sm' ? 2 : 3} w="100%" opacity={earlyCaption ? 0.8 : 1}>
+    <VStack align="stretch" spacing={size === 'sm' ? 2 : 3} w="100%" opacity={earlyCaption && !light ? 0.8 : 1}>
       {earlyCaption && (
-        <Text fontSize="2xs" color="gray.400" fontStyle="italic">
+        <Text fontSize={light ? 'xs' : '2xs'} color={light ? 'var(--commons-muted)' : 'gray.400'} fontStyle="italic">
           {earlyCaption}
         </Text>
       )}
@@ -222,11 +225,12 @@ export function ResultBars({
             animate={animate}
             reduceMotion={reduceMotion}
             size={size}
+            light={light}
           />
         </Box>
       ))}
       {hiddenCount > 0 && (
-        <Text fontSize="xs" color="gray.400" pl={1}>
+        <Text fontSize="xs" color={light ? 'var(--commons-muted)' : 'gray.400'} pl={1}>
           +{hiddenCount} more {hiddenCount === 1 ? 'option' : 'options'}
         </Text>
       )}

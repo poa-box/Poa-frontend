@@ -1,0 +1,207 @@
+.nav {
+  position: relative;
+  z-index: 100;
+  width: 100%;
+  background: #0d1019;
+  color: #f8f9ff;
+}
+
+.bar {
+  height: var(--commons-nav-height, 65px);
+  width: min(100%, 1550px);
+  margin: 0 auto;
+  padding: 0 clamp(20px, 4.6vw, 72px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(12px, 2.2vw, 36px);
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+
+.bar :is(a,button,select):focus-visible,
+.menu :is(a,button):focus-visible,
+.join:focus-visible {
+  outline: 2px solid #91f7d2;
+  outline-offset: 2px;
+}
+
+.poa {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 44px;
+}
+
+.poa img { width: 47px; height: auto; filter: brightness(0) invert(1); }
+.poa:hover img { opacity: .8; }
+.about, .primary, .utilities, .utilities > *, .join, .drawerHeader {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.about {
+  min-width: 0;
+  max-width: 220px;
+  min-height: 44px;
+  margin-right: auto;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.logo {
+  width: 31px;
+  height: 31px;
+  border-radius: 7px;
+  background: #3c4461;
+  color: #fff;
+}
+
+.orgName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.primary { gap: clamp(18px, 2.3vw, 36px); height: 100%; }
+.primary > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  color: #e7e8f0;
+  height: 100%;
+}
+
+.primary > a[aria-current] { color: #fff; }
+.primary > a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-radius: 4px 4px 0 0;
+  background: #65deb3;
+}
+
+.utilities {
+  margin-left: auto;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.utilities > * {
+  min-height: 40px;
+  min-width: 36px;
+  gap: 6px;
+  justify-content: center;
+}
+
+.utilities svg { width: 17px; height: 17px; }
+.utilities > .tour { color: #c3c8d4; }
+.utilities > .tour::after {
+  content: '';
+  margin-inline: 10px 3px;
+  border-right: 1px solid #434654;
+  height: 22px;
+}
+
+.bar :is(.about:hover, .primary a:hover, .utilities > :hover, .utilities [aria-current]) { color: #8be6c7; }
+.count {
+  background: #ffc2a9;
+  color: #321925;
+  min-width: 1.5em;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.5;
+  border-radius: 12px;
+  padding-inline: 4px;
+  font-weight: 750;
+}
+
+.join {
+  justify-content: center;
+  flex: none;
+  min-height: 38px;
+  padding-inline: 19px;
+  border-radius: 50px;
+  font-size: 14px;
+  font-weight: 685;
+  color: #082c29;
+  background: linear-gradient(100deg, #70e5a5, #55d2ca);
+}
+
+.join:hover { background: #89f2d1; }
+.picker, .hamburger { display: none; }
+.drawerHeader { gap: 15px; }
+.menu > div { border-bottom: 1px solid #ffffff28; padding-block: 8px; }
+.menu :is(a,button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  width: 100%;
+  padding: 8px;
+  font-size: 15px;
+  border-radius: 7px;
+}
+
+.menu [aria-current], .menu :is(a,button):hover {
+  background: #65deb318;
+  color: #91f7d2;
+}
+
+@media (max-width: 76em) {
+  .bar { padding-inline: 22px; gap: 16px; font-size: 14px; }
+  .primary { gap: 16px; }
+  .utilities { gap: 3px; }
+  .utilities > a > span, .utilities > .tour::after { display: none; }
+  .utilities > .tour { padding-inline: 4px; font-size: 13px; }
+  .join { padding-inline: 15px; }
+}
+@media (max-width: 67em) {
+  .about { gap: 0; }
+  .orgName { display: none; }
+}
+.currentHub { composes: join; }
+@media (max-width: 61.99em) {
+  /* The section picker already names the current Profile Hub on mobile. */
+  .currentHub { display: none; }
+  .bar { padding-inline: 16px 10px; gap: 12px; }
+  .poa img { width: 39px; }
+  .primary, .utilities, .about { display: none; }
+  .hamburger { display: grid; place-items: center; width: 40px; height: 44px; flex: none; }
+  .picker {
+    display: flex;
+    position: relative;
+    flex: auto;
+    min-width: 0;
+    max-width: 220px;
+    margin-right: auto;
+    align-items: center;
+  }
+  .picker select {
+    width: 100%;
+    height: 44px;
+    text-overflow: ellipsis;
+    color: #fff;
+    appearance: none;
+    background: #0d1019;
+    padding: 0 19px 0 2px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .picker svg { position: absolute; right: 2px; pointer-events: none; }
+}
+@media (max-width: 47.99em) {
+  .nav { position: fixed; top: 0; left: 0; }
+  .bar { gap: 10px; }
+}
+@media (max-width: 26em) {
+  .bar { padding-inline: 12px 6px; gap: 8px; }
+  .picker, .join { font-size: 13px; }
+  .join { padding-inline: 12px; }
+}

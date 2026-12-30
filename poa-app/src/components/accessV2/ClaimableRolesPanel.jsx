@@ -69,6 +69,8 @@ function ClaimRow({ row, onClaim, busy, paused }) {
           <Button
             size="sm"
             colorScheme="coral"
+            bg="coral.700"
+            _hover={{ bg: 'coral.800' }}
             isDisabled={paused || waiting > 0}
             isLoading={busy}
             onClick={() => onClaim(row)}
@@ -94,7 +96,7 @@ function MyRoleRow({ row, onLeave, busy, paused }) {
               </Tooltip>
             )}
           </HStack>
-          <Text fontSize="xs" color="warmGray.500">{renounceCopy(row.rule)}</Text>
+          <Text fontSize="xs" color="warmGray.600">{renounceCopy(row.rule)}</Text>
         </VStack>
         <Button
           size="sm"
@@ -141,7 +143,7 @@ export default function ClaimableRolesPanel() {
       <VStack align="stretch" spacing={4}>
         {claimable.length > 0 && (
           <VStack align="stretch" spacing={2}>
-            <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase">
+            <Text fontSize="xs" fontWeight="bold" color="warmGray.600" textTransform="uppercase">
               You can join
             </Text>
             {claimable.map((row) => (
@@ -160,7 +162,7 @@ export default function ClaimableRolesPanel() {
           <>
             {claimable.length > 0 && <Divider borderColor="warmGray.100" />}
             <VStack align="stretch" spacing={2}>
-              <Text fontSize="xs" fontWeight="bold" color="warmGray.500" textTransform="uppercase">
+              <Text fontSize="xs" fontWeight="bold" color="warmGray.600" textTransform="uppercase">
                 You hold
               </Text>
               {myRoles.map((row) => (

@@ -43,5 +43,10 @@ export async function fetchWithTimeout(input, init = {}, timeoutMs = 15000) {
 }
 
 export function shouldRetryNetworkError(error) {
-  return !!error && error.name !== 'AbortError';
+  if (!error || error.name === 'AbortError') return false;
+  // An unchanged read cannot resolve a rejected query or an indexing
+  // conflict. Let the next refresh try again instead of tripling each poll.
+  const status = error.statusCode ?? error.response?.status;
+  if (status >= 400 && status < 500) return [408, 425, 429].includes(status);
+  return true;
 }

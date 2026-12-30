@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /** Education-only lifecycle; incomplete reads never replace a known library/history. */
 export function useEducationRead({ client, chainId, endpoint, orgId, hub, account, kind,
-  enabled = true, safeFetchFromIpfs, isActive = false }) {
+  enabled = true, safeFetchFromIpfs, loadContent = true, isActive = false }) {
   const ready = !!(enabled && client && chainId && endpoint && orgId && hub && (kind !== 'completions' || account));
   const source = useMemo(() => ({ chainId, endpoint, orgId, contract: hub,
     ...(kind === 'completions' ? { account } : {}), indexed: true, snapshot: 'latest', method: `education:${kind}`,
@@ -13,10 +13,23 @@ export function useEducationRead({ client, chainId, endpoint, orgId, hub, accoun
   const lifecycle = useRef({ generation: 0, active: false });
   const [state, setState] = useState({ key, loading: ready });
 
+  // Dashboard previews only need the index. Opening Learn can fill in missing
+  // material from that same snapshot without restarting the network query.
+  useEffect(() => {
+    const life = lifecycle.current;
+    life.loadContent = loadContent;
+    if (loadContent && life.pendingContent) {
+      const start = life.pendingContent;
+      life.pendingContent = null;
+      void start();
+    }
+  }, [loadContent]);
+
   const refetch = useCallback(async () => {
     const life = lifecycle.current;
     if (!ready || !life.active || currentKey.current !== key) return;
     const generation = ++life.generation;
+    life.pendingContent = null;
     const current = () => life.active && life.generation === generation && currentKey.current === key;
     setState(previous => ({ ...(previous.key === key ? previous : {}), key, loading: true }));
     let snapshot;
@@ -37,9 +50,18 @@ export function useEducationRead({ client, chainId, endpoint, orgId, hub, accoun
       // Publish the indexed library immediately, as before. Slow content must
       // neither hide its rows nor overwrite a later read/account/org generation.
       if (kind === 'modules' && safeFetchFromIpfs && data.some(row => row.contentLoading)) {
-        const hydrated = await reads.shapeEducationModules(snapshot.data, safeFetchFromIpfs);
-        if (!current()) return;
-        setState({ key, loading: false, result: { ...snapshot, data: hydrated }, coverage: snapshot.coverage, error: null });
+        const hydrate = async () => {
+          if (!current()) return;
+          try {
+            const hydrated = await reads.shapeEducationModules(snapshot.data, safeFetchFromIpfs);
+            if (!current()) return;
+            setState({ key, loading: false, result: { ...snapshot, data: hydrated }, coverage: snapshot.coverage, error: null });
+          } catch {
+            if (current()) setState(previous => ({ ...previous, error: 'Learning material is unavailable. Please try again.' }));
+          }
+        };
+        if (life.loadContent) await hydrate();
+        else life.pendingContent = hydrate;
       }
     } catch {
       if (!current()) return;
@@ -56,7 +78,7 @@ export function useEducationRead({ client, chainId, endpoint, orgId, hub, accoun
     life.active = true;
     setState(previous => ({ ...(previous.key === key ? previous : {}), key, loading: ready }));
     void refetch();
-    return () => { life.active = false; life.generation++; };
+    return () => { life.active = false; life.generation++; life.pendingContent = null; };
   }, [key, ready, refetch]);
 
   const wasActive = useRef(isActive);

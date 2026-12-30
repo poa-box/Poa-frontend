@@ -1,3 +1,6 @@
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import { formatTokenAmount } from '@/util/formatToken';
+
 /**
  * votingVocabulary — single source of truth for user-facing governance strings.
  *
@@ -36,7 +39,7 @@ export function taglineFor(votingType) {
     case 'Hybrid':
       return 'Decisions weighted by membership + contributions';
     case 'Direct Democracy':
-      return 'One person, one vote — gauge sentiment before it binds';
+      return 'One vote per eligible member';
     case 'Participation':
       return 'Binding decisions weighted by your contributions';
     default:
@@ -81,7 +84,7 @@ export function priorRulesTooltip(quorum, voted) {
   const one = quorum === 1;
   const ballots = voted === 1 ? '1 ballot' : `${voted} ballots`;
   return `Your group now needs ${quorum} voter${one ? '' : 's'} for a result to count. ` +
-    `This vote closed earlier with ${ballots} and was already counted on-chain under the rule ` +
+    `This vote closed earlier with ${ballots} and was already counted under the rule ` +
     `in force then \u2014 changing the rule doesn\u2019t re-open decisions that are already made.`;
 }
 
@@ -277,7 +280,7 @@ export const BALLOT_PUBLIC_NOTE =
   'Your vote is public to your co-op — members can see who voted and how.';
 /** One-liner bridging the two voting systems wherever the type badge appears. */
 export const TYPE_EXPLAINER =
-  "Polls count every member equally. Binding votes use your group's blended weights.";
+  "Each eligible member has one vote in a poll. Binding votes follow your group’s voting rules.";
 /** Provenance suffix for creator-restricted ballots. */
 export const RESTRICTION_PROVENANCE = 'chosen by the vote\u2019s creator';
 /** Caption for results with very few ballots (panel: ghost-town optics). */
@@ -303,16 +306,14 @@ export const CELEBRATION_RETRY = 'Try again';
 // ---------------------------------------------------------------------------
 
 export const FINALIZE_EXPLAINER =
-  "Voting has ended. Counting records the final result on-chain — anyone can " +
-  "do it, it doesn't change the outcome, and it can't be undone. If nobody " +
-  "counts, the result simply waits — nothing is lost.";
+  "Voting has ended. Anyone can record the final result by counting the votes. " +
+  "If a binding decision passes, counting can put the winning choice into effect.";
 /** Extra confirm-dialog sentence when the vote never reached quorum. */
 export const FINALIZE_SUBQUORUM =
-  "Quorum wasn't met, so counting records “no quorum” — no option wins and " +
-  "nothing changes on-chain.";
+  "Fewer voters took part than required. If quorum is still unmet when counted, no option wins.";
 export const FINALIZE_CONFIRM_TITLE = 'Count the votes?';
 export const FINALIZE_CONFIRM_BODY =
-  "This records the final tally on-chain. It doesn't change who won and can't be undone.";
+  "Counting permanently records the result and can carry out a winning action. This can’t be undone.";
 
 /** Badge on binding (official) polls. */
 export const BINDING_BADGE = 'BINDING';
@@ -325,10 +326,12 @@ export const POLL_BADGE = 'POLL';
  * header footer and the VotePowerReceipt "how it works" panel.
  */
 export const BLENDED_EXPLAINER =
-  'Blended voting mixes two kinds of say. Every member gets an equal vote, ' +
-  'and contributors get extra weight from the shares they have earned. Each ' +
-  'class counts for a fixed slice of every decision, so members always have a ' +
-  'voice while the people doing the work carry more influence.';
+  'Each group has a fixed portion of the decision. Within a group, eligible votes count equally or are weighted by balance.';
+
+export function minimumBalanceLabel(value, tokenLabel = DEFAULT_TOKEN_LABEL) {
+  const amount = formatTokenAmount(value, 18, 18).replace(/\.?0+$/, '');
+  return amount && amount !== '0' && !amount.startsWith('-') ? `${amount} ${tokenLabel}` : null;
+}
 
 // ---------------------------------------------------------------------------
 // Class-label helpers — used by VotePowerReceipt and the education header.
@@ -340,7 +343,7 @@ export const BLENDED_EXPLAINER =
  * `roleNames` (optional) is an array of resolved role names for a DIRECT
  * class's gating hats, used to make the label specific ("Founders — equal vote").
  */
-export function classLabel(cls, roleNames = []) {
+export function classLabel(cls, roleNames = [], tokenLabel = DEFAULT_TOKEN_LABEL) {
   if (!cls) return 'Voting class';
   if (cls.strategy === 'DIRECT') {
     if (roleNames && roleNames.length > 0) {
@@ -351,7 +354,7 @@ export function classLabel(cls, roleNames = []) {
     return 'Members — equal vote';
   }
   // ERC20_BAL
-  return cls.quadratic ? 'Contributors — shares, quadratic' : 'Contributors — shares';
+  return `Contributors — ${tokenLabel}${cls.quadratic ? ', quadratic' : ''}`;
 }
 
 /**
@@ -374,13 +377,13 @@ export function ineligibleCopy(reason, opts = {}) {
     case 'no_role':
       return "you don't hold an eligible role — this class doesn't count for you yet";
     case 'no_balance':
-      return "you hold no shares — this class doesn't count for you yet";
+      return `You have no ${opts.tokenLabel ?? DEFAULT_TOKEN_LABEL} in this group.`;
     default:
       return "this class doesn't count for you yet";
   }
 }
 
-export default {
+const vocabulary = {
   displayName,
   taglineFor,
   thresholdLabel,
@@ -392,6 +395,7 @@ export default {
   POLL_BADGE,
   BLENDED_EXPLAINER,
   classLabel,
+  minimumBalanceLabel,
   sliceBadge,
   ineligibleCopy,
   turnoutCopy,
@@ -418,3 +422,5 @@ export default {
   FINALIZE_CONFIRM_TITLE,
   FINALIZE_CONFIRM_BODY,
 };
+
+export default vocabulary;

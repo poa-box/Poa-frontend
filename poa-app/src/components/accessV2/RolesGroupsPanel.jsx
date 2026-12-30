@@ -46,7 +46,7 @@ import SubjectDetailPanel from './SubjectDetailPanel';
 function SeatLabel({ subject }) {
   if (subject.isGroup) return null;
   return (
-    <Text fontSize="xs" color="warmGray.500">
+    <Text fontSize="xs" color="warmGray.600">
       {subject.unlimitedSeats
         ? `${subject.memberCount} member${subject.memberCount === 1 ? '' : 's'}`
         : `${subject.memberCount} of ${subject.maxMembers} seats`}
@@ -60,26 +60,40 @@ function SubjectCard({ subject, memberCount, onOpen }) {
       {...lightCardStyle}
       p={4}
       cursor="pointer"
-      onClick={() => onOpen(subject)}
-      _hover={{ borderColor: 'coral.300', transform: 'translateY(-2px)' }}
-      transition="transform .15s, border-color .15s"
+      onClick={(event) => {
+        if (event.target.closest('button') || window.getSelection()?.isCollapsed === false) return;
+        onOpen(subject);
+      }}
+      _hover={{ borderColor: 'coral.500' }}
+      _focusWithin={{ borderColor: 'coral.700' }}
     >
       <VStack align="stretch" spacing={2}>
         <HStack justify="space-between">
           <HStack>
-            <Text fontWeight="semibold" color="warmGray.900">{subject.name || 'Untitled'}</Text>
+            <Box
+              as="button"
+              type="button"
+              textAlign="left"
+              overflowWrap="anywhere"
+              fontWeight="semibold"
+              color="warmGray.900"
+              onClick={() => onOpen(subject)}
+              _focusVisible={{ outline: '2px solid', outlineColor: 'coral.700', outlineOffset: '2px' }}
+            >
+              {subject.name || 'Untitled'}
+            </Box>
             {subject.isOpen && <Badge colorScheme="green">Open</Badge>}
             {subject.isGroup && <Badge colorScheme="purple">Group</Badge>}
           </HStack>
           {subject.isGroup ? (
-            <Text fontSize="xs" color="warmGray.500">{memberCount} people</Text>
+            <Text fontSize="xs" color="warmGray.600">{memberCount} people</Text>
           ) : (
             <SeatLabel subject={subject} />
           )}
         </HStack>
 
         {subject.isGroup ? (
-          <Text fontSize="xs" color="warmGray.500">
+          <Text fontSize="xs" color="warmGray.600">
             {subject.memberRoles?.length
               ? subject.memberRoles.map((r) => r.name).join(', ')
               : 'No roles in this group yet'}
@@ -95,7 +109,7 @@ function SubjectCard({ subject, memberCount, onOpen }) {
         )}
 
         {subject.managerConfig?.enabled && (
-          <Text fontSize="xs" color="warmGray.500">{managerConfigSummary(subject.managerConfig)}</Text>
+          <Text fontSize="xs" color="warmGray.600">{managerConfigSummary(subject.managerConfig)}</Text>
         )}
       </VStack>
     </Box>
@@ -134,6 +148,8 @@ export default function RolesGroupsPanel() {
           href={{ pathname: '/voting', query: { org: orgName, propose: 'create-role' } }}
           leftIcon={<FiPlus />}
           colorScheme="coral"
+          bg="coral.700"
+          _hover={{ bg: 'coral.800' }}
           size="sm"
           data-testid="create-role-or-group"
         >
@@ -190,7 +206,7 @@ export default function RolesGroupsPanel() {
                       memberCount={(groupMembers.get(g.subjectId) || []).length}
                       onOpen={setSelected}
                     />
-                    <Text fontSize="xs" color="warmGray.500" mt={1} px={1}>
+                    <Text fontSize="xs" color="warmGray.600" mt={1} px={1}>
                       {groupChangeBlastRadius(g)}
                     </Text>
                   </Box>

@@ -18,8 +18,15 @@ export const GROUP_OPTIONS = [
   { id: 'project', label: 'Project' },
 ];
 
-const selectSx = {
-  '> option': { background: '#15171d', color: 'white' },
+const selectStyle = {
+  size: 'sm',
+  bg: 'white',
+  color: 'var(--commons-ink)',
+  borderColor: 'gray.300',
+  borderRadius: 'md',
+  focusBorderColor: 'var(--commons-link)',
+  _hover: { borderColor: 'gray.500' },
+  minW: 0,
 };
 
 const ListControls = ({ sortId, onSortChange, groupId, onGroupChange }) => (
@@ -32,19 +39,10 @@ const ListControls = ({ sortId, onSortChange, groupId, onGroupChange }) => (
     minW={0}
   >
     <Select
-      size="sm"
+      {...selectStyle}
       value={sortId}
       onChange={(e) => onSortChange(e.target.value)}
-      bg="whiteAlpha.100"
-      color="whiteAlpha.900"
-      border="1px solid"
-      borderColor="whiteAlpha.200"
-      borderRadius="md"
-      _hover={{ borderColor: 'whiteAlpha.300', bg: 'rgba(255,255,255,0.12)' }}
-      _focusVisible={{ borderColor: 'purple.300', boxShadow: '0 0 0 1px var(--chakra-colors-purple-300)' }}
-      sx={selectSx}
-      w={{ base: '100%', sm: '50%', lg: '190px' }}
-      minW={0}
+      w={{ base: '100%', lg: '200px' }}
       aria-label="Sort tasks"
     >
       {SORT_OPTIONS.map((o) => (
@@ -55,19 +53,10 @@ const ListControls = ({ sortId, onSortChange, groupId, onGroupChange }) => (
     </Select>
 
     <Select
-      size="sm"
+      {...selectStyle}
       value={groupId}
       onChange={(e) => onGroupChange(e.target.value)}
-      bg="whiteAlpha.100"
-      color="whiteAlpha.900"
-      border="1px solid"
-      borderColor="whiteAlpha.200"
-      borderRadius="md"
-      _hover={{ borderColor: 'whiteAlpha.300', bg: 'rgba(255,255,255,0.12)' }}
-      _focusVisible={{ borderColor: 'purple.300', boxShadow: '0 0 0 1px var(--chakra-colors-purple-300)' }}
-      sx={selectSx}
-      w={{ base: '100%', sm: '50%', lg: '174px' }}
-      minW={0}
+      w={{ base: '100%', lg: '180px' }}
       aria-label="Group tasks"
     >
       {GROUP_OPTIONS.map((o) => (

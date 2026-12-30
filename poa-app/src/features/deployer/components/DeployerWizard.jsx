@@ -9,11 +9,11 @@
  */
 
 import React, { useState, useMemo, useCallback, useEffect, startTransition } from 'react';
-import { keyframes } from '@emotion/react';
 import {
   Box,
   Button,
   Container,
+  Grid,
   VStack,
   HStack,
   Heading,
@@ -29,7 +29,7 @@ import SignInModal from '../../../components/passkey/SignInModal';
 import PasskeyOnboardingModal from '../../../components/passkey/PasskeyOnboardingModal';
 import { useQuery } from '@apollo/client';
 import { getClient } from '@/util/apolloClient';
-import { useDeployer, STEPS, STEP_NAMES } from '../context/DeployerContext';
+import { useDeployer, STEPS } from '../context/DeployerContext';
 import { createDeploymentConfig } from '../utils/deploymentMapper';
 import { getRichTemplateById } from '../templates';
 import LegacyDraftNotice from '@/features/deployer/components/LegacyDraftNotice';
@@ -49,12 +49,6 @@ import ReviewStep from '../steps/ReviewStep';
 // Layout components
 import { ModeToggle } from './layout';
 
-// Subtle pulse animation for active step
-const pulseAnimation = keyframes`
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.05); opacity: 0.9; }
-`;
-
 // Minimal Progress Indicator Component
 // Memoized so wizard re-renders (state changes from heavy step components)
 // don't redraw the indicator and re-run validation selectors.
@@ -63,141 +57,96 @@ const StepProgressIndicator = React.memo(function StepProgressIndicator({ steps,
   const completedValidBg = useColorModeValue('green.500', 'green.400');
   const completedInvalidBg = useColorModeValue('orange.500', 'orange.400');
   const inactiveBg = useColorModeValue('warmGray.200', 'warmGray.600');
-  const lineColor = useColorModeValue('warmGray.200', 'warmGray.600');
   const activeLineColor = useColorModeValue('amethyst.300', 'amethyst.600');
   const labelColor = useColorModeValue('warmGray.600', 'warmGray.400');
   const activeLabelColor = useColorModeValue('warmGray.900', 'white');
 
   return (
-    <Box position="relative" w="100%" py={2}>
-      {/* Connection line (background) */}
-      <Box
-        position="absolute"
-        top="50%"
-        left="18px"
-        right="18px"
-        h="2px"
-        bg={lineColor}
-        transform="translateY(-50%)"
-        zIndex={0}
-      />
-      {/* Active connection line (progress) */}
-      <Box
-        position="absolute"
-        top="50%"
-        left="18px"
-        w={`calc(${(currentStep / (steps.length - 1)) * 100}% - 18px)`}
-        h="2px"
-        bg={activeLineColor}
-        transform="translateY(-50%)"
-        zIndex={1}
-        transition="width 0.3s ease"
-      />
+    <Grid
+      templateColumns={{ base: 'repeat(3, minmax(0, 1fr))', md: 'repeat(6, minmax(0, 1fr))' }}
+      rowGap={3}
+    >
+      {steps.map((step, index) => {
+        // A step is "completed" if it sits before the furthest point the user
+        // has reached. Using maxStepReached (rather than currentStep) keeps the
+        // checkmark visible after the user navigates backward, so progress
+        // earned remains visible.
+        const reached = typeof maxStepReached === 'number' ? maxStepReached : currentStep;
+        const isCompleted = index < currentStep || (index <= reached && index !== currentStep);
+        const isActive = index === currentStep;
 
-      {/* Step indicators */}
-      <HStack justify="space-between" position="relative" zIndex={2}>
-        {steps.map((step, index) => {
-          // A step is "completed" if it sits before the furthest point the user
-          // has reached. Using maxStepReached (rather than currentStep) keeps the
-          // checkmark visible after the user navigates backward, so progress
-          // earned remains visible.
-          const reached = typeof maxStepReached === 'number' ? maxStepReached : currentStep;
-          const isCompleted = index < currentStep || (index <= reached && index !== currentStep);
-          const isActive = index === currentStep;
+        // Check validation status for visited steps
+        const validation = selectors?.getStepValidationStatus(index) || { isValid: true };
+        const isVisitedButIncomplete = isCompleted && !validation.isValid;
 
-          // Check validation status for visited steps
-          const validation = selectors?.getStepValidationStatus(index) || { isValid: true };
-          const isVisitedButIncomplete = isCompleted && !validation.isValid;
+        const isClickable = !isActive && index <= reached;
+        const status = isVisitedButIncomplete ? ', needs attention' : isCompleted ? ', complete' : '';
 
-          // Only allow clicking on steps the user has already reached. Future
-          // unvisited steps render with a default cursor so the affordance
-          // matches reality (no link styling on something inert).
-          const isClickable = !isActive && index <= reached;
+        // Determine background color based on state
+        const getBgColor = () => {
+          if (isActive) return activeBg;
+          if (isCompleted) {
+            return isVisitedButIncomplete ? completedInvalidBg : completedValidBg;
+          }
+          return 'white';
+        };
 
-          const handleClick = () => {
-            if (isClickable && onStepClick) {
-              onStepClick(index);
-            }
-          };
-
-          // Determine background color based on state
-          const getBgColor = () => {
-            if (isActive) return activeBg;
-            if (isCompleted) {
-              return isVisitedButIncomplete ? completedInvalidBg : completedValidBg;
-            }
-            return 'white';
-          };
-
-          // Determine hover glow color based on state
-          const getHoverGlow = () => {
-            if (isVisitedButIncomplete) {
-              return '0 0 0 3px rgba(237, 137, 54, 0.25)'; // orange glow for incomplete
-            }
-            if (isCompleted) {
-              return '0 0 0 3px rgba(72, 187, 120, 0.25)'; // green glow for valid completed
-            }
-            return '0 0 0 3px rgba(160, 160, 160, 0.25)'; // gray glow for future steps
-          };
-
-          return (
-            <VStack key={step.key} spacing={1} flex={1} maxW="120px">
-              {/* Step dot */}
-              <Box
-                w={isActive ? "28px" : "22px"}
-                h={isActive ? "28px" : "22px"}
-                borderRadius="full"
-                bg={getBgColor()}
-                border="2px solid"
-                borderColor={isCompleted || isActive ? 'transparent' : inactiveBg}
-                display="flex"
-                alignItems="center"
-                justifyContent="center"
-                transition="transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease"
-                animation={isActive ? `${pulseAnimation} 2s ease-in-out infinite` : undefined}
-                boxShadow={isActive ? '0 0 0 3px rgba(144, 85, 232, 0.15)' : undefined}
-                cursor={isClickable ? 'pointer' : 'default'}
-                onClick={handleClick}
-                _hover={isClickable ? {
-                  transform: 'scale(1.1)',
-                  boxShadow: getHoverGlow()
-                } : undefined}
-              >
-                {isCompleted ? (
-                  isVisitedButIncomplete ? (
-                    <Icon as={PiWarningCircle} color="white" boxSize={3} />
-                  ) : (
-                    <Icon as={PiCheck} color="white" boxSize={3} />
-                  )
-                ) : (
-                  <Text
-                    fontSize="2xs"
-                    fontWeight="600"
-                    color={isActive ? 'white' : 'warmGray.400'}
-                  >
-                    {index + 1}
-                  </Text>
-                )}
-              </Box>
-
-              {/* Step label */}
-              <Text
-                fontSize="xs"
-                fontWeight={isActive ? '600' : '500'}
-                color={isActive ? activeLabelColor : labelColor}
-                textAlign="center"
-                transition="transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease"
-                cursor={isClickable ? 'pointer' : 'default'}
-                onClick={handleClick}
-                _hover={isClickable ? { color: activeLabelColor } : undefined}
-              >
-                {step.title}
-              </Text>
-            </VStack>
-          );
-        })}
-      </HStack>
-    </Box>
+        return (
+          <VStack
+            key={step.key}
+            as="button"
+            type="button"
+            disabled={!isClickable}
+            aria-current={isActive ? 'step' : undefined}
+            aria-label={`${step.title}${status}`}
+            onClick={isClickable ? () => onStepClick(index) : undefined}
+            spacing={1}
+            position="relative"
+            borderRadius="md"
+            cursor={isClickable ? 'pointer' : 'default'}
+            color={isActive ? activeLabelColor : labelColor}
+            _focusVisible={{ outline: '2px solid', outlineColor: activeBg, outlineOffset: '2px' }}
+            _hover={isClickable ? { color: activeLabelColor, textDecoration: 'underline' } : undefined}
+            _before={index > 0 ? {
+              content: '""',
+              display: { base: 'none', md: 'block' },
+              position: 'absolute',
+              top: '13px',
+              right: '50%',
+              width: '100%',
+              height: '2px',
+              bg: index <= currentStep ? activeLineColor : inactiveBg,
+              pointerEvents: 'none',
+            } : undefined}
+          >
+            <Box
+              as="span"
+              aria-hidden="true"
+              position="relative"
+              zIndex={1}
+              boxSize="28px"
+              borderRadius="full"
+              bg={getBgColor()}
+              border="2px solid"
+              borderColor={isCompleted || isActive ? 'transparent' : inactiveBg}
+              display="flex"
+              alignItems="center"
+              justifyContent="center"
+              fontSize="xs"
+              fontWeight="600"
+              color={isCompleted || isActive ? 'white' : 'warmGray.600'}
+            >
+              {isCompleted
+                ? <Icon as={isVisitedButIncomplete ? PiWarningCircle : PiCheck} boxSize={4} />
+                : index + 1}
+            </Box>
+            <Text as="span" fontSize="xs" fontWeight={isActive ? '600' : '500'} maxW="100%" overflowWrap="anywhere">
+              {step.title}
+            </Text>
+          </VStack>
+        );
+      })}
+    </Grid>
   );
 });
 
@@ -336,7 +285,6 @@ export function DeployerWizard({
   // Use the new warm color palette
   const cardBg = useColorModeValue('rgba(255, 255, 255, 0.8)', 'rgba(51, 48, 44, 0.8)');
   const headingColor = useColorModeValue('warmGray.900', 'white');
-  const subtitleColor = useColorModeValue('warmGray.600', 'warmGray.400');
 
   // Fetch infrastructure addresses from the selected deploy chain's subgraph.
   // Per-chain client prevents cache poisoning: each endpoint has its own InMemoryCache.
@@ -508,7 +456,7 @@ export function DeployerWizard({
     }
   };
 
-  // Get rich template for display (with icon, tagline, etc.)
+  // Get the selected template for the heading.
   const selectedTemplateId = state.ui.selectedTemplate;
   const selectedTemplate = selectedTemplateId ? getRichTemplateById(selectedTemplateId) : null;
 
@@ -518,20 +466,11 @@ export function DeployerWizard({
         <VStack spacing={{ base: 8, md: 12 }} align="stretch">
           {/* Header */}
           <Flex justify="space-between" align="center" wrap="wrap" gap={4}>
-            <Box>
-              <Heading as="h1" size="lg" mb={2} color={headingColor}>
-                {state.currentStep === STEPS.TEMPLATE
-                  ? 'Create Your Organization'
-                  : selectedTemplate
-                  ? `${selectedTemplate.icon} ${selectedTemplate.name}`
-                  : 'Create Your Organization'}
-              </Heading>
-              <Text color={subtitleColor} fontSize="md">
-                {state.currentStep === STEPS.TEMPLATE
-                  ? 'Choose a template to get started'
-                  : selectedTemplate?.tagline || 'Build something together'}
-              </Text>
-            </Box>
+            <Heading as="h1" size="lg" color={headingColor}>
+              {state.currentStep !== STEPS.TEMPLATE && selectedTemplate
+                ? `${selectedTemplate.icon} ${selectedTemplate.name}`
+                : 'Create Your Organization'}
+            </Heading>
             {state.currentStep > STEPS.TEMPLATE && <ModeToggle />}
           </Flex>
 
@@ -553,7 +492,6 @@ export function DeployerWizard({
             border="1px solid"
             borderColor="warmGray.100"
             boxShadow="0 4px 24px rgba(0, 0, 0, 0.06)"
-            backdropFilter="blur(16px)"
           >
             <StepProgressIndicator
               steps={STEP_CONFIG}
@@ -572,7 +510,6 @@ export function DeployerWizard({
             border="1px solid"
             borderColor="warmGray.100"
             boxShadow="0 4px 24px rgba(0, 0, 0, 0.06)"
-            backdropFilter="blur(16px)"
             minH="400px"
           >
             {state.currentStep === STEPS.LAUNCH || state.currentStep === STEPS.REVIEW ? (
@@ -586,7 +523,8 @@ export function DeployerWizard({
             ) : (
               <CurrentStepComponent />
             )}
-          </Box>        </VStack>
+          </Box>
+        </VStack>
       </Container>
 
       {/* Auth modals shared between the upfront account gate and ReviewStep */}

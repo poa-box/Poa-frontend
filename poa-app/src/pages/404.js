@@ -1,7 +1,9 @@
-// pages/404.js
-import React from "react";
+import PageRecovery from '@/components/shared/PageRecovery';
 
-const Custom404 = () => <h1>404 - Page Not Found</h1>;
+function Custom404() {
+  return <PageRecovery statusCode={404} />;
+}
+
 Custom404.seo = {
   title: 'Page not found | Poa',
   description: 'This page could not be found. Explore Poa and its documentation from the homepage.',

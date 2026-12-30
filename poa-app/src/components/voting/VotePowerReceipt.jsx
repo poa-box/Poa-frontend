@@ -1,7 +1,7 @@
 /**
- * VotePowerReceipt — "why your vote counts N%"
+ * VotePowerReceipt — proposal rules or an organization-wide estimate.
  *
- * A compact glass panel that renders the TRUTHFUL per-class breakdown of a
+ * The organization guide uses a compact glass panel that renders the TRUTHFUL per-class breakdown of a
  * member's voting power (from useVotingPower().classBreakdown), one row per
  * active voting class, totaling to a headline share of the decision.
  *
@@ -36,6 +36,8 @@ import {
 } from '@chakra-ui/react';
 import { ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon, CloseIcon } from '@chakra-ui/icons';
 import { PiUsers, PiChartBar, PiSquareHalfFill } from 'react-icons/pi';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import { formatTokenAmount } from '@/util/formatToken';
 import GlassBack from './GlassBack';
 import { useVotingPower } from '@/hooks/useVotingPower';
 import { useRoleNames } from '@/hooks/useRoleNames';
@@ -43,6 +45,7 @@ import { useUserContext } from '@/context/UserContext';
 import { usePOContext } from '@/context/POContext';
 import {
   classLabel,
+  minimumBalanceLabel,
   sliceBadge,
   ineligibleCopy,
   BLENDED_EXPLAINER,
@@ -73,14 +76,12 @@ function pct(n) {
 /**
  * Build the "your standing" sentence for one class entry.
  */
-function standingText(entry) {
+function standingText(entry, tokenLabel) {
   if (!entry.eligible) {
-    let minLabel = null;
-    if (entry.ineligibleReason === 'below_min_balance') {
-      // minBalance is 18-decimal wei; show a rounded share count.
-      minLabel = undefined;
-    }
-    return ineligibleCopy(entry.ineligibleReason, { minLabel });
+    return ineligibleCopy(entry.ineligibleReason, {
+      tokenLabel,
+      minLabel: minimumBalanceLabel(entry.minBalance, tokenLabel),
+    });
   }
 
   if (entry.strategy === 'DIRECT') {
@@ -93,11 +94,12 @@ function standingText(entry) {
   // ERC20_BAL
   if (entry.shareKnown === false) return 'Your voting share is still being checked.';
   const share = pct(entry.contributionToTotalPct);
-  const raw = Math.round(entry.userRawPower);
+  if (!Number.isFinite(entry.userRawPower)) return `${share} of this decision`;
+  const raw = entry.userRawPower.toLocaleString('en-US', { maximumSignificantDigits: 12 });
   if (entry.quadratic) {
-    return `${raw} share-weight → ${share} of this decision`;
+    return `${raw} voting weight → ${share} of this decision`;
   }
-  return `${raw} shares → ${share} of this decision`;
+  return `${raw} ${tokenLabel} → ${share} of this decision`;
 }
 
 function ClassIcon({ entry }) {
@@ -113,8 +115,8 @@ function ClassIcon({ entry }) {
 /**
  * One class row.
  */
-function ClassRow({ entry }) {
-  const label = classLabel(entry, entry.roleNames);
+function ClassRow({ entry, tokenLabel }) {
+  const label = classLabel(entry, entry.roleNames, tokenLabel);
   const eligible = entry.eligible;
 
   return (
@@ -133,7 +135,7 @@ function ClassRow({ entry }) {
       <VStack align="start" spacing={1} flex={1} minW={0}>
         <HStack spacing={2} flexWrap="wrap">
           <ClassIcon entry={entry} />
-          <Text fontSize="sm" fontWeight="600" color="white" noOfLines={1}>
+          <Text fontSize="sm" fontWeight="600" color="white" overflowWrap="anywhere">
             {label}
           </Text>
           <Badge
@@ -161,7 +163,7 @@ function ClassRow({ entry }) {
             color={eligible ? 'gray.200' : 'gray.300'}
             fontStyle={eligible ? 'normal' : 'italic'}
           >
-            {standingText(entry)}
+            {standingText(entry, tokenLabel)}
           </Text>
         </HStack>
       </VStack>
@@ -172,7 +174,7 @@ function ClassRow({ entry }) {
 /**
  * Expandable "How Blended voting works" footer.
  */
-function HowItWorksFooter({ breakdown }) {
+function HowItWorksFooter({ breakdown, tokenLabel }) {
   const [open, setOpen] = useState(false);
 
   // Build a worked example from the actual classes when possible.
@@ -181,8 +183,8 @@ function HowItWorksFooter({ breakdown }) {
     const direct = breakdown.find((c) => c.strategy === 'DIRECT');
     const token = breakdown.find((c) => c.strategy === 'ERC20_BAL');
     const lines = [];
-    if (direct) {
-      const holders = direct._holders || 6;
+    if (direct?._holders) {
+      const holders = direct._holders;
       lines.push(
         `Members (${Math.round(direct.slicePct)}%): 1 of ${holders} equal votes = ${(
           direct.slicePct / holders
@@ -191,19 +193,20 @@ function HowItWorksFooter({ breakdown }) {
     }
     if (token) {
       lines.push(
-        `Contributors (${Math.round(token.slicePct)}%): your shares as a fraction of all shares${
+        `Contributors (${Math.round(token.slicePct)}%): your ${tokenLabel} as a fraction of eligible ${tokenLabel}${
           token.quadratic ? ', square-root weighted' : ''
         }`
       );
     }
     return lines;
-  }, [breakdown]);
+  }, [breakdown, tokenLabel]);
 
   return (
     <Box w="100%">
       <Button
         variant="ghost"
         size="xs"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         color="#C6B4F5"
         _hover={{ color: 'white', bg: 'whiteAlpha.100' }}
@@ -277,7 +280,7 @@ function RestrictionNotice({ rolesText, variant }) {
     return (
       <HStack spacing={1.5}>
         <CloseIcon boxSize="9px" color="rose.300" />
-        <Text fontSize="sm" color="gray.200" noOfLines={1}>
+        <Text fontSize="sm" color="gray.200" overflowWrap="anywhere">
           {msg}
         </Text>
       </HStack>
@@ -296,8 +299,46 @@ function RestrictionNotice({ rolesText, variant }) {
   );
 }
 
+function BallotWeights({ classes, balances, restrictedHatIds, getRoleNamesString }) {
+  const { participationTokenAddress, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
+  return (
+    <VStack align="stretch" spacing={1} w="100%" overflowWrap="anywhere">
+      <Text fontSize="sm" fontWeight="600" color="white">
+        {classes?.length ? 'Voting weights for this proposal' : 'Voting weights for this proposal are unavailable.'}
+      </Text>
+      {restrictedHatIds?.length > 0 && (
+        <Text fontSize="xs" color="gray.200">Restricted to {getRoleNamesString(restrictedHatIds)}</Text>
+      )}
+      {classes?.map((entry, index) => {
+        const subject = entry.subjectId?.state === 'known' ? entry.subjectId.value : null;
+        // Only a verified zero binding delegates to the original role list.
+        const roles = subject === '0' ? entry.hatIds : subject ? [subject] : null;
+        const asset = entry.asset?.toLowerCase();
+        const contributions = entry.strategy === 'ERC20_BAL';
+        const matches = contributions && asset && asset === participationTokenAddress?.toLowerCase();
+        const minimum = matches && minimumBalanceLabel(entry.minBalance, tokenLabel);
+        const balance = matches && balances?.[asset];
+        return (
+          <Text key={index} fontSize="sm" color="gray.200">
+            {entry.slicePct}% · {contributions ? 'Contributions' : 'Membership — equal votes'}
+            {roles?.length > 0 && ` · ${getRoleNamesString(roles)}`}
+            {matches && ` · ${tokenLabel}`}
+            {contributions && (entry.quadratic ? ' · quadratic (square-root weighting)' : ' · proportional to balance')}
+            {minimum && ` · minimum ${minimum}`}
+            {balance?.state === 'known' && ` · your balance: ${formatTokenAmount(balance.value, 18, 18).replace(/\.?0+$/, '') || '0'} ${tokenLabel}`}
+            {!subject && ' · Eligible roles are unconfirmed'}
+          </Text>
+        );
+      })}
+      <Text fontSize="xs" color="gray.300">
+        Your influence on the final result depends on who votes in each group.
+      </Text>
+    </VStack>
+  );
+}
+
 export function VotePowerReceipt({ variant = 'full', restrictedHatIds = null, hideExplainer = false,
-  votingType: proposalVotingType, eligibleCount, approximate = false }) {
+  votingType: proposalVotingType, proposalClasses, balances, eligibleCount, approximate = false }) {
   const {
     classBreakdown,
     totalSharePct,
@@ -325,6 +366,12 @@ export function VotePowerReceipt({ variant = 'full', restrictedHatIds = null, hi
   }
   if (!hasMemberRole) {
     return <Text fontSize="sm" color="gray.300">Members take part using the voting rules shown here.</Text>;
+  }
+
+  // Current role IDs alone cannot establish a proposal's group restrictions.
+  if (proposalVotingType === 'Hybrid') {
+    return <BallotWeights classes={proposalClasses} balances={balances}
+      restrictedHatIds={restrictedHatIds} getRoleNamesString={getRoleNamesString} />;
   }
 
   if (restricted) {
@@ -381,6 +428,7 @@ export function VotePowerReceipt({ variant = 'full', restrictedHatIds = null, hi
         <Button
           variant="ghost"
           size="sm"
+          aria-expanded={compactOpen}
           onClick={() => setCompactOpen((v) => !v)}
           color="white"
           _hover={{ bg: 'whiteAlpha.100' }}
@@ -406,6 +454,7 @@ export function VotePowerReceipt({ variant = 'full', restrictedHatIds = null, hi
  * The full glass-panel body — extracted so the compact variant can reuse it.
  */
 function FullReceiptBody({ breakdown, headlinePct, hideExplainer = false }) {
+  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   return (
     <Box position="relative" borderRadius="2xl" p={{ base: 4, md: 5 }} w="100%" overflow="hidden" zIndex={1}>
       <GlassBack />
@@ -431,7 +480,7 @@ function FullReceiptBody({ breakdown, headlinePct, hideExplainer = false }) {
         {/* One row per class */}
         <VStack align="stretch" spacing={2}>
           {breakdown.map((entry) => (
-            <ClassRow key={entry.classIndex} entry={entry} />
+            <ClassRow key={entry.classIndex} entry={entry} tokenLabel={tokenLabel} />
           ))}
         </VStack>
 
@@ -439,7 +488,7 @@ function FullReceiptBody({ breakdown, headlinePct, hideExplainer = false }) {
         {/* hideExplainer: the education header renders its own "How Blended
             voting works" expander directly below the receipt — two identical
             expanders stacked reads as a bug. */}
-        {!hideExplainer && <HowItWorksFooter breakdown={breakdown} />}
+        {!hideExplainer && <HowItWorksFooter breakdown={breakdown} tokenLabel={tokenLabel} />}
       </VStack>
     </Box>
   );

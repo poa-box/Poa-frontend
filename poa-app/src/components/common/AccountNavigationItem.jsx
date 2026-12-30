@@ -8,6 +8,8 @@ import { accountEntryUrl } from '@/lib/navigation/accountReturn';
 export default function AccountNavigationItem() {
   const router = useRouter();
   const org = useOrgName();
+  // Re-entering Account from its own menu would replace the original return target.
+  if (router.pathname === '/account') return null;
   return <MenuItem as={NextLink} href={accountEntryUrl(org, router.asPath)}
     bg="transparent" color="gray.200" borderRadius="md" _hover={{ bg: 'whiteAlpha.200' }}>
     Account settings

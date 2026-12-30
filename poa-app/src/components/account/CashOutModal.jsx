@@ -13,9 +13,8 @@ import {
   Alert, AlertIcon, Spinner, Box, Badge, Progress, Select,
 } from '@chakra-ui/react';
 import { FiCheck, FiDollarSign } from 'react-icons/fi';
-import { ethers } from 'ethers';
 import { useAuth } from '@/context/authState';
-import { formatTokenAmount } from '@/util/formatToken';
+import { formatExactAmount } from '@/util/formatToken';
 import { parseDecimalAmountToRaw } from '@poa-box/core/amounts';
 import { useOrganizationWriteScope } from '@/lib/organization/useOrganizationWriteScope';
 import { assetActionsAvailable, knownRawAmount } from '@/services/web3/domain/accountFinancialEvidence';
@@ -55,7 +54,7 @@ const PROGRESS_BY_STEP = {
 const VENMO_SPREAD_PCT = 2;
 const BRIDGE_FEE_PCT = 0.5;
 
-function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativeBalance = null, errors = [], coverage }) {
+function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBackgroundSuccess, nativeBalance = null, errors = [], coverage }) {
   const { isPasskeyUser, accountAddress: resolvedAccount, isSessionCurrent, isAuthHydrated, sessionGeneration } = useAuth();
   const actionRef = useRef(false);
   const canUseBalance = assetActionsAvailable({ token, nativeBalance, errors, coverage });
@@ -71,6 +70,7 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
   const [statusMessage, setStatusMessage] = useState('');
   const [progressPercent, setProgressPercent] = useState(0);
   const [error, setError] = useState(null);
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -81,6 +81,8 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
 
   const platformLabel = PAYMENT_PLATFORMS[platform]?.label || platform;
   const platformHint = PLATFORM_HINTS[platform];
+  const emailOrPhone = platform === 'zelle';
+  const emailOnly = platform === 'paypal';
 
   const parsedAmount = useMemo(() => {
     if (!amount || !token) return 0n;
@@ -100,7 +102,7 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
   }, [amount, parsedAmount]);
 
   const isValid =
-    canUseBalance && isAuthHydrated !== false &&
+    !pending && canUseBalance && isAuthHydrated !== false &&
     !!accountAddress && resolvedAccount?.toLowerCase() === accountAddress.toLowerCase() &&
     parsedAmount > 0n &&
     parsedAmount <= balanceBigInt &&
@@ -117,6 +119,7 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
   const handleCashOut = useCallback(async () => {
     if (!isValid || actionRef.current) return;
     actionRef.current = true;
+    setPending(true);
     const scope = captureScope();
     const guard = () => {
       scope.assertCurrent();
@@ -170,6 +173,10 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
       handleStep({ step: 'submitted', message: 'Submitting to bridge…' });
       guard();
       await submit(signature);
+      if (!scope.isCurrent()) {
+        if (isSessionCurrent?.() !== false) onBackgroundSuccess?.();
+        return;
+      }
       guard();
 
       setStep(STEPS.complete);
@@ -179,21 +186,25 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
       if (!scope.isCurrent()) return;
       setError(formatCashOutError(err));
       setStep(STEPS.error);
-    } finally { actionRef.current = false; }
+    } finally {
+      actionRef.current = false;
+      setPending(false);
+    }
   }, [
     isValid, parsedAmount, accountAddress, platform, payeeId,
-    currentChain, switchChainAsync, wagmiConfig, handleStep, onSuccess, captureScope, isAuthHydrated, resolvedAccount, isSessionCurrent,
+    currentChain, switchChainAsync, wagmiConfig, handleStep, onSuccess, onBackgroundSuccess, captureScope, isAuthHydrated, resolvedAccount, isSessionCurrent,
   ]);
 
   const handleMax = () => {
     if (!token || !canUseBalance) return;
-    setAmount(ethers.utils.formatUnits(token.balance, token.decimals));
+    setAmount(formatExactAmount(token.balance, token.decimals));
   };
 
   const isProcessing = step === STEPS.processing;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} isCentered size="md" closeOnOverlayClick={!isProcessing}>
+    <Modal isOpen={isOpen} onClose={onClose} isCentered size="md"
+      closeOnOverlayClick={!isProcessing} closeOnEsc={!isProcessing} scrollBehavior="inside">
       <ModalOverlay bg="blackAlpha.700" />
       <ModalContent bg="transparent" boxShadow="xl" borderRadius="2xl" position="relative" color="whitesmoke">
         <div style={glassStyle} />
@@ -208,12 +219,11 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
               <Box w="64px" h="64px" borderRadius="full" bg="green.500" display="flex" alignItems="center" justifyContent="center">
                 <FiCheck size={32} color="white" />
               </Box>
-              <Text fontSize="xl" fontWeight="bold">Cashout Submitted!</Text>
+              <Text fontSize="xl" fontWeight="bold">Cashout submitted</Text>
               <Text color="gray.400" textAlign="center" fontSize="sm">
-                Your {amount} USDC is bridging to Base, where the relay will atomically
-                create a P2P sell order. A buyer will send ~${estimatedReceive} to your
-                {' '}{platformLabel} within minutes — check peer.xyz to track. If no buyer
-                takes it, you can withdraw it back to USDC from your account page.
+                You submitted {amount} USDC. If a buyer accepts the order, expect about
+                {' '}${estimatedReceive} through {platformLabel}. Track your order at peer.xyz.
+                You can recover unclaimed funds from your account page when available.
               </Text>
             </VStack>
           ) : step === STEPS.error ? (
@@ -237,13 +247,19 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
                   </Badge>
                 ))}
               </HStack>
+              <Text fontSize="sm" color="gray.300">
+                Closing won’t cancel a submitted cashout. Check its status before trying again.
+              </Text>
+              <Button variant="ghost" color="gray.300" onClick={onClose}>Stop waiting</Button>
             </VStack>
           ) : (
             <VStack spacing={5}>
               <Text fontSize="sm" color="gray.400">
-                Convert USDC to cash. You sign once — the bridge delivers and creates the
-                P2P sell order atomically. Funds arrive in your payment app in minutes.
+                Offer your USDC for sale. Once a buyer accepts, they’ll send money to your payment app.
               </Text>
+              {pending && (
+                <Text role="status" color="gray.300" fontSize="sm">Still waiting for your earlier cashout. Check its status before trying again.</Text>
+              )}
 
               {isPasskeyUser && (
                 <Alert status="warning" borderRadius="lg" bg="yellow.900" color="yellow.200" fontSize="sm">
@@ -275,15 +291,15 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
                     <Badge colorScheme="blue" fontSize="xs">{token.chainName}</Badge>
                     <Text fontSize="sm" color="gray.300">{token.symbol}</Text>
                   </HStack>
-                  <Text fontSize="xs" color="gray.500">
-                    Balance: {balanceBigInt === null ? 'Unavailable' : formatTokenAmount(token.balance, token.decimals, 2)}
+                  <Text fontSize="xs" color="gray.400">
+                    Balance: {balanceBigInt === null ? 'Unavailable' : formatExactAmount(token.balance, token.decimals)}
                   </Text>
                 </HStack>
               )}
 
               <Box w="100%">
-                <Text mb={1} fontSize="sm" fontWeight="medium" color="gray.300">Payment Method</Text>
-                <Select
+                <Text as="label" display="block" htmlFor="cashout-method" mb={1} fontSize="sm" fontWeight="medium" color="gray.300">Payment method</Text>
+                <Select id="cashout-method"
                   value={platform}
                   onChange={(e) => { setPlatform(e.target.value); setPayeeId(''); }}
                   bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
@@ -296,23 +312,28 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
               </Box>
 
               <Box w="100%">
-                <Text mb={1} fontSize="sm" fontWeight="medium" color="gray.300">{platformLabel} Username</Text>
+                <Text as="label" htmlFor="cashout-payee" display="block" mb={1} fontSize="sm" fontWeight="medium" color="gray.300">
+                  {platformLabel} {emailOnly ? 'email' : emailOrPhone ? 'email or phone' : 'username'}
+                </Text>
                 <Input
+                  id="cashout-payee"
                   placeholder={platformHint?.placeholder}
                   value={payeeId}
-                  onChange={(e) => setPayeeId(e.target.value.replace(/[@$\s]/g, ''))}
+                  // registerPayee passes paypalEmail and zelleEmail through verbatim.
+                  onChange={(e) => setPayeeId(e.target.value.replace(emailOnly || emailOrPhone ? /\s/g : /[@$\s]/g, ''))}
+                  autoCapitalize="none" autoCorrect="off" spellCheck={false}
                   bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
                   _hover={{ borderColor: 'purple.400' }}
                   _focus={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
                 />
-                <Text fontSize="xs" color="gray.500" mt={1}>{platformHint?.hint}</Text>
+                <Text fontSize="xs" color="gray.400" mt={1}>{platformHint?.hint}</Text>
               </Box>
 
               <Box w="100%">
-                <Text mb={1} fontSize="sm" fontWeight="medium" color="gray.300">Amount (USDC)</Text>
+                <Text as="label" display="block" htmlFor="cashout-amount" mb={1} fontSize="sm" fontWeight="medium" color="gray.300">Amount (USDC)</Text>
                 <InputGroup>
                   <Input
-                    type="number" placeholder="0.00" value={amount}
+                    id="cashout-amount" inputMode="decimal" type="number" placeholder="0.00" value={amount}
                     onChange={(e) => setAmount(e.target.value)} step="any"
                     bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
                     _hover={{ borderColor: 'purple.400' }}
@@ -347,8 +368,8 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, nativ
                       <Text fontSize="xs" color="gray.300" fontWeight="bold">You receive (est.)</Text>
                       <Text fontSize="xs" color="green.300" fontWeight="bold">~${estimatedReceive}</Text>
                     </HStack>
-                    <Text fontSize="2xs" color="gray.600">
-                      One signature, atomic delivery + ZKP2P listing on Base.
+                    <Text fontSize="xs" color="gray.400">
+                      The final payment amount and timing may vary.
                     </Text>
                   </VStack>
                 </Box>

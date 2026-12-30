@@ -12,7 +12,7 @@ export default defineConfig({
     enforce: 'pre',
     transform(code, id) {
       // Next accepts JSX in .js components. Use the same syntax for integration tests.
-      if (/\/src\/components\/.*\.js$/.test(id)) {
+      if (/\/src\/(?:components|context)\/.*\.js$/.test(id)) {
         return transformWithOxc(code, id, { lang: 'jsx' });
       }
     },

@@ -1,17 +1,15 @@
 import { useMemo } from 'react';
+import { taskInset } from '@/components/TaskManager/styles/taskBoardStyles';
 import {
   Box,
   Button,
   Flex,
   Heading,
-  HStack,
-  IconButton,
   Text,
-  Tooltip,
   VStack,
   useBreakpointValue,
 } from '@chakra-ui/react';
-import { FaProjectDiagram } from 'react-icons/fa';
+import TaskViewHeader from '@/components/TaskManager/TaskViewHeader';
 import { FiBriefcase } from 'react-icons/fi';
 import { useRouter } from 'next/router';
 import { useAuth } from '@/context/authState';
@@ -31,8 +29,6 @@ import { effectiveDeadlineSec, dueDateSec } from '@/util/deadlineUtils';
 // the current user's plate into List-style sections (reusing TaskRow). Mounts in
 // place of the per-project board when the URL is `?projectId=__mine__`, so it
 // never depends on a single-project context — it reads ProjectContext directly.
-
-const glassContainerStyle = { backgroundColor: 'rgba(0, 0, 0, 0.82)' };
 
 const toNum = (v) => {
   const n = Number(v);
@@ -123,66 +119,34 @@ const MyWorkView = ({ isDesktop = true, sidebarVisible, toggleSidebar, newTaskAc
 
   return (
     <VStack w="100%" align="stretch" h="100%" spacing={0}>
-      {/* Desktop header — mirrors AllTasksView's purple bar. The view is
-          List-only, so there's no view switcher. On mobile the label lives in
-          the MainLayout-mounted MobileTopBar (variant="myWork"). */}
       {isDesktop && (
-        <Box bg="purple.300" w="100%" p={2} height="auto">
-          <Flex align="center" justify="space-between" gap={2} h="100%">
-            <Flex align="center" h="100%" minW={0}>
-              {!sidebarVisible && (
-                <Tooltip label="Show projects sidebar" placement="right" hasArrow>
-                  <IconButton
-                    aria-label="Show projects sidebar"
-                    icon={<FaProjectDiagram size="16px" />}
-                    size="sm"
-                    variant="ghost"
-                    colorScheme="blackAlpha"
-                    mr={2}
-                    flexShrink={0}
-                    onClick={toggleSidebar}
-                    _hover={{ bg: 'blackAlpha.200', transform: 'scale(1.1)' }}
-                    transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-                  />
-                </Tooltip>
-              )}
-              <HStack spacing={3} align="baseline" minW={0}>
-                <Text fontSize="2xl" fontWeight="bold" color="black" lineHeight="normal" flexShrink={0}>
-                  My Work
-                </Text>
-                <Text fontSize="sm" color="blackAlpha.800" fontWeight="500" isTruncated>
-                  {subtitle}
-                </Text>
-              </HStack>
-            </Flex>
-            {newTaskAction}
-          </Flex>
-        </Box>
+        <TaskViewHeader title="My Work" subtitle={subtitle} sidebarVisible={sidebarVisible} toggleSidebar={toggleSidebar}>
+          {newTaskAction}
+        </TaskViewHeader>
       )}
 
       <Box
         flex="1"
         minH={0}
         width="100%"
-        height={{ base: '100%', md: 'calc(100vh - 120px)' }}
         overflow="auto"
-        px={{ base: 2, md: 3 }}
+        px={taskInset}
         pt={{ base: 1, md: 2 }}
         pb={3}
         sx={{
           '&::-webkit-scrollbar': { width: '6px' },
           '&::-webkit-scrollbar-thumb': {
-            background: 'rgba(255,255,255,0.18)',
+            background: '#ccd0dc',
             borderRadius: '3px',
           },
         }}
       >
-        <Box sx={glassContainerStyle} borderRadius="xl" boxShadow="lg" p={{ base: 3, md: 4 }} minH="200px">
+        <Box py={3} minH="200px">
           {sections.length === 0 ? (
             <Flex direction="column" align="center" justify="center" textAlign="center" gap={4} py={12} px={4}>
-              <FiBriefcase size={28} color="rgba(255,255,255,0.4)" />
-              <Text color="whiteAlpha.800" fontWeight="600">
-                Nothing on your plate. Browse open tasks to pick something up
+              <FiBriefcase size={28} color="var(--commons-muted)" />
+              <Text color="var(--commons-muted)" fontWeight="600">
+                No tasks or reviews yet.
               </Text>
               <Button
                 colorScheme="purple"
@@ -197,17 +161,17 @@ const MyWorkView = ({ isDesktop = true, sidebarVisible, toggleSidebar, newTaskAc
               <Box key={section.key} mb={5}>
                 <Heading
                   size="sm"
-                  color="white"
+                  color="var(--commons-ink)"
                   mb={2}
                   pb={1}
                   borderBottom="1px solid"
-                  borderColor="whiteAlpha.200"
+                  borderColor="var(--commons-line)"
                   display="flex"
                   alignItems="baseline"
                   gap={2}
                 >
                   {section.title}
-                  <Text as="span" fontSize="xs" color="whiteAlpha.500" fontWeight="400">
+                  <Text as="span" fontSize="xs" color="var(--commons-muted)" fontWeight="400">
                     {section.tasks.length}
                   </Text>
                 </Heading>

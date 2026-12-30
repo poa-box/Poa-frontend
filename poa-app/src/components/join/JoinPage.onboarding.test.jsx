@@ -89,21 +89,21 @@ describe('resolved membership summary', () => {
   configure([role('7', true), { ...role('8', true), permEffective: () => '0' }]);
   f.states = { 7: { reason: 3 }, 8: { reason: 0 } };
   await render();
-  expect(host.container.textContent).toContain('Your organization membership is held');
+  expect(host.container.textContent).toContain('You’re a member of Any community');
   expect(host.button('Join organization')).toBeUndefined();
   expect(host.button('Join Role 8')).toBeDefined();
  });
  it('does not infer complete organization membership from one held autojoin role', async () => {
   f.authenticated = true; configure([role('7', true), role('8', true)]);
   f.states = { 7: { reason: 3 }, 8: { reason: 9 } }; await render();
-  expect(host.container.textContent).not.toContain('Your organization membership is held');
+  expect(host.container.textContent).not.toContain('You’re a member of Any community');
   expect(host.container.textContent).toContain('Role 8: ');
   expect(host.props(host.button('Join organization')).disabled).toBe(true);
  });
  it.each([undefined, { error: true }, { reason: 6 }])('explains unresolved or unavailable membership %j', async preflight => {
   f.authenticated = true; f.states = { 7: preflight }; await render();
   expect(host.container.textContent).toContain('Role 7: ');
-  expect(host.container.textContent).not.toContain('Your organization membership is held');
+  expect(host.container.textContent).not.toContain('You’re a member of Any community');
   expect(host.props(host.button('Join organization')).disabled).toBe(true);
  });
 });
@@ -123,7 +123,7 @@ describe('returning members entering an organization', () => {
     const resolved = membership.promise.then(async value => { f.member = value; await render(); });
     await render();
     expect(host.container.textContent).toContain('Checking your membership');
-    expect(host.container.textContent).not.toMatch(/Choose a role|Join organization|Your membership is held/);
+    expect(host.container.textContent).not.toMatch(/Choose a role|Join organization|You’re a member of/);
     expect(f.replace).not.toHaveBeenCalled();
 
     membership.resolve({ hasMemberRole: true, userDataLoading: false });
@@ -192,7 +192,8 @@ describe('returning members entering an organization', () => {
     f.authenticated = true;
     f.member = { hasMemberRole: true, userDataLoading: false };
     await render();
-    expect(host.container.textContent).toContain('Choose a role');
+    expect(host.container.textContent).toContain(query.vouch ? 'Vouch request' : 'Choose a role');
+    if (query.vouch) expect(host.container.textContent).toContain(query.vouch);
     expect(f.replace).not.toHaveBeenCalled();
   });
 });

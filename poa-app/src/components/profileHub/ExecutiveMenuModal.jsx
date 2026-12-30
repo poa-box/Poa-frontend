@@ -1,210 +1,57 @@
-/**
- * ExecutiveMenuModal - Administrative actions, gated per-action by the hats the
- * contracts actually check (token approver hats; proposal creator hats). There is no
- * "executive" role on-chain — see util/permissions.js.
- * Includes token request approvals and executive role management
- */
-
 import React, { useState } from 'react';
+import NextLink from 'next/link';
 import {
-  Modal,
-  ModalOverlay,
-  ModalContent,
-  ModalHeader,
-  ModalBody,
-  ModalCloseButton,
-  Button,
-  VStack,
-  HStack,
-  Text,
-  Box,
-  Divider,
-  Icon,
-  Badge,
-  Collapse,
-  useToast,
+  Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalCloseButton,
+  Text, Box, HStack, Link, DarkMode,
 } from '@chakra-ui/react';
-import { FiShield, FiUsers, FiCheck, FiChevronDown, FiChevronUp } from 'react-icons/fi';
+import { FiArrowRight, FiPlus } from 'react-icons/fi';
 import { PendingRequestsPanel } from '@/components/tokenRequest';
-import { usePOContext } from '@/context/POContext';
-import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import { useVoteCreateGate } from '@/hooks/useVoteCreateGate';
+import { useTransactionWithNotification } from '@/hooks/useTransactionWithNotification';
+import { orgUrl } from '@/util/orgUrl';
 
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(0, 0, 0, .85)',
-};
-
-/**
- * Menu section with collapsible content
- */
-function MenuSection({ icon, title, badge, children, defaultOpen = false }) {
-  const [isOpen, setIsOpen] = useState(defaultOpen);
-
+// Approving contributions and creating a binding role proposal are separate
+// permissions. Resolve the second only when the member opens this dialog.
+function RoleActions({ org }) {
+  const { canCreateProposal } = useVoteCreateGate();
   return (
-    <Box
-      bg="whiteAlpha.50"
-      borderRadius="xl"
-      overflow="hidden"
-    >
-      <HStack
-        p={4}
-        cursor="pointer"
-        onClick={() => setIsOpen(!isOpen)}
-        _hover={{ bg: 'whiteAlpha.100' }}
-        transition="background 0.2s"
-        justify="space-between"
-      >
-        <HStack spacing={3}>
-          <Icon as={icon} color="purple.300" boxSize={5} />
-          <Text fontWeight="semibold" color="white">
-            {title}
-          </Text>
-          {badge && (
-            <Badge colorScheme="purple" fontSize="xs">
-              {badge}
-            </Badge>
-          )}
-        </HStack>
-        <Icon
-          as={isOpen ? FiChevronUp : FiChevronDown}
-          color="gray.400"
-          boxSize={5}
-        />
+    <Box borderTopWidth="1px" borderColor="whiteAlpha.200" pt={5} mt={5}>
+      <Text as="h3" fontWeight="semibold" mb={2}>Roles</Text>
+      <HStack spacing={5} rowGap={2} flexWrap="wrap" color="purple.200" fontSize="sm" fontWeight="semibold">
+        <Link as={NextLink} href={orgUrl(org, 'team')} display="inline-flex" alignItems="center" gap={1.5} minH={9}>
+          View team &amp; roles <FiArrowRight aria-hidden />
+        </Link>
+        {canCreateProposal && (
+          <Link as={NextLink} href={orgUrl(org, 'voting', { propose: 'create-role' })}
+            display="inline-flex" alignItems="center" gap={1.5} minH={9}>
+            <FiPlus aria-hidden /> Propose a role or group
+          </Link>
+        )}
       </HStack>
-      <Collapse in={isOpen}>
-        <Box p={4} pt={0}>
-          {children}
-        </Box>
-      </Collapse>
     </Box>
   );
 }
 
-/**
- * ExecutiveMenuModal component
- * @param {Object} props
- * @param {boolean} props.isOpen - Whether modal is open
- * @param {() => void} props.onClose - Close handler
- * @param {boolean} props.hasApproverRole - Whether user can approve token requests
- */
-const ExecutiveMenuModal = ({ isOpen, onClose, hasApproverRole = false }) => {
-  const toast = useToast();
-  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
-
-  const handleGrantRole = () => {
-    toast({
-      title: "Coming Soon",
-      description: "Role management through governance proposals will be available in a future update",
-      status: "info",
-      duration: 4000,
-      isClosable: true,
-    });
-  };
-
+export default function ExecutiveMenuModal({ isOpen, onClose, hasApproverRole, userDAO }) {
+  // Retain both the in-flight action and confirmed reviews across close/reopen.
+  // The profile remounts on account and organization changes.
+  const [review, setReview] = useState({ active: null, reviewed: [] });
+  const { executeWithNotification } = useTransactionWithNotification();
+  if (!hasApproverRole || !isOpen) return null;
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="lg" isCentered>
+    <Modal isOpen={isOpen} onClose={onClose} size="lg" isCentered scrollBehavior="inside">
       <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent
-        bg="transparent"
-        boxShadow="2xl"
-        borderRadius="2xl"
-        mx={4}
-        position="relative"
-        overflow="hidden"
-      >
-        <div style={glassLayerStyle} />
-
-        {/* Header */}
-        <ModalHeader
-          color="white"
-          fontSize="2xl"
-          fontWeight="bold"
-          pb={2}
-          position="relative"
-        >
-          <HStack spacing={3}>
-            <Icon as={FiShield} color="teal.300" />
-            <Text>Approvals &amp; Roles</Text>
-          </HStack>
-        </ModalHeader>
-        <ModalCloseButton color="white" />
-
-        <ModalBody pb={6} position="relative">
-          <VStack spacing={4} align="stretch">
-            {/* Description */}
-            <Text fontSize="sm" color="gray.400">
-              Manage organization settings and approve requests
-            </Text>
-
-            <Divider borderColor="whiteAlpha.200" />
-
-            {/* Share Request Approvals - only show if user has approver role */}
-            {hasApproverRole && (
-              <MenuSection
-                icon={FiCheck}
-                title={`${tokenLabel} Request Approvals`}
-                defaultOpen={true}
-              >
-                <Box mt={2} color="whiteAlpha.900">
-                  <PendingRequestsPanel />
-                </Box>
-              </MenuSection>
-            )}
-
-            {/* Role Management */}
-            <MenuSection
-              icon={FiUsers}
-              title="Role Management"
-            >
-              <VStack spacing={3} align="stretch" mt={2}>
-                <Text fontSize="sm" color="gray.400">
-                  Roles are managed via Hats Protocol. Some roles can be claimed directly,
-                  while others require vouches from existing members.
-                </Text>
-                <Button
-                  size="sm"
-                  colorScheme="purple"
-                  variant="outline"
-                  onClick={handleGrantRole}
-                  leftIcon={<FiUsers />}
-                >
-                  Create Role Proposal
-                </Button>
-              </VStack>
-            </MenuSection>
-
-            {/* Quick Stats */}
-            <Box
-              bg="whiteAlpha.50"
-              borderRadius="xl"
-              p={4}
-            >
-              <Text fontSize="xs" color="gray.500" textTransform="uppercase" mb={2}>
-                Available to you
-              </Text>
-              <HStack spacing={4} flexWrap="wrap">
-                {hasApproverRole && (
-                  <Badge colorScheme="green" px={2} py={1} textTransform="none">
-                    {tokenLabel} Approvals
-                  </Badge>
-                )}
-                <Badge colorScheme="purple" px={2} py={1}>
-                  Role Proposals
-                </Badge>
-                <Badge colorScheme="blue" px={2} py={1}>
-                  Org Settings
-                </Badge>
-              </HStack>
-            </Box>
-          </VStack>
-        </ModalBody>
-      </ModalContent>
+      <DarkMode>
+        <ModalContent bg="gray.900" color="white" borderRadius="2xl" mx={3} my={4} maxH="calc(100dvh - 2rem)" overflowWrap="anywhere">
+          <ModalHeader pr={12} borderBottomWidth="1px" borderColor="whiteAlpha.200">Approvals &amp; Roles</ModalHeader>
+          <ModalCloseButton />
+          <ModalBody py={5} px={{ base: 4, md: 6 }}>
+            <PendingRequestsPanel executeWithNotification={executeWithNotification}
+              review={review} setReview={setReview} />
+            <RoleActions org={userDAO} />
+          </ModalBody>
+        </ModalContent>
+      </DarkMode>
     </Modal>
   );
-};
-
-export default ExecutiveMenuModal;
+}

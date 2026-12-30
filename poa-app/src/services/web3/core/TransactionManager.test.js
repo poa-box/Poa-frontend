@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Keep the gas math hermetic — we only care about which signer/contract the tx
 // is sent through, not the buffered gas number.
-vi.mock('@/config', () => ({
-  calculateGasLimit: (g) => g,
+vi.mock('@/config/gas', () => ({
   createGasOptions: () => ({ gasLimit: 1_000_000 }),
+}));
+vi.mock('@/config/networks', () => ({
   getNetworkByChainId: () => null,
 }));
 

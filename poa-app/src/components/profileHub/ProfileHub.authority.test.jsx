@@ -3,19 +3,23 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ProfilePage from '@/pages/profile';
 import { PERM_KEYS } from '@/lib/accessV2/permKeys';
+import { createParityHost } from '@/test/parityHost';
 
 const state = vi.hoisted(() => ({ grants: [], legacyGrant: true, enabled: true, authority: {}, roles: [], memberships: {}, subjectLoading: false, subjectError: null, activity: null, tokens: null }));
-vi.mock('@chakra-ui/react', async () => (await import('@/test/mockChakra')).mockChakra());
+vi.mock('@chakra-ui/react', async () => (await import('@/test/parityHost')).parityChakra());
 vi.mock('next/router', () => ({ useRouter: () => ({ query: {}, push: vi.fn() }) }));
 vi.mock('next/link', () => ({ default: ({ children }) => children }));
-vi.mock('@/context/authState', () => ({ useAuth: () => ({ accountAddress: '0x' + 'a'.repeat(40), isAuthenticated: true, isAuthHydrated: true }) }));
+vi.mock('@/context/authState', () => ({ useAuth: () => ({ accountAddress: state.authenticated ? '0x' + 'a'.repeat(40) : null, isAuthenticated: state.authenticated, isAuthHydrated: true }) }));
+vi.mock('@/components/passkey/SignInModal', () => ({
+  default: ({ isOpen, onClose }) => isOpen ? <button onClick={onClose}>Close sign-in</button> : null,
+}));
 vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ claimedTasks: [{ id: 'old-task' }], graphUsername: 'alice', userDataLoading: false, hasMemberRole: state.legacyGrant, hasApproverRole: state.legacyGrant, userData: { hatIds: ['999'], participationTokenBalance: '42', tasksCompleted: 7, totalVotes: 8, firstSeenAt: '1700000000' } }) }));
-vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ tokenLabel: 'TEST' }) }));
+vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ tokenLabel: 'TEST', avatarCidMap: { alice: 'old-photo' } }) }));
 vi.mock('@/context/ProjectContext', () => ({ useProjectContext: () => ({ recommendedTasks: [{ id: 'recommended' }], projectsLoading: false }) }));
 vi.mock('@/hooks/useOrgTheme', () => ({ useOrgTheme: () => ({ pageBackground: () => 'black', onBackground: 'white' }) }));
 vi.mock('@/hooks/useOrgStructure', () => ({ useOrgStructure: () => ({ orgName: 'Test6', roles: [{ hatId: '999', name: 'Retired role', defaultEligible: true }], eligibilityModuleAddress: '0x' + '9'.repeat(40), permissionsMatrix: [], loading: false }) }));
 vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Test6' }));
-vi.mock('@/hooks/useGlobalAccount', () => ({ useGlobalAccount: () => ({ profileMetadata: {} }) }));
+vi.mock('@/hooks/useGlobalAccount', () => ({ useGlobalAccount: () => state.account }));
 vi.mock('@/hooks/accessV2', () => ({
   useAuthoritySubjects: () => ({ enabled: state.enabled, authority: state.authority, roles: state.roles, loading: state.subjectLoading, error: state.subjectError }),
   useMyMemberships: () => state.memberships,
@@ -25,28 +29,101 @@ vi.mock('@/components/shared/OrgDeadEnd', () => ({ useOrgGate: () => null }));
 vi.mock('@/components/shared/PulseLoader', () => ({ default: () => 'Loading authority' }));
 vi.mock('@/components/common/SEOHead', () => ({ default: () => null }));
 vi.mock('@/templateComponents/studentOrgDAO/NavBar', () => ({ default: () => null }));
-vi.mock('@/components/userPage/AccountSettingsModal', () => ({ default: () => null }));
-vi.mock('@/components/profile/EditProfileModal', () => ({ default: () => null }));
+vi.mock('@/components/account/ProfileEditor', () => ({ default: function Editor({ isOpen }) {
+  const [draft, setDraft] = React.useState('');
+  return isOpen ? <input aria-label="Draft" value={draft} onChange={event => setDraft(event.target.value)} /> : null;
+} }));
 vi.mock('@/components/common/AccountControl', () => ({ default: () => null }));
-vi.mock('@/components/profileHub/ProfileHeader', () => ({ default: ({ userRoles, canApproveRequests }) => <div>{userRoles.map(r => r.name).join(',')}{canApproveRequests && 'Approvals enabled'}</div> }));
+vi.mock('@/components/profileHub/ProfileHeader', () => ({ default: props => {
+  state.header = props;
+  return <div><button onClick={props.onEditProfileClick}>Edit profile</button>{props.canApproveRequests && 'Approvals enabled'}</div>;
+} }));
 vi.mock('@/components/profileHub/ExecutiveMenuModal', () => ({ default: ({ hasApproverRole }) => hasApproverRole ? 'Approval menu enabled' : null }));
 vi.mock('@/components/profileHub/TokenRequestCard', () => ({ default: () => 'Contribution request enabled' }));
-vi.mock('@/components/profileHub/TokenActivityCard', () => ({ default: props => { state.tokens = props; return props.children; } }));
+vi.mock('@/components/profileHub/TokenActivityCard', () => ({ default: props => { state.tokens = props; return <section>Your contribution{props.children}</section>; } }));
 vi.mock('@/components/profileHub/ProfileActivity', () => ({ default: props => { state.activity = props; return null; } }));
-vi.mock('@/components/profileHub/UserRolesCard', () => ({ default: ({ roles }) => roles.map(r => r.name).join(',') }));
+vi.mock('@/components/profileHub/UserRolesCard', () => ({ default: ({ roles }) => <section>Your roles{roles.map(r => r.name).join(',')}</section> }));
 vi.mock('@/components/orgStructure/VouchProgressBar', () => ({ VouchProgressBar: () => null }));
 
 describe('redesigned profile page retains authority-only behavior', () => {
   beforeEach(() => {
+    state.authenticated = true;
+    state.account = { hasAccount: true, profileMetadata: {} };
     Object.assign(state, { grants: [], legacyGrant: true, enabled: true, authority: { loading: false, error: null }, subjectLoading: false, subjectError: null, activity: null, tokens: null });
     state.roles = [{ subjectId: '123', name: 'Current authority role', permEffective: key => state.grants.includes(key) ? 1n : 0n }];
     state.memberships = { rows: [{ subjectId: '123', isMember: true }], claimable: [], loading: false, error: null };
   });
   const render = () => renderToStaticMarkup(React.createElement(ProfilePage));
 
+  it('opens sign-in on the disconnected profile and clears it when the session changes', async () => {
+    const host = createParityHost();
+    try {
+      state.authenticated = false;
+      await host.render(<ProfilePage />);
+      expect(host.button('Close sign-in')).toBeUndefined();
+      await host.click(host.button('Sign in options'));
+      expect(host.button('Close sign-in')).toBeDefined();
+      await host.click(host.button('Close sign-in'));
+      expect(host.button('Close sign-in')).toBeUndefined();
+      await host.click(host.button('Sign in options'));
+      state.authenticated = true;
+      await host.render(<ProfilePage />);
+      expect(host.container.textContent).toContain('Current authority role');
+      state.authenticated = false;
+      await host.render(<ProfilePage />);
+      expect(host.button('Close sign-in')).toBeUndefined();
+      expect(host.container.textContent).not.toContain('Current authority role');
+    } finally {
+      await host.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('preserves a removed photo despite a stale directory entry and retains fallback on unavailable reads', () => {
+    state.account.profileMetadata = { avatar: 'new-photo' };
+    render();
+    expect(state.header.avatarCid).toBe('new-photo');
+    state.account.profileMetadata = { bio: 'Updated' };
+    render();
+    expect(state.header).toMatchObject({ avatarCid: null, allowIdentityFallback: false, profileReady: true });
+    state.account.isLoading = true;
+    render();
+    expect(state.header).toMatchObject({ avatarCid: null, allowIdentityFallback: false, profileReady: false });
+    state.account = { isUnavailable: true };
+    render();
+    expect(state.header).toMatchObject({ avatarCid: 'old-photo', profileReady: false });
+  });
+
+  it('keeps an open draft through a role refresh while hiding permissions until verified', async () => {
+    state.grants = [PERM_KEYS.PT_APPROVE];
+    const host = createParityHost();
+    const draft = () => host.nodes().find(node => node.tagName === 'INPUT');
+    try {
+      await host.render(<ProfilePage />);
+      expect(draft()).toBeUndefined();
+      await host.click(host.button('Edit profile'));
+      await host.change(draft(), 'Unsaved bio');
+      state.memberships.loading = true;
+      await host.render(<ProfilePage />);
+      expect(host.container.textContent).not.toContain('Approvals enabled');
+      expect(host.props(draft()).value).toBe('Unsaved bio');
+      state.memberships.loading = false;
+      await host.render(<ProfilePage />);
+      expect(host.props(draft()).value).toBe('Unsaved bio');
+      expect(host.container.textContent).toContain('Approvals enabled');
+      state.authenticated = false;
+      await host.render(<ProfilePage />);
+      expect(draft()).toBeUndefined();
+    } finally {
+      await host.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('uses current role permissions despite contradictory legacy grants and retains activity', () => {
     const html = render();
     expect(html).toContain('Current authority role');
+    expect(html).toMatch(/Your roles[\s\S]*Your contribution/);
     expect(html).not.toContain('Retired role');
     expect(html).not.toContain('Approvals enabled');
     expect(html).not.toContain('Approval menu enabled');

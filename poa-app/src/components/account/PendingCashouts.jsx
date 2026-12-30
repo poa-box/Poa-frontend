@@ -10,17 +10,15 @@ import { useConfig, useSwitchChain, getConnectorClient, clientToSigner } from '@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Card,
-  CardBody,
   VStack,
   HStack,
   Text,
-  Heading,
   Button,
   Badge,
   Tooltip,
   useToast,
 } from '@chakra-ui/react';
+import styles from '@/features/application/pages/Account.module.css';
 import { useAuth } from '@/context/authState';
 import { formatTokenAmount } from '@/util/formatToken';
 import { useOrganizationWriteScope } from '@/lib/organization/useOrganizationWriteScope';
@@ -39,10 +37,10 @@ const LOADING_COVERAGE = Object.freeze({ status: 'loading' });
 // both row kinds so two rows can be processed independently.
 const rowKey = cashoutRowKey;
 
-function PendingCashouts({ accountAddress, cardStyle, textColor, subtextColor, onWithdrawSuccess }) {
+function PendingCashouts({ accountAddress, textColor, subtextColor, onWithdrawSuccess }) {
   const { isPasskeyUser, accountAddress: resolvedAccount, isSessionCurrent, isAuthHydrated, sessionGeneration } = useAuth();
   const busyRef = useRef(false);
-  const refreshGeneration = useRef(0);
+  const activeRefresh = useRef(null);
   const captureScope = useOrganizationWriteScope({ chainId: BASE_CHAIN_ID, account: accountAddress,
     orgId: [resolvedAccount, isPasskeyUser, isAuthHydrated, sessionGeneration].join(':') });
   const readScopeKey = [accountAddress, resolvedAccount, isPasskeyUser, isAuthHydrated, sessionGeneration].join(':');
@@ -62,43 +60,48 @@ function PendingCashouts({ accountAddress, cardStyle, textColor, subtextColor, o
   const recoveryDecision = row => cashoutRecoveryDecision({ row, descriptor: CASHOUT_DESCRIPTOR, accountAddress,
     chainId: BASE_CHAIN_ID, canTransact, isPasskeyUser, coverage });
 
-  const refresh = useCallback(async () => {
-    if (readScopeRef.current !== readScopeKey) return;
+  const refresh = useCallback(async ({ afterWithdrawal = false } = {}) => {
+    // Only a confirmed recovery should supersede an in-flight history read.
+    if (readScopeRef.current !== readScopeKey || (activeRefresh.current && !afterWithdrawal)) return;
     const scope = captureScope();
     if (!scope.isCurrent()) return;
     if (!accountAddress) {
       setRows([]);
       return;
     }
-    const generation = ++refreshGeneration.current;
+    const request = {};
+    activeRefresh.current = request;
     try {
       const next = await fetchOutstandingDeposits(accountAddress);
-      if (scope.isCurrent() && generation === refreshGeneration.current) {
+      if (scope.isCurrent() && activeRefresh.current === request) {
         const coverage = cashoutHistoryCoverage(next);
         setListed(previous => ({ account: accountAddress, scope: readScopeKey, coverage,
           rows: mergeCashoutHistoryRows(previous.scope === readScopeKey ? previous.rows : [], next, coverage) }));
       }
     } catch {
-      if (scope.isCurrent() && generation === refreshGeneration.current) setListed(previous => ({ account: accountAddress, scope: readScopeKey,
+      if (scope.isCurrent() && activeRefresh.current === request) setListed(previous => ({ account: accountAddress, scope: readScopeKey,
         rows: mergeCashoutHistoryRows(previous.scope === readScopeKey ? previous.rows : [], [], { status: 'unavailable' }),
         coverage: { status: 'unavailable' } }));
+    } finally {
+      if (activeRefresh.current === request) activeRefresh.current = null;
     }
   }, [accountAddress, captureScope, setRows, readScopeKey]);
 
   useEffect(() => {
-    const sequence = refreshGeneration;
+    const active = activeRefresh;
     setRows([], { status: 'loading' });
     setActingKey(null);
-    refresh();
-    const id = setInterval(refresh, POLL_INTERVAL_MS);
-    const onVis = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') refresh();
+    const poll = () => {
+      if (busyRef.current || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+      return refresh();
     };
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
+    poll();
+    const id = setInterval(poll, POLL_INTERVAL_MS);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', poll);
     return () => {
-      sequence.current++;
+      active.current = null;
       clearInterval(id);
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', poll);
     };
   }, [refresh, setRows]);
 
@@ -144,7 +147,7 @@ function PendingCashouts({ accountAddress, cardStyle, textColor, subtextColor, o
         duration: 6000,
       });
       onWithdrawSuccess?.();
-      await refresh();
+      await refresh({ afterWithdrawal: true });
     } catch (err) {
       if (!scope.isCurrent()) return;
       toast({
@@ -162,42 +165,37 @@ function PendingCashouts({ accountAddress, cardStyle, textColor, subtextColor, o
   if (!accountAddress || (rows.length === 0 && coverage.status === 'complete')) return null;
 
   return (
-    <Card borderRadius="2xl" boxShadow="2xl" style={cardStyle}>
-      <CardBody p={[4, 6, 8]}>
-        <VStack spacing={4} align="stretch">
-          <VStack align="start" spacing={1}>
-            <Heading size="md" color={textColor}>
-              Pending Cashouts
-            </Heading>
-            <Text color={subtextColor} fontSize="sm">
-              Cashouts that haven&apos;t completed yet. Recovery is available after checking the current details.
-            </Text>
-            {coverage.status !== 'complete' && <Text role="status" color={subtextColor} fontSize="sm">
-              {coverage.status === 'loading' ? 'Checking cashouts…' : 'Some cashout details are unavailable. Known records are shown below.'}
-            </Text>}
-            {coverage.status !== 'loading' && <Button size="xs" onClick={refresh}>Refresh cashouts</Button>}
-          </VStack>
-
-          <VStack spacing={3} align="stretch">
-            {rows.map((row) => {
-              const key = rowKey(row);
-              return (
-                <PendingCashoutRow
-                  key={key}
-                  row={row}
-                  isPasskeyUser={isPasskeyUser}
-                  decision={recoveryDecision(row)}
-                  isActing={actingKey === key}
-                  onAct={() => handleAction(row)}
-                  textColor={textColor}
-                  subtextColor={subtextColor}
-                />
-              );
-            })}
-          </VStack>
-        </VStack>
-      </CardBody>
-    </Card>
+    <section>
+      <div className={styles.heading}><h2>Pending cashouts</h2></div>
+      {coverage.status !== 'complete' && (
+        <p role="status" className={styles.empty}>
+          {coverage.status === 'loading' ? 'Checking cashouts…' : 'Some cashout details are unavailable.'}
+        </p>
+      )}
+      {rows.length > 0 && (
+        <p className={styles.empty}>These cashouts haven&apos;t completed yet. Check the details before recovering funds.</p>
+      )}
+      {coverage.status !== 'loading' && (
+        <Button color="var(--commons-link)" size="sm" variant="link" onClick={() => refresh()}>Refresh cashouts</Button>
+      )}
+      <VStack spacing={3} align="stretch">
+        {rows.map((row) => {
+          const key = rowKey(row);
+          return (
+            <PendingCashoutRow
+              key={key}
+              row={row}
+              isPasskeyUser={isPasskeyUser}
+              decision={recoveryDecision(row)}
+              isActing={actingKey === key}
+              onAct={() => handleAction(row)}
+              textColor={textColor}
+              subtextColor={subtextColor}
+            />
+          );
+        })}
+      </VStack>
+    </section>
   );
 }
 
@@ -227,31 +225,27 @@ function PendingCashoutRow({ row, isPasskeyUser, decision, isActing, onAct, text
   // Subtitle keeps depositId/requestHash visible so support can match on-chain state.
   let title;
   let subtitle;
-  const amountKnown = row.recoveryFacts?.state === 'known' && knownRawAmount(row.recoveryFacts.value.recoverableAmountRaw) !== null;
+  const raw = row.recoveryFacts?.state === 'known' ? knownRawAmount(row.recoveryFacts.value.recoverableAmountRaw) : null;
+  const amountStr = raw === null ? null : formatTokenAmount(raw, USDC_DECIMALS, USDC_DECIMALS).replace(/(\.\d{2}\d*?)0+$/, '$1');
   if (row.kind === 'unfilled') {
-    const amountStr = amountKnown ? formatTokenAmount(row.recoveryFacts.value.recoverableAmountRaw, USDC_DECIMALS, 2) : null;
-    const fillState = !amountKnown ? 'current details unavailable' : row.outstandingIntentAmount > 0n ? 'taker intent active' : 'not yet filled';
+    const fillState = raw === null ? 'current details unavailable' : row.outstandingIntentAmount > 0n ? 'buyer payment pending' : 'waiting for a buyer';
     title = `${amountStr === null ? 'Amount unavailable' : `${amountStr} USDC`} → ${platformLabel}`;
     subtitle = `${ageText} · deposit #${row.depositId.toString()} · ${fillState}`;
   } else {
-    const amountStr = amountKnown ? formatTokenAmount(row.recoveryFacts.value.recoverableAmountRaw, USDC_DECIMALS, 2) : null;
     title = amountStr === null ? 'Amount unavailable' : `${amountStr} USDC awaiting recovery`;
     subtitle = `${ageText} · request ${shortHash(row.requestHash)} · cashout did not complete`;
   }
 
   return (
     <HStack
-      p={3}
-      borderRadius="lg"
-      bg="whiteAlpha.50"
-      border="1px solid"
-      borderColor="whiteAlpha.100"
+      py={3}
+      borderBottom="1px solid var(--commons-line)"
       justify="space-between"
       align="center"
       flexWrap="wrap"
       gap={3}
     >
-      <VStack align="start" spacing={1} flex={1} minW={0}>
+      <VStack align="start" spacing={1} flex="1 1 190px" minW={0}>
         <HStack spacing={2}>
           <Text color={textColor} fontWeight="bold" fontSize="sm">
             {title}
@@ -322,7 +316,7 @@ function formatActionError(err) {
     return 'You rejected the transaction in your wallet.';
   }
   if (reason.includes('insufficient funds')) {
-    return 'Not enough ETH on Base to pay gas.';
+    return 'You need more ETH on Base to cover the network fee.';
   }
   if (reason.includes('chain') && reason.includes('mismatch')) {
     return 'Wrong network. Switch to Base and try again.';

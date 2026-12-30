@@ -11,10 +11,12 @@ import { useAccount } from '@/context/WalletContext';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createScopedRequestGate } from '@/lib/services/scopedRequestGate';
 import { findGlobalAccountAcrossChains } from '@/util/crossChainUsername';
-import { useRefresh } from '@/context/RefreshContext';
+import { RefreshEvent, useRefresh } from '@/context/RefreshContext';
 import { useAuth } from '@/context/authState';
 
-
+// The name and profile have separate confirmations and indexed refreshes.
+// Match the UserContext grace period for reads started before indexing catches up.
+const CONFIRMATION_GRACE_MS = 15000;
 
 /**
  * Hook to check if the authenticated user has a registered account.
@@ -24,13 +26,13 @@ import { useAuth } from '@/context/authState';
  */
 export function useGlobalAccount() {
   const { address: wagmiAddress } = useAccount();
-  const { accountAddress, isAuthHydrated } = useAuth();
+  const { accountAddress, isAuthHydrated, sessionGeneration } = useAuth();
   const { subscribe } = useRefresh();
 
   const lookupAddress = (accountAddress || wagmiAddress || '').toLowerCase();
   const requestGate = useRef(null);
   if (!requestGate.current) requestGate.current = createScopedRequestGate();
-  const scope = `${isAuthHydrated === false ? 'pending' : 'resolved'}:${lookupAddress}`;
+  const scope = `${isAuthHydrated === false ? 'pending' : 'resolved'}:${lookupAddress}:${sessionGeneration ?? ''}`;
   requestGate.current.setScope(scope);
 
   const [result, setResult] = useState({ scope: null, username: null, profileMetadata: null, loading: true });
@@ -44,22 +46,39 @@ export function useGlobalAccount() {
       return;
     }
 
-    setResult((previous) => ({
-      scope,
-      username: previous.scope === scope ? previous.username : null,
-      profileMetadata: previous.scope === scope ? previous.profileMetadata : null,
-      loading: true,
-    }));
+    const startedAt = Date.now();
+    setResult(previous => ({ ...(previous.scope === scope ? previous : {}), scope, loading: true }));
     try {
       const account = await findGlobalAccountAcrossChains(lookupAddress, { fresh });
-      if (isCurrent()) setResult({ scope, username: account.username, profileMetadata: account.profileMetadata,
-        loading: false, availability: account.isComplete ? 'known' : 'partial' });
+      if (isCurrent()) setResult(previous => {
+        if (!isCurrent()) return previous;
+        const saved = account.username && previous.scope === scope ? previous : {};
+        return {
+          ...saved, scope, loading: false, availability: account.isComplete ? 'known' : 'partial',
+          username: startedAt < saved.usernameUntil ? saved.username : account.username,
+          profileMetadata: startedAt < saved.profileUntil ? saved.profileMetadata : account.profileMetadata,
+        };
+      });
     } catch {
       if (isCurrent()) setResult((previous) => ({ ...previous, scope, loading: false, availability: 'unavailable' }));
     }
   }, [lookupAddress, scope, isAuthHydrated]);
 
   const refetchAccount = useCallback(() => fetchAccount(true), [fetchAccount]);
+
+  // Show confirmed edits in the heading and editor together while the indexed
+  // refresh is pending. Never apply a previous session's edits to a new account.
+  const applyConfirmedProfile = useCallback(({ username, profileMetadata }) => {
+    const until = Date.now() + CONFIRMATION_GRACE_MS;
+    setResult(previous => {
+      if (previous.scope !== scope || !previous.username) return previous;
+      return {
+        ...previous,
+        ...(username != null && { username, usernameUntil: until }),
+        ...(profileMetadata != null && { profileMetadata, profileUntil: until }),
+      };
+    });
+  }, [scope]);
 
   // Initial fetch
   useEffect(() => {
@@ -70,16 +89,14 @@ export function useGlobalAccount() {
   useEffect(() => {
     if (!subscribe) return;
 
-    const unsub1 = subscribe('user:created', () => fetchAccount(true));
-    const unsub2 = subscribe('user:username_changed', () => fetchAccount(true));
-    const unsub3 = subscribe('user:profile_updated', () => fetchAccount(true));
-
-    return () => {
-      unsub1();
-      unsub2();
-      unsub3();
+    const refresh = ({ data } = {}) => {
+      if (data?.address && data.address.toLowerCase() !== lookupAddress) return;
+      return fetchAccount(true);
     };
-  }, [subscribe, fetchAccount]);
+    const unsubscribers = [RefreshEvent.USER_CREATED, RefreshEvent.USERNAME_CHANGED, RefreshEvent.PROFILE_UPDATED]
+      .map(event => subscribe(event, refresh));
+    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
+  }, [subscribe, fetchAccount, lookupAddress]);
 
   // Mask previous identity synchronously, before the new fetch effect runs.
   const current = result.scope === scope ? result : null;
@@ -89,6 +106,7 @@ export function useGlobalAccount() {
     isUnavailable: current?.availability === 'unavailable' || current?.availability === 'partial',
     isLoading: isAuthHydrated === false || !current || current.loading,
     refetchAccount,
+    applyConfirmedProfile,
     profileMetadata: current?.profileMetadata || null,
   };
 }

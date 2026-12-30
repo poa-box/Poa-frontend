@@ -40,11 +40,18 @@ export function TurnoutMeter({
   settled = false,
   hasResult = true,
   variant = 'compact',
+  light = false,
+  awaitingCount = false,
 }) {
-  const { line, quorumMet, lowQuorum, priorRules } = useMemo(
+  const { line: liveLine, quorumMet, lowQuorum, priorRules } = useMemo(
     () => turnoutCopy({ voted, eligible, quorum, approximate, settled, hasResult }),
     [voted, eligible, quorum, approximate, settled, hasResult]
   );
+  // The result is still pending, but nobody can add another vote after the
+  // deadline. State the current minimum without asking for more ballots.
+  const line = awaitingCount && !quorumMet
+    ? `${turnoutCopy({ voted, eligible, approximate }).line} · quorum ${quorum}`
+    : liveLine;
   // Green celebrates a healthy quorum being met; a trivially low quorum (or
   // zero turnout) renders neutral so the UI never endorses rubber-stamp rules.
   // A closed poll has no quorum verdict left to render, so it stays neutral.
@@ -91,8 +98,8 @@ export function TurnoutMeter({
         {/* No truncation: "quorum met ✓" clipping to "quorum me…" reads broken.
             Wrapping to a second line on narrow cards is the honest fallback. */}
         <Text
-          fontSize="xs"
-          color={quorumMet ? 'gray.200' : '#F6C177'}
+          fontSize={light ? '13px' : 'xs'}
+          color={light ? (quorumMet ? 'var(--commons-muted)' : '#924b09') : (quorumMet ? 'gray.200' : '#F6C177')}
           fontWeight="500"
         >
           {line}
@@ -103,10 +110,10 @@ export function TurnoutMeter({
 
   return (
     <Box w="100%" {...ariaProps}>
-      <HStack justify="space-between" mb={1.5} spacing={2}>
-        <HStack spacing={1.5} align="center" minW={0}>
+      <HStack justify="space-between" mb={1.5} spacing={2} flexWrap="wrap">
+        <HStack spacing={1.5} align="center" flexShrink={0}>
           <Icon as={PiUsersThree} boxSize="15px" color={AMETHYST} flexShrink={0} />
-          <Text fontSize="sm" color="gray.200" fontWeight="500" noOfLines={1}>
+          <Text fontSize="sm" color="gray.200" fontWeight="500">
             Turnout
           </Text>
         </HStack>
@@ -115,7 +122,8 @@ export function TurnoutMeter({
             fontSize="sm"
             color={lineColor}
             fontWeight="600"
-            textAlign="right"
+            textAlign={{ base: 'left', md: 'right' }}
+            overflowWrap="anywhere"
             cursor={tooltipLabel ? 'help' : undefined}
           >
             {line}

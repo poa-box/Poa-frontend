@@ -10,7 +10,7 @@ import {
   useBreakpointValue,
 } from '@chakra-ui/react';
 import PulseLoader from '@/components/shared/PulseLoader';
-import EmptyState from '@/components/voting/EmptyState';
+import { taskInset } from '@/components/TaskManager/styles/taskBoardStyles';
 import { COLUMN_TITLES } from '@/util/taskUtils';
 import { dueDateSec, effectiveDeadlineSec } from '@/util/deadlineUtils';
 import { useFlatTasks } from '../useFlatTasks';
@@ -23,14 +23,6 @@ import {
   NewTaskButton,
   EmptyStateCreateButton,
 } from './ListTaskCreation';
-
-// The list is one continuous surface. Rows use separators instead of nested
-// cards so titles and metadata form stable columns that are easy to scan.
-const listSurfaceStyle = {
-  backgroundColor: 'rgba(10, 13, 18, 0.9)',
-  border: '1px solid rgba(255, 255, 255, 0.12)',
-  boxShadow: '0 12px 32px rgba(0, 0, 0, 0.24)',
-};
 
 const HIDE_COMPLETED_KEY = 'poa.tasks.list.hideCompleted';
 const SORT_KEY = 'poa.tasks.list.sort';
@@ -186,21 +178,19 @@ const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allo
     <Box
       w="100%"
       h="100%"
-      px={{ base: 2, md: 3 }}
+      px={taskInset}
       pt={{ base: 1, md: 2 }}
       pb={{ base: 3, md: 3 }}
       overflow="auto"
       sx={{
         '&::-webkit-scrollbar': { width: '6px' },
         '&::-webkit-scrollbar-thumb': {
-          background: 'rgba(255,255,255,0.18)',
+          background: '#ccd0dc',
           borderRadius: '3px',
         },
       }}
     >
       <Box
-        sx={listSurfaceStyle}
-        borderRadius="lg"
         overflow="hidden"
         minH="200px"
       >
@@ -211,10 +201,10 @@ const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allo
           justify="space-between"
           direction={{ base: 'column', lg: 'row' }}
           gap={3}
-          px={{ base: 3, md: 4 }}
+          wrap="wrap"
           py={3}
           borderBottom="1px solid"
-          borderColor="whiteAlpha.200"
+          borderColor="var(--commons-line)"
         >
           <ListControls
             sortId={sortId}
@@ -226,13 +216,13 @@ const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allo
             align="center"
             justify={{ base: 'space-between', lg: 'flex-end' }}
             gap={{ base: 3, md: 4 }}
-            flexShrink={0}
+            wrap="wrap"
             w={{ base: '100%', lg: 'auto' }}
           >
-            <Text fontSize="sm" color="whiteAlpha.700" whiteSpace="nowrap">
+            <Text fontSize="sm" color="var(--commons-muted)" whiteSpace="nowrap">
               {sortedTasks.length} task{sortedTasks.length !== 1 ? 's' : ''}
               {hideCompleted && tasks.length !== sortedTasks.length && (
-                <Text as="span" color="whiteAlpha.500">
+                <Text as="span" color="var(--commons-muted)">
                   {' '}· {tasks.length - sortedTasks.length} hidden
                 </Text>
               )}
@@ -242,7 +232,8 @@ const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allo
               isChecked={hideCompleted}
               onChange={(event) => persistHideCompleted(event.target.checked)}
               colorScheme="purple"
-              color="whiteAlpha.800"
+              sx={{ '& .chakra-checkbox__control:not([data-checked])': { borderColor: 'gray.500' } }}
+              color="var(--commons-ink)"
               whiteSpace="nowrap"
             >
               <Text as="span" fontSize="sm">
@@ -263,46 +254,46 @@ const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allo
             columnGap={3}
             px={4}
             py={2}
-            bg="rgba(255, 255, 255, 0.035)"
+            bg="#f6f7fc"
             borderBottom="1px solid"
-            borderColor="whiteAlpha.100"
+            borderColor="var(--commons-line)"
           >
-            <Text fontSize="0.65rem" fontWeight="700" color="whiteAlpha.500" letterSpacing="0.08em">
-              TASK
+            <Text fontSize="xs" fontWeight="700" color="var(--commons-muted)">
+              Task
             </Text>
-            <Text fontSize="0.65rem" fontWeight="700" color="whiteAlpha.500" letterSpacing="0.08em">
-              STATUS
-            </Text>
-            <Text
-              display={{ base: 'none', xl: 'block' }}
-              fontSize="0.65rem"
-              fontWeight="700"
-              color="whiteAlpha.500"
-              letterSpacing="0.08em"
-            >
-              EFFORT
+            <Text fontSize="xs" fontWeight="700" color="var(--commons-muted)">
+              Status
             </Text>
             <Text
               display={{ base: 'none', xl: 'block' }}
-              fontSize="0.65rem"
+              fontSize="xs"
               fontWeight="700"
-              color="whiteAlpha.500"
-              letterSpacing="0.08em"
+              color="var(--commons-muted)"
+
             >
-              TIMING
-            </Text>
-            <Text fontSize="0.65rem" fontWeight="700" color="whiteAlpha.500" letterSpacing="0.08em">
-              REWARD
+              Effort
             </Text>
             <Text
-              fontSize="0.65rem"
+              display={{ base: 'none', xl: 'block' }}
+              fontSize="xs"
               fontWeight="700"
-              color="whiteAlpha.500"
-              letterSpacing="0.08em"
+              color="var(--commons-muted)"
+
+            >
+              Timing
+            </Text>
+            <Text fontSize="xs" fontWeight="700" color="var(--commons-muted)">
+              Reward
+            </Text>
+            <Text
+              fontSize="xs"
+              fontWeight="700"
+              color="var(--commons-muted)"
+
               textAlign="center"
               whiteSpace="nowrap"
             >
-              OWNER
+              Owner
             </Text>
           </Grid>
         )}
@@ -319,13 +310,9 @@ const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allo
             <FilteredEmptyState onClear={clearAll} />
           ) : (
             <Box maxW="540px" mx="auto" my={6}>
-              <EmptyState
-                text={
-                  allTasks.length === 0
-                    ? 'No tasks yet — create your first task to get started.'
-                    : 'All tasks are completed. Toggle off "Hide completed" to see them.'
-                }
-              />
+              <Text color="var(--commons-muted)" textAlign="center">
+                {allTasks.length === 0 ? 'No tasks yet.' : 'All tasks are complete. Turn off “Hide completed” to see them.'}
+              </Text>
               {allTasks.length === 0 && <EmptyStateCreateButton />}
             </Box>
           )
@@ -338,20 +325,20 @@ const ListView = ({ projectName, tasks: tasksOverride, showProject = false, allo
                   gap={2}
                   px={4}
                   py={2.5}
-                  bg="rgba(255, 255, 255, 0.055)"
+                  bg="#f6f7fc"
                   borderBottom="1px solid"
-                  borderColor="whiteAlpha.100"
+                  borderColor="var(--commons-line)"
                 >
                   <Heading
                     as="h3"
                     fontSize="xs"
-                    color="whiteAlpha.900"
+                    color="var(--commons-ink)"
                     fontWeight="700"
                     letterSpacing="0.04em"
                   >
                     {g.label}
                   </Heading>
-                  <Text fontSize="xs" color="whiteAlpha.500" fontWeight="500">
+                  <Text fontSize="xs" color="var(--commons-muted)" fontWeight="500">
                     {g.tasks.length}
                   </Text>
                 </Flex>

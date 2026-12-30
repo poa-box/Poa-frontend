@@ -28,23 +28,19 @@ import {
   AlertIcon,
   Box,
   Button,
-  Card,
-  CardBody,
   Checkbox,
   CheckboxGroup,
   Collapse,
+  Flex,
   HStack,
-  Heading,
   IconButton,
   Input,
   Select,
-  Spinner,
   Stack,
   Tag,
   Text,
   VStack,
   useToast,
-  Wrap,
 } from '@chakra-ui/react';
 import { CloseIcon } from '@chakra-ui/icons';
 import { useQuery } from '@apollo/client';
@@ -64,37 +60,34 @@ import { describeWho, inviteKey, inviteRoleNames } from '@/lib/zkemail/inviteDis
 import { getClient } from '@/util/apolloClient';
 import { inviteEditorState, normalizeInviteInput } from '@/lib/zkemail/inviteEditorState';
 import { getSubgraphUrl, getNetworkByChainId } from '@/config/networks';
+import { SettingsGuide } from '@/components/settings/SettingsGuide';
+import styles from '@/components/settings/Settings.module.css';
 
-const EYEBROW = {
-  fontSize: '11px', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.08em',
-};
-
-/**
- * The heaviest object on the card, and always present — it answers "where is this
- * right now, and what do I do next". A count with a status sentence beats a badge,
- * because the two-step (save, then the group votes) is the thing admins get wrong.
- */
-export function StatusPlate({ state, count, hasLive, onPropose }) {
+export function StatusPlate({ state, hasLive, onPropose }) {
   const messages = {
     loading: ['Checking invitation status', 'Loading the current invite list before you can edit it.'],
-    error: ['Current list unavailable', 'Your saved list and edits are kept. Retry loading before making changes.'],
-    draft: ['1 · Unsaved changes', 'Save this replacement list, then ask the group to approve it.'],
-    saved: ['2 · Saved, ready for a proposal', hasLive
+    error: ['Current list unavailable', 'Your edits are still here. Load the current list before making changes.'],
+    draft: ['Unsaved changes', 'Save this replacement list, then ask the group to approve it.'],
+    saved: ['Saved, ready for a proposal', hasLive
       ? 'This saved list is not in use. The current invitations remain in use until a replacement is approved and carried out.'
       : 'This saved list is not in use. Create a proposal, then the group must approve it and carry out the change.'],
-    active: ['3 · In use', 'The published list is in use. People still need to meet the joining requirements for their roles.'],
+    active: ['In use', 'The published list is in use. People still need to meet the joining requirements for their roles.'],
     'status-unavailable': ['Invitation status unavailable', 'The list is loaded, but we cannot confirm which invitations are in use. Retry to check before proposing.'],
-    empty: ['1 · Build your list', 'No invitations are in use. Add people or domains, save the list, then ask the group to approve it.'],
+    empty: ['Build your list', 'Add an email address or domain and choose which roles to offer.'],
   };
   const [title, description] = messages[state];
-  return <Box role="status" borderRadius="xl" bg="warmGray.50" borderWidth="1px" borderColor="warmGray.200" p={4}>
+  const unavailable = state === 'error' || state === 'status-unavailable';
+  return <Box role="status" borderRadius="lg" bg={unavailable ? '#fff5e8' : state === 'active' ? '#e7f8f1' : '#f5f7fb'} p={4}>
     <Stack spacing={3}>
       <Box>
-        <Text {...EYEBROW} color="warmGray.600">{title}</Text>
-        <Text fontSize="sm" color="warmGray.700" mt={1}>{description}</Text>
-        {!['error', 'loading'].includes(state) && <Text fontSize="sm" mt={2}>{count} people and domains on this list</Text>}
+        <Text fontWeight="600">{title}</Text>
+        <Text fontSize="sm" color="var(--commons-muted)" mt={1}>{description}</Text>
       </Box>
-      {onPropose && <Button size="sm" colorScheme="coral" alignSelf="start" onClick={onPropose}>Ask the group to approve</Button>}
+      {onPropose && (
+        <Button color="white" bg="var(--commons-violet)" _hover={{ bg: '#4c2687' }} alignSelf="start" onClick={onPropose}>
+          Ask the group to approve
+        </Button>
+      )}
     </Stack>
   </Box>;
 }
@@ -119,7 +112,7 @@ function InviteRow({ entry, roleCtx, onRemove, isDisabled }) {
         <Text fontSize="sm" color="warmGray.900" wordBreak="break-word">
           {entry.type === 'domain' ? (
             <>
-              <Text as="span" color="warmGray.500">Anyone at </Text>
+              <Text as="span" color="warmGray.600">Anyone at </Text>
               <Text as="span" fontWeight="600">{entry.identifier}</Text>
             </>
           ) : describeWho(entry)}
@@ -135,7 +128,7 @@ function InviteRow({ entry, roleCtx, onRemove, isDisabled }) {
         icon={<CloseIcon boxSize={2.5} />}
         size="xs"
         variant="ghost"
-        color="warmGray.400"
+        color="warmGray.600"
         opacity={1}
         _groupHover={{ opacity: 1 }}
         _focusVisible={{ opacity: 1 }}
@@ -254,9 +247,9 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
   const [draftHats, setDraftHats] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [activeRoot, setActiveRoot] = useState(null);
+  const [active, setActive] = useState(null);
+  const activeRoot = active?.root || null;
   const [liveStatus, setLiveStatus] = useState('loading');
-  const [prefilledCount, setPrefilledCount] = useState(0);
   const prefilledRef = useRef(false);
   const [verifiedKey, setVerifiedKey] = useState(null);
   const sourceKey = staged?.cid ? `${staged.cid}:${staged.root}` : `live:${activeRoot}`;
@@ -269,10 +262,9 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
     prefilledRef.current = false;
     setEntries([]);
     setBaseline(null);
-    setPrefilledCount(0);
     setVerifiedSource(null);
     setListError(null);
-    setActiveRoot(null);
+    setActive(null);
     setLiveStatus('loading');
     setSubmitting(false);
     setDraftId('');
@@ -284,18 +276,18 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
   // Read the live root, so the plate can tell "in use" from "waiting on the group".
   useEffect(() => {
     let alive = true;
-    setActiveRoot(null);
+    setActive(null);
     setLiveStatus('loading');
     (async () => {
       if (!zkEmailInvitesAddress) {
-        if (alive) { setActiveRoot(ZERO_ROOT); setLiveStatus('known'); }
+        if (alive) { setActive({ root: ZERO_ROOT }); setLiveStatus('known'); }
         return;
       }
       if (!zkEmailInvites) return;
       try {
-        const { root } = await zkEmailInvites.getActiveAllowlist(zkEmailInvitesAddress);
+        const { root, cid } = await zkEmailInvites.getActiveAllowlist(zkEmailInvitesAddress);
         if (!/^0x[0-9a-f]{64}$/i.test(root || '')) throw new Error('Current invite status unavailable');
-        if (alive) { setActiveRoot(root); setLiveStatus('known'); }
+        if (alive) { setActive({ root, cid }); setLiveStatus('known'); }
       } catch (_) {
         if (alive) setLiveStatus('unavailable');
       }
@@ -312,9 +304,10 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
       try {
         let source = staged?.cid ? { cid: staged.cid, root: staged.root } : null;
         if (!source && zkEmailInvitesAddress) {
-          if (!zkEmailInvites) return;
-          const active = await zkEmailInvites.getActiveAllowlist(zkEmailInvitesAddress);
-          if (!active || typeof active.root !== 'string' || typeof active.cid !== 'string') {
+          // Reuse the same verified read as the status message. Fetching the
+          // active list twice can give the editor and status different versions.
+          if (!zkEmailInvites || liveStatus === 'loading') return;
+          if (!active || typeof active.cid !== 'string') {
             throw new Error('Could not read the current invite list. Please reload before saving.');
           }
           if (active.root !== ZERO_ROOT) source = { cid: bytes32ToIpfsCid(active.cid), root: active.root };
@@ -328,14 +321,13 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
         const snapshot = draftSnapshot.current;
         if (snapshot.baseline === null || signature(snapshot.entries) === snapshot.baseline) setEntries(current);
         setVerifiedKey(sourceKey);
-        setPrefilledCount(current.length);
         setBaseline(signature(current));
       } catch (error) {
         if (alive) setListError(error.message || 'Could not read the invite list. Please reload before saving.');
       }
     })();
     return () => { alive = false; };
-  }, [orgId, orgChainId, staged, stagedLoading, listError, zkEmailInvites, zkEmailInvitesAddress, safeFetchFromIpfs, bytes32ToIpfsCid, sourceKey, verifiedKey]);
+  }, [orgId, orgChainId, staged, stagedLoading, listError, zkEmailInvites, zkEmailInvitesAddress, safeFetchFromIpfs, bytes32ToIpfsCid, sourceKey, verifiedKey, active, liveStatus]);
 
   const addEntry = () => {
     if (!editor.canEdit || submitting) return;
@@ -362,8 +354,8 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
     const scope = captureScope();
     if (!editor.canSave) return toast({ title: 'Please reload the current list before saving', status: 'error' });
     if (!entries.length) return toast({ title: 'Add at least one person or domain', status: 'error', duration: 3000 });
-    if (!isReady || !factory) return toast({ title: 'Connect your wallet', status: 'error', duration: 3000 });
-    if (!orgRegistryAddress) return toast({ title: 'Can’t reach your group’s registry on this network', status: 'error' });
+    if (!isReady || !factory) return toast({ title: 'Your account is still loading', status: 'error', duration: 3000 });
+    if (!orgRegistryAddress) return toast({ title: 'Couldn’t load organization settings. Try again.', status: 'error' });
     setSubmitting(true);
     try {
       if (entries.some(entry => entry.hatIds.some(id => !roles.some(role => normalizeHat(role.hatId) === normalizeHat(id) && role.joinKnown)))) {
@@ -432,7 +424,6 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
   const isDirty = baseline !== null && signature(entries) !== baseline;
   const editor = inviteEditorState({ baseline: stagedLoading || verifiedKey !== sourceKey ? null : baseline, error: listError, dirty: isDirty, staged,
     activeRoot, liveStatus, canWrite: Boolean(isReady && accountAddress) });
-  const isActive = editor.state === 'active';
 
   const retry = async () => {
     setListError(null);
@@ -454,72 +445,41 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
     .some((h) => openHatIds.has(normalizeHat(h)));
 
   return (
-    <Card variant="elevated" borderRadius="2xl">
-      <CardBody>
-        <VStack align="stretch" spacing={6}>
-          {/* Header — quiet. The plate below carries the state. */}
-          <Box>
-            <Text {...EYEBROW} color="warmGray.500" mb={2}>Joining · Group approval required</Text>
-            <Heading size="md" fontWeight="600">Who can join by email</Heading>
-            <Text mt={1} color="warmGray.600" fontSize="sm">
-              People on this list can join your group by proving they own their email address.
-              They don’t need a wallet to start.
-            </Text>
-          </Box>
-
-          <StatusPlate state={editor.state} count={entries.length} hasLive={editor.hasLive}
-            onPropose={editor.canPropose ? goToVote : null} />
-          {(['error', 'status-unavailable'].includes(editor.state)) && (
-            <Button size="sm" variant="outline" onClick={retry}>Retry loading invitations</Button>
-          )}
-          <Text fontSize="xs" color="warmGray.600">
-            Saving prepares a list for a proposal. Opening the proposal form does not submit it.
-            Track submitted proposals and approval in Voting; only a published change makes invitations usable.
+    <div className={styles.columns}>
+      <VStack align="stretch" spacing={5}>
+        <Box>
+          <h2>Who can join by email</h2>
+          <Text mt={2} color="var(--commons-muted)" fontSize="sm">
+            Invite people to apply for roles by verifying an email address.
           </Text>
-
-          {/* The list, as a ruled document. Adding someone writes the next line. */}
-          <Box>
-            <HStack justify="space-between" align="baseline" mb={1}>
-              <Text {...EYEBROW} color="warmGray.500">On the list</Text>
-              <Text fontSize="sm" color="warmGray.500" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                {entries.length}
-              </Text>
-            </HStack>
-
-            {prefilledCount > 0 && (
-              <Text fontSize="xs" color="warmGray.500" mb={2}>
-                {isActive
-                  ? `${prefilledCount === 1 ? 'This is the person' : `These are the ${prefilledCount} people and domains`} invited today.`
-                  : `${prefilledCount === 1 ? 'This is the person' : `These are the ${prefilledCount} people and domains`} on your saved list.`}
-                {' '}Anyone you remove loses their invite when the group approves the new list.
-              </Text>
-            )}
-
-            {entries.length === 0 ? (
-              <Box py={6} textAlign="center" borderTop="1px solid" borderColor="warmGray.200">
-                <Text fontSize="sm" color="warmGray.500">
-                  {listError ? 'The current list could not be loaded.' : baseline === null ? 'Loading the current invite list…' : 'No one invited yet. Add a domain or an address below.'}
-                </Text>
-              </Box>
-            ) : (
-              <Box>
-                {entries.map((e, i) => (
-                  <InviteRow
-                    key={inviteKey(e)}
-                    entry={e}
-                    roleCtx={roleCtx}
-                    isDisabled={!editor.canEdit || submitting}
-                    onRemove={() => removeEntry(i)}
-                  />
-                ))}
-              </Box>
-            )}
-
-            {/* Composer, docked as the next row of the same document. */}
-            <Box as="fieldset" disabled={!editor.canEdit || submitting} borderTop="1px solid" borderColor="warmGray.200" pt={4} mt={0} minW={0}>
-              <Stack direction={{ base: 'column', md: 'row' }} spacing={2} align={{ md: 'center' }}>
+        </Box>
+        <StatusPlate state={editor.state} hasLive={editor.hasLive} onPropose={editor.canPropose ? goToVote : null} />
+        {(['error', 'status-unavailable'].includes(editor.state)) && (
+          <Button variant="outline" alignSelf="start" onClick={retry}>Retry loading invitations</Button>
+        )}
+        <Box>
+          {entries.length > 0 && (
+            <Box>
+              <Text fontWeight="600" fontSize="sm" mb={2}>Invitation list ({entries.length})</Text>
+              {entries.map((e, i) => (
+                <InviteRow
+                  key={inviteKey(e)}
+                  entry={e}
+                  roleCtx={roleCtx}
+                  isDisabled={!editor.canEdit || submitting}
+                  onRemove={() => removeEntry(i)}
+                />
+              ))}
+            </Box>
+          )}
+          <div hidden={editor.state === 'error' || editor.state === 'loading'}>
+            <Box as="fieldset" className={styles.composer} disabled={!editor.canEdit || submitting}
+              borderTop={entries.length ? '1px solid' : undefined} borderColor="var(--commons-line)" pt={entries.length ? 4 : 0}>
+              <Text className={styles.fieldLabel}>Who to invite</Text>
+              <Stack direction={{ base: 'column', lg: 'row' }} spacing={2} align={{ lg: 'center' }}>
                 <Select
-                  size="sm" w={{ md: '13.5rem' }} borderRadius="lg" flexShrink={0}
+                  size="sm" w={{ lg: '14rem' }} borderRadius="lg" flexShrink={0}
+                  aria-label="Invitation type"
                   value={draftType}
                   onChange={(e) => setDraftType(e.target.value)}
                 >
@@ -529,101 +489,92 @@ function EmailAllowlistForm({ orgId, orgChainId, currentName }) {
                 <Input
                   size="sm" borderRadius="lg"
                   placeholder={draftType === 'domain' ? 'acme.com' : 'alice@acme.com'}
+                  aria-label={draftType === 'domain' ? 'Email domain' : 'Email address'}
                   value={draftId}
                   onChange={(e) => setDraftId(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addEntry(); } }}
                 />
               </Stack>
               {draftType === 'domain' && (
-                <Text fontSize="xs" color="warmGray.500" mt={1}>
-                  Anyone with an email at this domain can join.
+                <Text fontSize="xs" color="warmGray.600" mt={1}>
+                  Anyone who verifies an address at this domain can use the invitation.
                 </Text>
               )}
 
               <Text fontSize="sm" color="warmGray.600" mt={3} mb={1}>
-                They arrive as
+                Roles to offer
               </Text>
               <CheckboxGroup value={draftHats} onChange={(v) => setDraftHats(v.map(String))}>
-                <Wrap spacing={3}>
+                <Flex gap={3} wrap="wrap" role="group" aria-label="Invitation roles">
                   {roles.map((r) => (
                     <Checkbox key={r.hatId} value={r.hatId} size="sm" isDisabled={!r.joinKnown || r.isOpen}>
                       {r.name}{!r.joinKnown && ' (checking joining rules)'}
                       {r.isOpen && (
-                        <Text as="span" fontSize="xs" color="coral.600" ml={1}>
+                        <Text as="span" fontSize="xs" color="coral.700" ml={1}>
                           (already open to everyone)
                         </Text>
                       )}
                     </Checkbox>
                   ))}
-                </Wrap>
+                </Flex>
               </CheckboxGroup>
 
               {openRoles && (
                 <Alert status="warning" mt={3} borderRadius="lg" fontSize="sm">
                   <AlertIcon />
                   <Box>
-                    Anyone can already take that role without an invite, so this one wouldn’t do
-                    anything. Require vouches for the role first, or invite people into a different one.
+                    That role is already open to everyone. Choose a role that requires an invitation.
                   </Box>
                 </Alert>
               )}
 
-              <Button mt={3} size="sm" variant="outline" borderRadius="lg" onClick={addEntry}>
+              <Button mt={3} variant="outline" color="var(--commons-link)" borderRadius="lg" onClick={addEntry}>
                 Add to the list
               </Button>
             </Box>
-          </Box>
-
-          {/* Save + the one sentence that prevents the commonest mistake. */}
-          <Box borderTop="1px solid" borderColor="warmGray.200" pt={4}>
-            <Stack direction={{ base: 'column', sm: 'row' }} justify="space-between" align={{ sm: 'center' }} spacing={3}>
-              <Box>
-                <Text fontSize="xs" color="warmGray.600">
-                  Approving replaces the whole list. Anyone you take off loses their invite.
-                  They keep any role they already claimed.
-                </Text>
-              </Box>
-              <Box textAlign={{ sm: 'right' }}>
-                <Button
-                  colorScheme="coral" borderRadius="lg"
-                  onClick={stage}
-                  isDisabled={submitting || entries.length === 0 || !editor.canSave}
-                >
-                  {submitting ? <Spinner size="sm" /> : 'Save the list'}
-                </Button>
-                <Text fontSize="xs" color="warmGray.500" mt={1} whiteSpace="nowrap">
-                  Saving doesn’t turn it on.
-                </Text>
-              </Box>
-            </Stack>
-
-            {staged?.cid && (
-              <Box mt={4}>
-                <Button
-                  size="xs" variant="link" color="warmGray.500"
-                  onClick={() => setShowDetails((v) => !v)}
-                >
-                  {showDetails ? 'Hide the details' : 'Check the details'}
-                </Button>
-                <Collapse in={showDetails} animateOpacity>
-                  <VStack align="stretch" spacing={1} mt={2}>
-                    <Text fontSize="xs" color="warmGray.500">
-                      These go with the vote so the list can’t be swapped after it passes.
-                    </Text>
-                    <Text fontSize="xs" fontFamily="mono" color="warmGray.600" wordBreak="break-all">
-                      Fingerprint of this list  {staged.root}
-                    </Text>
-                    <Text fontSize="xs" fontFamily="mono" color="warmGray.600" wordBreak="break-all">
-                      Stored copy  {staged.cid}
-                    </Text>
-                  </VStack>
-                </Collapse>
-              </Box>
-            )}
-          </Box>
-        </VStack>
-      </CardBody>
-    </Card>
+            <div className={styles.save}>
+              <p>Publishing replaces the entire list. People removed lose their invitation but keep roles they already claimed.</p>
+              <Button color="white" bg="var(--commons-violet)" _hover={{ bg: '#4c2687' }}
+                onClick={stage} isLoading={submitting} loadingText="Saving…"
+                isDisabled={submitting || entries.length === 0 || !editor.canSave}>
+                Save the list
+              </Button>
+            </div>
+          </div>
+          {staged?.cid && (
+            <Box mt={4}>
+              <Button
+                size="sm" variant="link" color="var(--commons-link)"
+                aria-expanded={showDetails}
+                onClick={() => setShowDetails((v) => !v)}
+              >
+                {showDetails ? 'Hide the details' : 'Check the details'}
+              </Button>
+              <Collapse in={showDetails} animateOpacity>
+                <VStack align="stretch" spacing={1} mt={2}>
+                  <Text fontSize="xs" color="warmGray.600">
+                    These go with the vote so the list can’t be swapped after it passes.
+                  </Text>
+                  <Text fontSize="xs" fontFamily="mono" color="warmGray.600" wordBreak="break-all">
+                    Fingerprint of this list  {staged.root}
+                  </Text>
+                  <Text fontSize="xs" fontFamily="mono" color="warmGray.600" wordBreak="break-all">
+                    Stored copy  {staged.cid}
+                  </Text>
+                </VStack>
+              </Collapse>
+            </Box>
+          )}
+        </Box>
+      </VStack>
+      <SettingsGuide title="How invites work">
+        <ol className={styles.instructions}>
+          <li><strong>Save the list.</strong> This prepares the changes for a vote. Current invitations stay as they are.</li>
+          <li><strong>Submit a proposal.</strong> Open the proposal in Voting, review the list and submit it for members to decide.</li>
+          <li><strong>Publish the approved list.</strong> Follow the vote in Voting. Invitations work once the decision takes effect.</li>
+        </ol>
+      </SettingsGuide>
+    </div>
   );
 }
 

@@ -35,6 +35,22 @@ import MembersSpotlight from '@/components/accessV2/MembersSpotlight';
 import { useAuthoritySubjects, useAuthorityMemberships } from '@/hooks/accessV2';
 import { buildV2LegacyRoles, buildV2MatrixView } from '@/lib/accessV2/legacyBridge';
 
+function DashboardLink({ org }) {
+  return (
+    <Button
+      as={Link}
+      href={`/dashboard?org=${encodeURIComponent(org)}`}
+      leftIcon={<FiArrowLeft />}
+      variant="ghost"
+      color="warmGray.600"
+      _hover={{ color: 'coral.700', textDecoration: 'underline' }}
+      size="sm"
+    >
+      Back to Dashboard
+    </Button>
+  );
+}
+
 const OrgStructurePage = () => {
   const userDAO = useOrgName();
   const orgGate = useOrgGate();
@@ -136,11 +152,7 @@ const OrgStructurePage = () => {
                 <AlertIcon />
                 Failed to load organization data
               </Alert>
-              <Link href={`/dashboard?org=${encodeURIComponent(userDAO)}`} passHref>
-                <Button leftIcon={<FiArrowLeft />} variant="ghost" color="warmGray.600" _hover={{ color: 'coral.500' }}>
-                  Back to Dashboard
-                </Button>
-              </Link>
+              <DashboardLink org={userDAO} />
             </VStack>
           </Center>
         </Box>
@@ -163,24 +175,10 @@ const OrgStructurePage = () => {
 
           {/* Page Header */}
           <Box>
-            <Link href={`/dashboard?org=${encodeURIComponent(userDAO)}`} passHref>
-              <Button
-                leftIcon={<FiArrowLeft />}
-                variant="ghost"
-                color="warmGray.600"
-                _hover={{ color: 'coral.500' }}
-                size="sm"
-                mb={4}
-              >
-                Back to Dashboard
-              </Button>
-            </Link>
-            <Heading size="xl" color="warmGray.900" mb={2}>
-              Organization Structure
+            <DashboardLink org={userDAO} />
+            <Heading as="h1" size="xl" color="warmGray.900" mt={3}>
+              Team and roles
             </Heading>
-            <Text color="warmGray.600">
-              Explore the governance structure, roles, and permissions of this organization
-            </Text>
           </Box>
 
           {/* Overview Section */}
@@ -208,7 +206,7 @@ const OrgStructurePage = () => {
               Permissions
             </Heading>
             <Text color="warmGray.600" mb={4}>
-              Who can do what — only roles and groups with permissions of their own are listed
+              Only roles and groups with their own permissions are listed.
             </Text>
             <PermissionsMatrix
               roles={v2Sections?.matrixRoles || []}
@@ -217,7 +215,7 @@ const OrgStructurePage = () => {
               loading={v2.loading}
             />
             {matrixNotes.map((note) => (
-              <Text key={note} fontSize="sm" color="warmGray.500" mt={2}>
+              <Text key={note} fontSize="sm" color="warmGray.600" mt={2}>
                 {note}
               </Text>
             ))}
@@ -228,9 +226,6 @@ const OrgStructurePage = () => {
             <Heading size="lg" color="warmGray.900" mb={4}>
               Members
             </Heading>
-            <Text color="warmGray.600" mb={4}>
-              The people behind the org — expand to meet everyone
-            </Text>
             <MembersSpotlight legacyMembersByRole={membersByRole} loading={loading} />
           </Box>
 
@@ -239,9 +234,6 @@ const OrgStructurePage = () => {
             <Heading size="lg" color="warmGray.900" mb={4}>
               Governance
             </Heading>
-            <Text color="warmGray.600" mb={4}>
-              How decisions are made in this organization
-            </Text>
             <GovernanceConfigSection
               governance={governance}
               tokenInfo={tokenInfo}

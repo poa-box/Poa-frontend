@@ -1,0 +1,152 @@
+.page {
+  color-scheme: light;
+  background: #fff;
+  color: var(--commons-ink);
+  min-height: calc(100vh - var(--commons-nav-height));
+  padding: clamp(22px, 2.35vw, 34px) max(4.6vw, calc((100% - 1380px) / 2)) 76px;
+  overflow-wrap: anywhere;
+  --columns: minmax(0, 1.52fr) minmax(335px, 1fr);
+  --gap: clamp(32px, 4.6vw, 76px);
+}
+.header, .actions, .meta, .meta span, .label, .primary, .secondary, .link, .rowName, .rowTitle, .poolAlert {
+  display: flex;
+  align-items: center;
+}
+.header { justify-content: space-between; flex-wrap: wrap; gap: 14px; margin-bottom: 24px; }
+.header h1, .summary h2, .personal h3, .amount {
+  font-family: var(--commons-heading);
+  line-height: 1.15;
+  letter-spacing: -.04em;
+  font-weight: 730;
+}
+.header h1 { font-size: clamp(30px, 3vw, 44px); }
+.actions { gap: 10px; flex-wrap: wrap; }
+.primary, .secondary {
+  font-size: 14px;
+  min-height: 42px;
+  font-weight: 640;
+  padding: 8px 16px;
+  gap: 7px;
+  border-radius: 9px;
+  justify-content: center;
+}
+.primary { background: var(--commons-link); color: #fff; }
+.primary:hover { background: #083f87; }
+.page .primary:focus-visible { outline-color: var(--commons-link); }
+.secondary { border: 1px solid #c9cfd9; color: var(--commons-ink); }
+.secondary:hover { background: #f1f5fa; }
+.actions svg, .label svg { font-size: 17px; }
+.link {
+  width: fit-content;
+  display: inline-flex;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--commons-link);
+  line-height: 1.45;
+  min-height: 30px;
+  text-align: left;
+}
+.link:hover, .supply:hover .rowTitle { text-decoration: underline; text-underline-offset: 3px; }
+.summary, .columns { display: grid; grid-template-columns: var(--columns); gap: var(--gap); }
+.summary { margin-bottom: 34px; }
+.balance {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  border-radius: 16px;
+  background: #cff6e7;
+  padding: 0 clamp(18px, 2.35vw, 36px);
+  overflow: hidden;
+}
+.balanceText { min-width: 0; padding-block: 25px 20px; flex: 1; }
+.mark { width: 36%; max-width: 240px; align-self: end; }
+.summary h2 { font-size: 18px; font-weight: 665; letter-spacing: -.027em; }
+.amount {
+  display: block;
+  font-size: clamp(36px, 3.85vw, 56px);
+  margin-block: 8px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.04;
+}
+.amount > span { font-size: .7em; vertical-align: .08em; font-weight: 500; }
+.summary p, .empty { font-size: 14px; line-height: 1.5; color: var(--commons-muted); }
+.balance p { font-size: 13px; color: #32534b; }
+.meta { margin-top: 9px; gap: 4px 20px; flex-wrap: wrap; font-size: 13px; }
+.meta span { gap: 7px; }
+.meta .link { font-size: 13px; }
+.personal { align-self: center; }
+.label { gap: 5px; }
+.label button { display: grid; place-items: center; min-width: 30px; height: 30px; color: var(--commons-muted); }
+.personal .amount { font-size: clamp(30px, 2.6vw, 40px); margin-block: 6px 9px; color: #5d3299; }
+.personal h3 { font-size: 23px; margin-block: 10px; }
+.personal p { margin-block: 6px; text-wrap: pretty; }
+.personal strong { font-weight: 650; color: var(--commons-ink); }
+.columns { align-items: start; row-gap: 34px; margin-bottom: 38px; }
+.columns > *, .summary > * { min-width: 0; }
+.payouts { scroll-margin-top: calc(var(--commons-nav-height) + 18px); }
+.payouts:focus-visible { outline: 2px solid var(--commons-link); outline-offset: 5px; }
+.empty { padding-block: 2px 12px; }
+.empty .link { margin-top: 12px; }
+.empty strong { display: block; margin-bottom: 6px; font-weight: 625; color: var(--commons-ink); font-size: 16px; }
+.row, .supply {
+  display: grid;
+  align-items: center;
+  width: 100%;
+  grid-template-columns: minmax(0, 1.1fr) minmax(86px, .86fr) minmax(0,.68fr);
+  column-gap: 14px;
+  text-align: left;
+  min-height: 66px;
+  padding-block: 9px;
+  font-size: 14px;
+}
+.asset { border-bottom: 1px solid var(--commons-line); }
+.rowName { min-width: 0; gap: 11px; }
+.rowTitle { gap: 6px; font-size: 15px; font-weight: 635; }
+.rowTitle a { color: var(--commons-muted); padding: 6px; margin: -6px; }
+.rowTitle a:hover, .supply .rowTitle { color: var(--commons-link); }
+.rowTitle a svg { width: 13px; height: 13px; }
+.rowName small { display: block; font-size: 12px; line-height: 1.45; color: var(--commons-muted); }
+.coin {
+  width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+  font-weight: 680; border-radius: 50%; background: #eee9fc; color: #6534ac;
+}
+.purpose { color: var(--commons-muted); font-size: 13px; }
+.quantity { text-align: right; font-family: var(--commons-mono); font-size: 15px; font-weight: 540; }
+.unknown { font: 500 13px/1.4 'Public Sans', system-ui, sans-serif; color: var(--commons-muted); }
+.supply:hover { background: #f7f7fd; }
+.poolAlert { gap: 10px; flex-wrap: wrap; font-size: 13px; padding-bottom: 12px; color: #85450d; }
+.poolAlert p { flex: 1; min-width: min(200px, 100%); }
+@media (max-width: 960px) {
+  .page { --columns: minmax(0, 1.25fr) minmax(285px, 1fr); --gap: 28px; }
+  .balance { padding-inline: 20px; }
+  .mark { width: 32%; }
+  .row, .supply { grid-template-columns: minmax(0, 1fr) minmax(0, .62fr); gap: 0 6px; }
+  .rowName { grid-row: span 2; gap: 8px; }
+  .purpose { grid-column: 2; grid-row: 2; text-align: right; font-size: 12px; align-self: start; }
+  .quantity { grid-column: 2; grid-row: 1; align-self: end; }
+}
+@media (max-width: 760px) {
+  .page { --columns: minmax(0, 1fr); padding-inline: max(16px, 4.6vw); }
+  .header { margin-bottom: 18px; }
+  .columns, .summary { gap: 26px; margin-bottom: 28px; }
+  .summary { gap: 20px; }
+  .mark { width: 34%; max-width: 158px; }
+  .personal .amount { margin-top: 4px; }
+  .balanceText { padding-block: 20px 15px; }
+  .meta { gap: 0 12px; }
+  .link { font-size: 13px; }
+}
+@media (max-width: 490px) {
+  .actions { width: 100%; gap: 8px; }
+  .actions > button { flex: auto; font-size: 13px; padding-inline: 9px; gap: 5px; }
+  .balance { padding-inline: 16px 9px; }
+  .balance p { font-size: 12px; }
+  .meta, .meta .link { font-size: 12px; }
+  .link { min-height: 34px; }
+  .rowName small { font-size: 12px; }
+  .rowTitle { font-size: 14px; }
+  .quantity { font-size: 14px; }
+  .unknown { font-size: 12px; }
+}

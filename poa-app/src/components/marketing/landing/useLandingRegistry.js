@@ -27,8 +27,8 @@ export const internalOrgUrl = (orgId) => `/home/?org=${encodeURIComponent(orgId)
 // the (deduped) cross-chain fetch; during static export and first paint it
 // returns defaults, so the page renders its fallbacks with no hydration
 // mismatch and upgrades in place once the registry answers.
-export default function useLandingRegistry() {
-  const { perpetualOrganizations = [], isLoading = true, isComplete = false } = useProfileHubContext() || {};
+export default function useLandingRegistry(enabled = true) {
+  const { perpetualOrganizations = [], isLoading = true, isComplete = false } = useProfileHubContext({ enabled }) || {};
 
   const orgs = useMemo(
     () => perpetualOrganizations.filter((po) => !isHiddenOrg(po.id)),

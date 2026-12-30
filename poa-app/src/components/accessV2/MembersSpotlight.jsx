@@ -103,7 +103,7 @@ export default function MembersSpotlight({ legacyMembersByRole = {}, loading = f
   if (members.length === 0) {
     return (
       <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="xl" p={6}>
-        <Text fontSize="sm" color="warmGray.500">No members yet.</Text>
+        <Text fontSize="sm" color="warmGray.600">No members yet.</Text>
       </Box>
     );
   }
@@ -124,7 +124,9 @@ export default function MembersSpotlight({ legacyMembersByRole = {}, loading = f
             size="sm"
             variant="ghost"
             colorScheme="coral"
+            color="coral.700"
             rightIcon={showAll ? <FiChevronUp /> : <FiChevronDown />}
+            aria-expanded={showAll}
             onClick={() => setShowAll((v) => !v)}
           >
             {showAll ? 'Show fewer' : `Show ${members.length} observed members`}

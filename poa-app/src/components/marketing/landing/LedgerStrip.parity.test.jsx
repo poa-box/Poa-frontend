@@ -2,15 +2,22 @@ import React, { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NETWORKS } from '@/config/networks';
 import { createParityHost } from '@/test/parityHost';
-const f = vi.hoisted(() => ({ directory: {} }));
-vi.mock('@/context/profileHubContext', () => ({ useProfileHubContext: () => f.directory }));
+import { ProfileHubProvider } from '@/context/profileHubContext';
+import { loadProfileHubDirectory } from '@/context/profileHubDirectory';
+vi.mock('@/context/profileHubDirectory', () => ({
+  loadProfileHubDirectory: vi.fn((networks, { onDirectory }) => onDirectory([
+    { id: 'First', totalMembers: 2 }, { id: 'Second', totalMembers: 3 },
+  ], [])),
+  profileHubOrganization: org => org,
+}));
 vi.mock('next/link', () => ({ default: ({ children, href }) => <a href={href}>{children}</a> }));
 import LedgerStrip from '@/components/marketing/landing/LedgerStrip';
+import Ethos from '@/components/marketing/landing/Ethos';
 let host, unavailable;
 const HASH = `0x${'ab'.repeat(32)}`;
 beforeEach(() => {
   unavailable = true;
-  f.directory = { isLoading: false, isComplete: true, perpetualOrganizations: [{ id: 'First', totalMembers: 2 }, { id: 'Second', totalMembers: 3 }] };
+  loadProfileHubDirectory.mockClear();
   vi.stubGlobal('fetch', vi.fn(async (url, input) => {
     const network = Object.values(NETWORKS).find(row => row.subgraphUrl === url || row.rpcUrl === url);
     if (!network || unavailable) throw new Error('Controlled offline source unavailable');
@@ -27,7 +34,14 @@ beforeEach(() => {
 });
 afterEach(async () => { await host.unmount(); vi.unstubAllGlobals(); });
 it('mounts the actual landing activity strip, distinguishes unavailable inflows from proven zero, and retries real core readers', async () => {
-  await host.render(<LedgerStrip />);
+  const activity = enabled => (
+    <ProfileHubProvider><LedgerStrip enabled={enabled} /><Ethos enabled={enabled} /></ProfileHubProvider>
+  );
+  await host.render(activity(false));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(loadProfileHubDirectory).not.toHaveBeenCalled();
+  await host.render(activity(true));
+  expect(loadProfileHubDirectory).toHaveBeenCalledTimes(1);
   await vi.waitFor(async () => { await act(async () => { await Promise.resolve(); }); expect(host.button('Try again')).toBeDefined(); });
   expect(host.container.textContent).toContain('Organizations2'); expect(host.container.textContent).toContain('Total inflowsUnavailable');
   unavailable = false; await host.click(host.button('Try again'));

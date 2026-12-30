@@ -64,6 +64,7 @@ export default function TheWork() {
           margin: 20px 0 0;
         }
         .pa-work-note a {
+          text-decoration: underline;
           color: var(--signal-deep);
           text-underline-offset: 3px;
         }

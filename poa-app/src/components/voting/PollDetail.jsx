@@ -62,7 +62,6 @@ import {
   FormLabel,
   useBreakpointValue,
   useClipboard,
-  useDisclosure,
   AlertDialog,
   AlertDialogOverlay,
   AlertDialogContent,
@@ -177,7 +176,7 @@ export function PollDetail({
   [feedPoll, mountedDetail, isAuthHydrated, isAuthenticated, accountAddress]);
   const { userData, graphUsername, hasMemberRole, userDataLoading } = useUserContext();
   const { addOptimisticVote, ddVotingHats, votingClassesByVersion, proposalPowerEvidenceById, registerProposalPowerEvidence } = useVotingContext();
-  const { classBreakdown, totalSharePct } = useVotingPower();
+  const { classBreakdown } = useVotingPower();
   const { getRoleNamesString } = useRoleNames();
   const { poMembers, leaderboardData, participationTokenAddress, orgChainId, orgId, subgraphUrl } = usePOContext();
 
@@ -240,7 +239,7 @@ export function PollDetail({
     confirming: 'Waiting for your vote to be confirmed…',
   }[progress];
 
-  const finalizeConfirm = useDisclosure();
+  const [confirmingBallot, setConfirmingBallot] = useState(null);
   const [finalizing, setFinalizing] = useState(false);
   const cancelRef = React.useRef();
 
@@ -310,6 +309,13 @@ export function PollDetail({
   );
   const eligible = verdict.eligible;
 
+  // Restricted ballots can replace the versioned organization classes entirely.
+  const ballotPower = poll?.type === 'Hybrid' ? proposalPowerEvidenceById?.[poll.id] : null;
+  const detailProposal = mountedDetail?.detail?.data?.proposal?.value;
+  const ballotClasses = ballotPower?.proposal?.data?.classes
+    ?? (mountedDetail?.classes?.state === 'known' && detailProposal?.id === poll?.id
+      && detailProposal?.proposalId === String(poll?.proposalId) ? mountedDetail.classes.value : null);
+
   // ELECTORATE ACTIVATION GATE (access v2). Both voting modules reject a voter whose membership
   // activated AFTER the proposal was created, and `announceWinner`-style silence is not the
   // failure mode here — `vote()` REVERTS. Without this, a member who joined mid-proposal was told
@@ -327,6 +333,12 @@ export function PollDetail({
   const isBlended = poll?.type === 'Hybrid';
   const closed = !!poll && !poll.isOngoing;
   const awaitingCount = deadlineKnown && variant === 'awaiting-finalize';
+  // Back/Forward can replace a ballot while this dialog remains mounted.
+  // Never carry the count confirmation to a different vote or account.
+  const confirmingCount = isOpen && awaitingCount && confirmingBallot === ballotKey;
+  useEffect(() => {
+    if (!confirmingCount) setConfirmingBallot(null);
+  }, [confirmingCount]);
   const hasVoted = !!poll?.userHasVoted;
   // ONE source of truth for "the voting window is over". `poll.isExpired` is
   // frozen at transform time, so mixing it with the ticking `variant` would let
@@ -423,7 +435,7 @@ export function PollDetail({
 
   // ── Finalize (count the votes) ──────────────────────────────────────────────
   const handleFinalize = useCallback(async () => {
-    if (!onFinalize || !poll) return;
+    if (!onFinalize || !poll || !confirmingCount || finalizing) return;
     const proposalId = poll.proposalId || String(poll.id).split('-')[1];
     setFinalizing(true);
     try {
@@ -432,12 +444,12 @@ export function PollDetail({
       // looking at the same "Count the votes" button with the outcome buried in
       // a corner toast — the finalize twin of the cast bug this modal had.
       if (txConfirmed(await onFinalize(contractAddress, proposalId, isBinding, poll))) {
-        finalizeConfirm.onClose();
+        setConfirmingBallot(current => current === ballotKey ? null : current);
       }
     } finally {
       setFinalizing(false);
     }
-  }, [onFinalize, poll, contractAddress, isBinding, finalizeConfirm]);
+  }, [onFinalize, poll, contractAddress, isBinding, confirmingCount, ballotKey, finalizing]);
 
   // ── userVote indexes/weights for result markers ─────────────────────────────
   const userIndexes = poll?.userVote?.optionIndexes || [];
@@ -445,6 +457,11 @@ export function PollDetail({
 
   // All hooks have run — NOW it's safe to bail when no poll is selected.
   if (!poll) return null;
+
+  const winningIndex = closed ? confirmedWinningOption(poll) : leader?.index;
+  const tallyNote = poll.tallyComplete === false
+    ? (poll.tallyKnown === false ? 'Vote totals could not yet be verified.' : 'Based on the votes received so far.')
+    : null;
 
   const contentSx = isMobile
     ? {
@@ -505,15 +522,9 @@ export function PollDetail({
             <VoteCelebration
               poll={poll}
               userVote={outcome.userVote}
-              // Blended polls: the truthful class-weighted share. Direct-democracy
-              // polls: 1-person-1-vote, so the honest number is 1/members — the
-              // blended share would overstate/understate an equal vote.
-              totalSharePct={
-                poll.type === 'Hybrid'
-                  ? totalSharePct
-                  : (poMembers > 0 ? 100 / poMembers : null)
-              }
-              poMembers={poMembers}
+              turnout={turnout}
+              winningIndex={winningIndex}
+              tallyNote={tallyNote}
               onDone={onClose}
             />
           ) : (
@@ -651,6 +662,7 @@ export function PollDetail({
                     approximate={turnout.approximate}
                     settled={turnout.settled}
                     hasResult={turnout.hasResult}
+                    awaitingCount={awaitingCount}
                     variant="full"
                   />
                   {showResults && !closed && leader && poll.thresholdPct > 0 && (
@@ -674,7 +686,7 @@ export function PollDetail({
                   <Icon as={PiLockKey} boxSize={4} color={amethyst} mt="2px" />
                   <VStack align="start" spacing={0.5}>
                     <Text fontSize="sm" color="gray.200">
-                      {closed ? COMPLETED_ELIGIBILITY_LABEL : ELIGIBILITY_LABEL}{' '}
+                      {windowClosed ? COMPLETED_ELIGIBILITY_LABEL : ELIGIBILITY_LABEL}{' '}
                       <Text as="span" color={leaderText} fontWeight="600">
                         {restrictedRolesText}
                         {poll.isHatRestricted && (
@@ -682,7 +694,7 @@ export function PollDetail({
                         )}
                       </Text>
                     </Text>
-                    {!hasVoted && (
+                    {!windowClosed && !hasVoted && (
                       <Text
                         fontSize="xs"
                         color={
@@ -710,7 +722,7 @@ export function PollDetail({
                                         ? `Only ${getRoleNamesString(ddVotingHats)} can cast this vote — your roles can't`
                                         : "Your roles can't cast this vote")
                                     : verdict.reason === 'no_class_power'
-                                      ? "You don't have voting power yet — hold an eligible role or earn shares to take part"
+                                      ? "You have no voting power under this proposal’s rules."
                                       : `Only ${restrictedRolesText} can vote on this one`}
                       </Text>
                     )}
@@ -721,6 +733,7 @@ export function PollDetail({
               {/* e. VotePowerReceipt (compact) — only when the viewer can still vote */}
               {canVote && (
                 <VotePowerReceipt variant="compact" restrictedHatIds={poll.restrictedHatIds}
+                  proposalClasses={ballotClasses} balances={ballotPower?.balances}
                   votingType={poll.type} approximate={turnout.approximate}
                   eligibleCount={poll.type === 'Direct Democracy' && poll.isHatRestricted
                     && poll.restrictedHatIds?.length > 0 && !roster.exact ? null : turnout.eligible} />
@@ -828,9 +841,7 @@ export function PollDetail({
                   <Text fontSize="sm" fontWeight="700" color="gray.200">
                     {awaitingCount ? 'Provisional results' : 'Results'}
                   </Text>
-                  {poll.tallyComplete === false && <Text fontSize="xs" color="gray.400">
-                    {poll.tallyKnown === false ? 'Vote totals could not yet be verified.' : 'Based on the votes received so far.'}
-                  </Text>}
+                  {tallyNote && <Text fontSize="xs" color="gray.400">{tallyNote}</Text>}
                   <ResultBars
                     earlyCaption={
                       poll.isOngoing && turnout.voted > 0 && turnout.voted < 3
@@ -838,8 +849,8 @@ export function PollDetail({
                         : null
                     }
                     options={poll.options}
-                    winningIndex={closed ? confirmedWinningOption(poll) : leader?.index}
-                    winnerConfirmed={closed && confirmedWinningOption(poll) != null}
+                    winningIndex={winningIndex}
+                    winnerConfirmed={closed && winningIndex != null}
                     userIndexes={userIndexes}
                     userWeights={userWeights}
                     size="md"
@@ -861,7 +872,8 @@ export function PollDetail({
                       {FINALIZE_EXPLAINER}
                     </Text>
                     <Button
-                      onClick={finalizeConfirm.onOpen}
+                      onClick={() => setConfirmingBallot(ballotKey)}
+                      isDisabled={finalizing}
                       minH="48px"
                       variant="outline"
                       borderColor="rgba(242, 131, 107, 0.5)"
@@ -881,9 +893,9 @@ export function PollDetail({
 
       {/* Finalize confirm dialog */}
       <AlertDialog
-        isOpen={finalizeConfirm.isOpen}
+        isOpen={confirmingCount}
         leastDestructiveRef={cancelRef}
-        onClose={finalizeConfirm.onClose}
+        onClose={() => setConfirmingBallot(null)}
         isCentered
       >
         <AlertDialogOverlay>
@@ -898,7 +910,7 @@ export function PollDetail({
               )}
             </AlertDialogBody>
             <AlertDialogFooter>
-              <Button ref={cancelRef} onClick={finalizeConfirm.onClose} variant="outline" color="gray.200" borderColor="whiteAlpha.400" _hover={{ bg: 'whiteAlpha.100' }} isDisabled={finalizing}>
+              <Button ref={cancelRef} onClick={() => setConfirmingBallot(null)} variant="outline" color="gray.200" borderColor="whiteAlpha.400" _hover={{ bg: 'whiteAlpha.100' }} isDisabled={finalizing}>
                 Cancel
               </Button>
               <Button

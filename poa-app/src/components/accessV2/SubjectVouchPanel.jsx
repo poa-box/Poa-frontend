@@ -6,10 +6,7 @@
  *   • the admin-fallback voucher branch is deleted — only MEMBERS of the configured voucher
  *     subject can vouch (which, for a self-vouching role like KUBI's Execs, is the role itself).
  *
- * The count is computed, not read off a counter: `resetVouchEpoch` and `clearUserVouches` strand
- * records with no per-record event, so a stale-epoch vouch stops counting silently. `vouchProgress`
- * filters on the config epoch, and this panel says how many were stranded so the number is never
- * mysteriously lower than the list.
+ * Counts and the list must agree. An unresolved observation isn't evidence of zero vouches.
  */
 
 import React, { useState } from 'react';
@@ -31,7 +28,7 @@ import { lightCardStyle } from '@/components/shared/glassStyles';
 import { useSubjectVouches, useAuthorityActions } from '@/hooks/accessV2';
 
 export default function SubjectVouchPanel({ subjectId, user }) {
-  const { config, records, progress, progressCopy, vouchGate, viewerHasVouched, enabled, subject } =
+  const { config, records, progress, progressCopy, checking, retryVouches, vouchGate, viewerHasVouched, enabled, subject } =
     useSubjectVouches(subjectId, user);
   const { vouch, revokeVouch, isBusy } = useAuthorityActions();
   const { accountAddress, isAuthHydrated, isAuthenticated } = useAuth();
@@ -40,6 +37,7 @@ export default function SubjectVouchPanel({ subjectId, user }) {
   const [error, setError] = useState(null);
 
   if (!enabled || !config?.enabled) return null;
+  const verified = progress.count != null && progress.known !== false;
 
   const run = async (fn) => {
     if (isSelf) return;
@@ -61,15 +59,17 @@ export default function SubjectVouchPanel({ subjectId, user }) {
         </HStack>
 
         <VStack align="stretch" spacing={1}>
-          <Text fontSize="xs" color="warmGray.500">Vouching for</Text>
+          <Text fontSize="xs" color="warmGray.600">Vouching for</Text>
           <UserIdentity address={user} size="sm" nameColor="warmGray.900" />
           <Text fontSize="xs" fontFamily="mono" color="warmGray.600" overflowWrap="anywhere">
             {user}
           </Text>
         </VStack>
 
-        <Box>
+        {verified ? <Box>
           <Progress
+            aria-label={`Vouches for ${subject?.name || 'this role'}`}
+            aria-valuetext={progressCopy}
             value={progress.quorum ? (progress.count / progress.quorum) * 100 : 0}
             size="sm"
             colorScheme={progress.met ? 'green' : 'coral'}
@@ -77,12 +77,21 @@ export default function SubjectVouchPanel({ subjectId, user }) {
           />
           <Text fontSize="sm" color="warmGray.600" mt={1}>{progressCopy}</Text>
           {progress.stale > 0 && (
-            <Text fontSize="xs" color="warmGray.500">
+            <Text fontSize="xs" color="warmGray.600">
               {progress.stale} earlier vouch{progress.stale === 1 ? '' : 'es'} no longer count — the
               role’s vouches were reset.
             </Text>
           )}
-        </Box>
+        </Box> : (
+          <Box role="status">
+            <Text fontSize="sm" color="warmGray.600">{progressCopy}</Text>
+            {!checking && isAuthenticated && retryVouches && (
+              <Button size="sm" mt={2} variant="outline" onClick={() => Promise.resolve(retryVouches()).catch(() => {})}>
+                Retry vouch check
+              </Button>
+            )}
+          </Box>
+        )}
 
         {error && (
           <Alert status="error" borderRadius="md" fontSize="sm">
@@ -90,8 +99,8 @@ export default function SubjectVouchPanel({ subjectId, user }) {
           </Alert>
         )}
 
-        <VStack align="stretch" spacing={1}>
-          {records.filter((r) => r.active).map((r) => (
+        {verified && progress.count > 0 && <VStack align="stretch" spacing={1}>
+          {records.map((r) => (
             <HStack key={r.id} justify="space-between">
               <UserIdentity address={r.voucher} usernameHint={r.voucherUsername} size="xs" />
               {r.seeded && (
@@ -101,10 +110,7 @@ export default function SubjectVouchPanel({ subjectId, user }) {
               )}
             </HStack>
           ))}
-          {records.length === 0 && (
-            <Text fontSize="sm" color="warmGray.500">Nobody has vouched yet.</Text>
-          )}
-        </VStack>
+        </VStack>}
 
         {isSelf ? (
           <Text fontSize="sm" color="warmGray.600">Share your vouch link with a member who can support you.</Text>
@@ -123,6 +129,8 @@ export default function SubjectVouchPanel({ subjectId, user }) {
               <Button
                 size="sm"
                 colorScheme="coral"
+                bg="coral.700"
+                _hover={{ bg: 'coral.800' }}
                 w="full"
                 isDisabled={!vouchGate.can}
                 isLoading={isBusy(`vouch:${subjectId}:${user}`)}
@@ -134,8 +142,8 @@ export default function SubjectVouchPanel({ subjectId, user }) {
           </Tooltip>
         )}
 
-        {!isSelf && !vouchGate.can && vouchGate.reason && (
-          <Text fontSize="xs" color="warmGray.500">{vouchGate.reason}</Text>
+        {verified && !isSelf && !vouchGate.can && vouchGate.reason && (
+          <Text fontSize="xs" color="warmGray.600">{vouchGate.reason}</Text>
         )}
       </VStack>
     </Box>

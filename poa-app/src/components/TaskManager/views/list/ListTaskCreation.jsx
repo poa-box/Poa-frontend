@@ -1,4 +1,5 @@
 import { useRouter } from 'next/router';
+import { useAuth } from '@/context/authState';
 import { creationProject } from '@/components/TaskManager/taskCreationPolicy';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AddIcon } from '@chakra-ui/icons';
@@ -164,7 +165,9 @@ const purpleBtnSx = {
 // The scoped List shows a compact icon on mobile and a labelled button on desktop.
 export function NewTaskButton({ isMobile = false }) {
   const ctx = useTaskCreationCtx();
-  if (ctx?.creationState === 'unknown') return <Flex role="status" fontSize="xs">Checking permissions…</Flex>;
+  const { isAuthHydrated, isAuthenticated } = useAuth();
+  if (!isAuthHydrated || !isAuthenticated) return null;
+  if (ctx?.creationState === 'unknown') return <Flex role="status" fontSize="xs">Task access unconfirmed</Flex>;
   if (!ctx || !ctx.canCreate) return null;
 
   if (isMobile) {

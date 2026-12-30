@@ -189,6 +189,7 @@ export default function FolderTreeEditor({
   onClose,
   foldersRoot,
   organizerHatIds = [],
+  canPublish = true,
 }) {
   const toast = useToast();
   const { addToIpfs } = useIPFScontext();
@@ -291,7 +292,7 @@ export default function FolderTreeEditor({
   );
 
   const handleSave = async () => {
-    if (saving) return; // double-click guard
+    if (saving || !canPublish) return;
     setSavingError(null);
     setConflict(null);
 
@@ -390,6 +391,7 @@ export default function FolderTreeEditor({
         <ModalHeader color="white">Edit folder tree</ModalHeader>
         <ModalCloseButton color="whiteAlpha.700" />
         <ModalBody>
+          {!canPublish && <Text role="status">Publishing is unavailable until folder access is verified.</Text>}
           {loading && <Text color="whiteAlpha.700">Loading current tree...</Text>}
           {error && (
             <Alert status="error" mb={3} borderRadius="md" bg="red.900" color="white">
@@ -521,7 +523,7 @@ export default function FolderTreeEditor({
             onClick={handleSave}
             isLoading={saving}
             loadingText="Publishing..."
-            isDisabled={!dirty || loading || loadedRoot === null}
+            isDisabled={!canPublish || !dirty || loading || loadedRoot === null}
           >
             Save & publish
           </Button>

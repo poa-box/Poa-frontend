@@ -286,3 +286,18 @@ export function resolveOnBackground(mode) {
     onBackgroundSubtle: 'warmGray.400',
   };
 }
+
+// Use a readable foreground over the organization's chosen color. A gradient
+// has no single safe contrast value, so give the text its own solid backing.
+export function bannerStyle(background) {
+  if (!background || typeof background !== 'string') return {};
+  if (/gradient\(/i.test(background)) {
+    return { background, '--identity-bg': '#14233f', '--identity-pad': '16px' };
+  }
+  const solid = parseBackgroundColor(background);
+  if (!solid) return {};
+  return {
+    background: `rgb(${solid.r} ${solid.g} ${solid.b})`,
+    color: relativeLuminance(solid) > 0.179 ? '#000' : '#fff',
+  };
+}

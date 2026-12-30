@@ -29,9 +29,10 @@ vi.mock('@/hooks/useTokenBalances', () => ({ useTokenBalances: () => fixture.bal
 vi.mock('@/hooks/useIpfsImage', () => ({ default: () => null }));
 vi.mock('@/components/common/AccountLoadingState', () => ({ default: () => <div>Restoring account</div> }));
 vi.mock('@/components/common/SEOHead', () => ({ default: () => null }));
+vi.mock('@/templateComponents/studentOrgDAO/NavBar', () => ({ default: () => <nav>Org navigation</nav> }));
+vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => fixture.orgName }));
 vi.mock('@/components/landing/Navbar', () => ({ default: () => null }));
 vi.mock('@/components/profile/UserOrgCard', () => ({ default: ({ userOrg }) => <div>{userOrg.organization.name}</div> }));
-vi.mock('@/components/account/GlobalAccountSettingsModal', () => ({ default: () => null }));
 vi.mock('@/components/account/ProfileEditor', () => ({ default: () => <div>Edit profile</div> }));
 vi.mock('@/components/account/TokenBalances', () => ({ default: props => { fixture.balancesProps = props; return <div>{props.balances.length ? 'Known balance' : props.coverage === 'complete' ? 'No token balances found' : 'Some balances are unavailable'}</div>; } }));
 vi.mock('@/components/account/TransferModal', () => ({ default: props => { fixture.transferProps = props; return null; } }));
@@ -45,7 +46,7 @@ import LandingAccountBridge from '@/components/marketing/LandingAccountBridge';
 const account = '0x' + '1'.repeat(40), token = { address: '0x' + '2'.repeat(40), balance: '100', chainId: 100 };
 const render = (component = <AccountPage />) => { fixture.cursor = 0; const html = renderToStaticMarkup(component); for (const effect of fixture.effects.splice(0)) effect(); return html; };
 beforeEach(() => {
-  vi.clearAllMocks(); fixture.mode = 'account'; fixture.slots = []; fixture.effects = []; fixture.nav = null; fixture.balancesProps = null; fixture.transferProps = null; fixture.connected = true;
+  vi.clearAllMocks(); fixture.orgName = null; fixture.mode = 'account'; fixture.slots = []; fixture.effects = []; fixture.nav = null; fixture.balancesProps = null; fixture.transferProps = null; fixture.connected = true;
   fixture.auth = { accountAddress: account, isAuthenticated: true, isAuthHydrated: true, isPasskeyUser: false };
   fixture.account = { globalUsername: 'alice', hasAccount: true, isUnavailable: false, isLoading: false, refetchAccount: fixture.refetch };
   fixture.memberships = { organizations: [], isLoading: false, isComplete: false, isUnavailable: true, refetch: fixture.refetch };
@@ -55,6 +56,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 describe('account page unknown-state consumers', () => {
+  it('keeps organization navigation available during sign-in without adding it to a global account', () => {
+    fixture.auth = { isAuthenticated: false, isAuthHydrated: true };
+    expect(render()).not.toContain('Org navigation');
+    fixture.orgName = 'Test6';
+    const html = render();
+    expect(html).toContain('Org navigation');
+    expect(html).toContain('Sign in to view your account');
+  });
   it('keeps unavailable identity on the account page without redirecting, signing out or starting setup', () => {
     fixture.account = { ...fixture.account, hasAccount: null, isUnavailable: true };
     const html = render(); expect(html).toContain('account details are unavailable');
@@ -110,4 +119,15 @@ describe('public profile and landing identity consumers', () => {
     render(<LandingAccountBridge />); expect(fixture.nav.accountMenuItem.text).toBe('Sign up');
     fixture.auth.isAuthHydrated = false; render(<LandingAccountBridge />); expect(fixture.nav.accountMenuItem.text).toBe('Account');
   });
+});
+
+it.each(['account', 'public'])('shows pending membership reads separately from outages on %s', mode => {
+  fixture.mode = mode;
+  fixture.memberships.isLoading = true;
+  fixture.profile = { profile: { address: account, username: 'alice' } };
+  const html = render(mode === 'account' ? <AccountPage /> : <PublicProfilePage />);
+  expect(html).toContain('Loading…');
+  expect(html).not.toContain('Some organizations are unavailable');
+  expect(html).not.toContain('Unavailable');
+  expect(html).toContain('aria-label="Copy address"');
 });

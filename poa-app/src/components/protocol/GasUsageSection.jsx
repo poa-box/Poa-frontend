@@ -6,9 +6,9 @@ const MotionBox = motion.create(Box);
 
 const StatCard = ({ label, value, subtext, color = 'warmGray.800' }) => (
   <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="lg" p={4}>
-    <Text fontSize="xs" color="warmGray.500" mb={1}>{label}</Text>
+    <Text fontSize="xs" color="warmGray.600" mb={1}>{label}</Text>
     <Text fontSize="xl" fontWeight="bold" color={color}>{value}</Text>
-    {subtext && <Text fontSize="xs" color="warmGray.400" mt={1}>{subtext}</Text>}
+    {subtext && <Text fontSize="xs" color="warmGray.600" mt={1}>{subtext}</Text>}
   </Box>
 );
 
@@ -67,13 +67,13 @@ const GasUsageSection = ({ chains }) => {
     <Box as="section" py={{ base: 12, md: 16 }} bg="warmGray.50">
       <Container maxW="6xl">
         <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-          <Text fontSize="sm" fontWeight="600" color="warmGray.400" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
+          <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
             Gas Usage
           </Text>
           <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={2}>
             Sponsored Gas
           </Heading>
-          <Text fontSize="sm" color="warmGray.500" mb={6}>
+          <Text fontSize="sm" color="warmGray.600" mb={6}>
             Indexed sponsorship totals for organization members. Pool balances can lag current funds; unavailable totals appear as a dash.
           </Text>
 

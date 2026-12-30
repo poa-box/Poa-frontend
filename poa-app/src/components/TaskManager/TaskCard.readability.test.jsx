@@ -1,14 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import TaskCard from '@/components/TaskManager/TaskCard';
+import TaskRow from '@/components/TaskManager/views/list/TaskRow';
 import { resolveTokenLabel } from '@/util/tokenLabel';
 const state = vi.hoisted(() => ({ label: undefined, push: null, actions: [] }));
 vi.mock('@chakra-ui/react', async () => {
   const chakra = (await import('@/test/mockChakra')).mockChakra();
   chakra.Box = function CardBox({ children, ...props }) {
-    if (props.onKeyDown) state.actions.push(props);
-    return <div aria-label={props['aria-label']}>{children}</div>;
+    if (props['data-tour']) state.actions.push(props);
+    return <div role={props.role}>{children}</div>;
+  };
+  chakra.Text = function CardText({ children, as, ...props }) {
+    if (as !== 'button') return <span>{children}</span>;
+    state.actions.push(props);
+    return <button type={props.type} aria-label={props['aria-label']}>{children}</button>;
   };
   return chakra;
 });
@@ -18,7 +24,7 @@ vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ tokenLabel: state
 vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Test6' }));
 vi.mock('@/hooks/useTaskIndicators', () => ({ useTaskIndicators: () => ({ isMine: false, needsMyReview: false }) }));
 vi.mock('@/hooks/useNow', () => ({ useNow: () => 0 }));
-vi.mock('@/components/common/UserIdentity', () => ({ default: () => <span>Assigned member</span> }));
+vi.mock('@/components/common/UserIdentity', () => ({ default: () => <a href="#profile">Assigned member</a> }));
 
 describe('task card metadata', () => {
   it.each([undefined, resolveTokenLabel({ useTokenSymbol: false, symbol: 'MiXeD' }),
@@ -37,16 +43,33 @@ describe('task card metadata', () => {
   });
 });
 
-it('opens from the card keyboard target without intercepting nested controls', () => {
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  [TaskCard, false], [TaskCard, true], [TaskRow, false], [TaskRow, true],
+])('keeps task activation separate from the assignee link and text selection in %s (mobile %s)', (Component, isMobile) => {
   state.actions.length = 0;
   state.push = vi.fn();
-  renderToStaticMarkup(<TaskCard columnId="open" task={{ id: 'task', projectId: 'project', name: 'Careful work' }} />);
-  const card = state.actions.find(action => action['aria-label'] === 'Open task: Careful work');
-  const target = {};
-  const preventDefault = vi.fn();
-  card.onKeyDown({ key: 'Enter', target: {}, currentTarget: target, preventDefault });
+  const task = { id: 'task', projectId: 'project', name: 'Careful work', claimedBy: '0x123', columnId: 'inProgress' };
+  const html = renderToStaticMarkup(<Component columnId="inProgress" isMobile={isMobile} task={task} />);
+  expect(html).not.toContain('role="button"');
+  expect(html).toMatch(/<button type="button" aria-label="Open task:? Careful work">Careful work<\/button>.*<a href=/);
+  const [container, title] = state.actions;
+  expect(container.onKeyDown).toBeUndefined();
+
+  const selection = { isCollapsed: false };
+  vi.stubGlobal('window', { getSelection: () => selection });
+  const body = { detail: 1, target: { closest: () => null } };
+  container.onClick(body);
+  title.onClick(body);
   expect(state.push).not.toHaveBeenCalled();
-  expect(preventDefault).not.toHaveBeenCalled();
-  for (const key of ['Enter', ' ']) card.onKeyDown({ key, target, currentTarget: target, preventDefault });
+  title.onClick({ detail: 0 }); // Native keyboard activation.
+  selection.isCollapsed = true;
+  container.onClick({ detail: 1, target: { closest: () => ({}) } });
+  expect(state.push).toHaveBeenCalledOnce();
+  container.onClick(body);
   expect(state.push).toHaveBeenCalledTimes(2);
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: '/tasks/', query: { task: 'task', projectId: 'project', view: 'board', q: 'care', org: 'Test6' },
+  }, undefined, { shallow: true });
 });

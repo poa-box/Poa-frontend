@@ -80,7 +80,10 @@ describe('completed vote oversight follows recorded evidence', () => {
     const proposalCard = read('components', 'voting', 'ProposalCard.jsx');
     expect(proposalCard).toContain("variant === 'completed' ? confirmedWinningOption(proposal) : null");
     expect(proposalCard).toContain('winningIndex={winnerIndex}');
-    expect(pollDetail).toContain('winningIndex={closed ? confirmedWinningOption(poll) : leader?.index}');
+    expect(pollDetail).toContain('const winningIndex = closed ? confirmedWinningOption(poll) : leader?.index;');
+    for (const component of ['VoteCelebration', 'ResultBars']) {
+      expect(pollDetail.split('<' + component)[1].split('/>')[0]).toContain('winningIndex={winningIndex}');
+    }
   });
   it('does not render the organization’s current pass meter on a closed vote', () => {
     expect(pollDetail).toContain('showResults && !closed && leader && poll.thresholdPct > 0');

@@ -17,8 +17,8 @@ vi.mock('@chakra-ui/react', async () => {
     'Progress', 'SlideFade', 'Spinner', 'Text', 'VStack', 'Wrap', 'WrapItem']) {
     components[name] = forwardRef(function Primitive({ children, onClick, onChange, isDisabled, isLoading,
       value, placeholder, role, ...props }, ref) {
-      const tag = name === 'Button' ? 'button' : name === 'Input' ? 'input' : 'div';
-      return createElement(tag, { role, 'aria-label': props['aria-label'],
+      const tag = props.as === 'label' ? 'label' : name === 'Button' ? 'button' : name === 'Input' ? 'input' : 'div';
+      return createElement(tag, { role, id: props.id, htmlFor: props.htmlFor, 'aria-describedby': props['aria-describedby'], 'aria-label': props['aria-label'],
         ...(tag === 'button' ? { disabled: Boolean(isDisabled || isLoading) } : {}),
         ...(tag === 'input' ? { value, placeholder, onChange } : {}),
         ref: node => {
@@ -41,6 +41,7 @@ vi.mock('@/context/WalletContext', () => ({ useWalletUI: () => ({}) }));
 vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ orgId: 'test-org', orgName: 'Test organization', orgStatus: 'ready', subgraphUrl: 'https://indexed.test', roleNames: {} }) }));
 vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ optimisticJoin: fixture.join, address: fixture.auth.accountAddress, ...fixture.member }) }));
 vi.mock('@/context/RefreshContext', () => ({ useRefreshEmit: () => ({ emit: fixture.emit }), RefreshEvent: { ROLE_CLAIMED: 'role:claimed' } }));
+vi.mock('next/link', () => ({ default: ({ children }) => children }));
 vi.mock('next/router', () => ({ useRouter: () => ({ push: vi.fn(), replace: fixture.replace, isReady: true }) }));
 vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Test organization' }));
 vi.mock('@/util/apolloClient', () => ({ getClient: () => ({ query: fixture.query }) }));
@@ -165,6 +166,29 @@ describe('actual email claim flow mounts recovery controls', () => {
     expect(fixture.check).not.toHaveBeenCalled(); expect(fixture.restart).not.toHaveBeenCalled();
     expectNoEnrollmentSideEffects();
   });
+});
+
+it('links the username label and minimum length to the input and keeps the trimmed length gate', async () => {
+  fixture.auth = { isAuthenticated: false, isAuthHydrated: true };
+  Object.assign(fixture.enrollment, { pendingAccount: null, hasPendingEnrollment: false, claimerAddress: null });
+  await render();
+  const label = nodes().find(node => node.tagName === 'LABEL' && node.textContent === 'Pick a username');
+  expect(label.attributes.for).toBeTruthy();
+  const input = nodes().find(node => node.tagName === 'INPUT' && node.attributes.id === label.attributes.for);
+  const hint = input.attributes['aria-describedby'];
+  expect(nodes().find(node => node.attributes.id === hint).textContent).toContain('at least 3 characters');
+  await act(() => input.edit(' ab '));
+  expect(button('Create passkey & continue').disabled).toBe(true);
+  await act(() => input.edit('abc'));
+  expect(button('Create passkey & continue').disabled).toBe(false);
+  expect(fixture.prefetch).not.toHaveBeenCalled();
+});
+
+it('discloses the first-use download when email verification starts', async () => {
+  Object.assign(fixture.enrollment, { pendingAccount: null, hasPendingEnrollment: false });
+  await render();
+  expect(fixture.prefetch).not.toHaveBeenCalled();
+  expect(container.textContent).toContain('640 MB per verification file');
 });
 
 describe('existing account sign-in on a claim link', () => {

@@ -28,7 +28,8 @@ export default function MarketingRoot({ children, className = '', ...rest }) {
           --steel: #4a4f58;
           --civic: #10243e;
           --civic-deep: #0b1a2f;
-          --signal: #b45309;
+          --signal: #ad4e08;
+          --signal-inverse: #e7b186;
           --signal-warm: #c2610a;
           --signal-deep: #7c2d12;
           --hair: #d6d1c3;
@@ -119,10 +120,10 @@ export default function MarketingRoot({ children, className = '', ...rest }) {
           letter-spacing: 0.06em;
         }
         .pa-root :global(.pa-kicker-inv) {
-          color: var(--signal);
+          color: var(--signal-inverse);
         }
         .pa-root :global(.pa-kicker-no-inv) {
-          background: var(--signal);
+          background: var(--signal-inverse);
           color: var(--civic);
         }
         .pa-root :global(.pa-h2) {
@@ -230,10 +231,8 @@ export default function MarketingRoot({ children, className = '', ...rest }) {
         .pa-root.pa-landing :global(a:focus-visible),
         .pa-root.pa-landing :global(button:focus-visible) { outline: 2px solid var(--signal); outline-offset: 5px; }
         .pa-root.pa-landing :global(section[id]) { scroll-margin-top: 88px; }
-        .pa-root.pa-landing :global(.pa-kicker-inv),
         .pa-root.pa-landing :global(.pa-stat-k),
-        .pa-root.pa-landing :global(.pa-ethos-link),
-        .pa-root.pa-landing :global(.pa-footer-col-head) { color: #e7b186; }
+        .pa-root.pa-landing :global(.pa-ethos-link) { color: var(--signal-inverse); }
         .pa-root.pa-landing :global(.pa-ethos),
         .pa-root.pa-landing :global(.pa-band) { border-top-width: 0; }
         .pa-root.pa-landing :global(.pa-footer-fine-id),

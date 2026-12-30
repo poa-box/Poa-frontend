@@ -22,28 +22,29 @@ export function useSubjectVouches(subjectId, targetUser) {
   const missingCounter = targetMembership?.vouchEpoch == null || targetMembership?.vouchCount == null;
   const counterKey = JSON.stringify([scope, snapshot?.source, subjectId, user, viewer, currentSubject?.vouchConfig]);
   const [counterRead, setCounterRead] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const canReadCounter = Boolean(missingCounter && viewer && user && authority.enabled && !authority.paused
+    && !authority.loading && !authority.error && !evidence.loading && !evidence.error
+    && snapshot?.coverage.status === 'complete' && currentSubject?.vouchConfig && membershipAuthority?.readEffectiveVouchCount);
   useEffect(() => {
+    if (!canReadCounter) return undefined;
     let cancelled = false;
-    if (!missingCounter || !viewer || !user || !authority.enabled || authority.paused || authority.loading || authority.error
-      || evidence.loading || evidence.error || snapshot?.coverage.status !== 'complete' || !currentSubject?.vouchConfig
-      || !membershipAuthority?.readEffectiveVouchCount) return undefined;
-    setCounterRead(null);
     membershipAuthority.readEffectiveVouchCount(scope.contract, subjectId, user, {
       source: { ...snapshot.source, account: user }, config: currentSubject.vouchConfig,
-    }).then(count => {
-      if (!cancelled) setCounterRead({ key: counterKey, snapshot, reader: membershipAuthority, count });
-    }).catch(() => { /* Missing or inconsistent observations stay unknown. */ });
+    }).catch(() => null).then(count => {
+      if (!cancelled) setCounterRead({ key: counterKey, snapshot, reader: membershipAuthority, attempt, count });
+    });
     return () => { cancelled = true; };
-  }, [missingCounter, viewer, user, authority.enabled, authority.paused, authority.loading, authority.error,
-    evidence.loading, evidence.error, snapshot, currentSubject, membershipAuthority, scope.contract, subjectId, counterKey]);
-  const observedCount = counterRead?.key === counterKey && counterRead.snapshot === snapshot
-    && counterRead.reader === membershipAuthority ? counterRead.count : null;
+  }, [canReadCounter, user, snapshot, currentSubject, membershipAuthority, scope.contract, subjectId, counterKey, attempt]);
+  const settled = canReadCounter && counterRead?.key === counterKey && counterRead.snapshot === snapshot
+    && counterRead.reader === membershipAuthority && counterRead.attempt === attempt;
+  const observedCount = settled ? counterRead.count : null;
+  const checking = Boolean(evidence.loading || authority.loading || (canReadCounter && !settled));
   return useMemo(() => {
     const subject = subjects.find(row => row.subjectId === String(subjectId)) || null;
     const current = snapshot?.data.subjects.find(row => row.subjectId === String(subjectId));
     const config = normalizeVouchConfig(current?.vouchConfig);
     const rows = (snapshot?.data.vouches || []).filter(row => row.subjectId === String(subjectId) && row.user.toLowerCase() === user);
-    const records = normalizeVouchRecords(rows);
     const target = snapshot?.data.memberships.find(row => row.subject.subjectId === String(subjectId) && row.user.toLowerCase() === user);
     const targetSource = snapshot ? { ...snapshot.source, account: user } : null;
     const fact = value => value == null ? unknownFact('VOUCH_COUNTER_UNAVAILABLE', targetSource) : knownFact(String(value), targetSource);
@@ -72,14 +73,17 @@ export function useSubjectVouches(subjectId, targetUser) {
     const quorum = Number(config?.quorum || 0);
     const progress = { count, quorum, met: known && (indexedKnown ? facts.met.value : quorum > 0 && count >= quorum),
       remaining: known ? Math.max(0, quorum - count) : null, known };
-    const gate = canVouch({ config, records: normalizeVouchRecords(facts?.liveRecords || []), viewer, target: user,
+    const records = normalizeVouchRecords(facts?.liveRecords);
+    const gate = canVouch({ config, records, viewer, target: user,
       viewerIsVoucherMember: facts?.viewerIsVoucherMember.state === 'known' && facts.viewerIsVoucherMember.value,
       paused: authority.paused });
-    return { ...evidence, subject, config, records, progress, facts: facts && { ...facts, effectiveCount },
-      progressCopy: known ? vouchProgressCopy(progress) : 'Current vouches could not be verified.',
+    return { ...evidence, subject, config, records, progress, checking, facts: facts && { ...facts, effectiveCount },
+      // A transient counter failure only needs a single read, not another enumeration of every role.
+      retryVouches: canReadCounter && !observedCount ? () => setAttempt(previous => previous + 1) : evidence.refetch,
+      progressCopy: known ? vouchProgressCopy(progress) : checking ? 'Checking vouches…' : 'Current vouches could not be verified.',
       viewerHasVouched: Boolean(facts?.liveRecords.some(row => row.voucher.toLowerCase() === viewer)),
       vouchGate: !known ? { can: false, reason: 'Current vouches could not be verified. Please retry.' } : gate };
-  }, [evidence, snapshot, scope, subjects, subjectId, user, viewer, membershipFacts, authority.paused, missingCounter, observedCount]);
+  }, [evidence, snapshot, scope, subjects, subjectId, user, viewer, membershipFacts, authority.paused, missingCounter, observedCount, checking, canReadCounter]);
 }
 
 export default useSubjectVouches;

@@ -1,0 +1,152 @@
+.page {
+  --gutter: max(4.6vw, calc((100% - 1380px) / 2));
+  color-scheme: light;
+  background: #fff;
+  color: var(--commons-ink);
+  padding: clamp(22px, 2.35vw, 34px) var(--gutter) 70px;
+  min-height: calc(100vh - var(--commons-nav-height));
+  overflow-wrap: anywhere;
+}
+.page h1, .page h2 {
+  font-family: var(--commons-heading);
+  font-weight: 690;
+  line-height: 1.25;
+  font-size: clamp(21px, 1.8vw, 26px);
+  letter-spacing: -.037em;
+}
+.page h1 { font-size: clamp(30px, 3vw, 44px); font-weight: 730; line-height: 1.15; letter-spacing: -.04em; }
+.header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 24px 10px;
+  margin-bottom: 32px;
+  position: relative;
+  z-index: 3;
+}
+.actions, .primary, .secondary, .options, .account, .membership, .reminder, .reminder button {
+  display: flex;
+  align-items: center;
+}
+.actions, .options { gap: 10px; }
+.primary, .secondary, .account > button {
+  padding: 8px 16px;
+  font-weight: 640;
+  min-height: 42px;
+  height: auto;
+  font-size: 14px;
+  border-radius: 9px;
+  justify-content: center;
+  gap: 7px;
+}
+.primary { background: var(--commons-link); color: white; }
+.primary:hover { background: #083f87; }
+.page .primary:focus-visible { outline-color: var(--commons-link); }
+.actions svg { font-size: 16px; flex-shrink: 0; }
+.secondary, .account > button {
+  border: 1px solid #c9cfd9;
+  color: var(--commons-ink);
+  background: #fff;
+}
+.secondary:hover, .account > button:hover, .account > button[aria-expanded=true] { background: #f1f5fa; }
+.account { min-width: 0; }
+.account > button { gap: 0; }
+.account > button:focus-visible { outline: 2px solid var(--commons-link); outline-offset: 3px; }
+.account [role=menu] { color: white; color-scheme: dark; }
+.banner {
+  grid-column: 1 / -1;
+  background: #ece8fc;
+  border-radius: 16px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: clamp(16px, 1.9vw, 28px);
+  padding-inline: clamp(20px, 2.4vw, 36px);
+  min-height: 164px;
+  overflow: hidden;
+}
+.avatar > span { border: 3px solid #fff; }
+.intro { padding-block: 22px; }
+.identity h2 { font-size: clamp(26px, 2.45vw, 36px); line-height: 1.14; font-weight: 718; text-wrap: balance; }
+.membership {
+  --separator: 22px;
+  font-size: 14px;
+  color: #4f5066;
+  flex-wrap: wrap;
+  gap: 0 var(--separator);
+  margin-top: 7px;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.membership a { font-weight: 620; color: #343451; }
+.membership a:hover, .reminder button:first-child:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* The separator sits in the gap and disappears if the date wraps. */
+.membership a + span { position: relative; }
+.membership a + span::before { content: "·"; position: absolute; right: 100%; width: var(--separator); text-align: center; }
+.bio { font-size: 15px; line-height: 1.55; max-width: 68ch; margin-top: 9px; white-space: pre-line; }
+.reminder { gap: 5px; padding-top: 4px; }
+.reminder button { gap: 4px; min-height: 32px; font-size: 14px; font-weight: 610; color: var(--commons-link); text-align: left; }
+.reminder button:last-child { color: #575475; border-radius: 50%; width: 32px; flex-shrink: 0; justify-content: center; }
+.reminder button:last-child:hover { background: #dbd5f4; }
+.mark { width: clamp(186px, 19vw, 258px); align-self: end; margin-top: 15px; }
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) minmax(335px, 1fr);
+  gap: clamp(32px, 4.6vw, 76px);
+}
+.column { display: flex; flex-direction: column; align-items: stretch; gap: 32px; min-width: 0; }
+.column > * { min-width: 0; }
+
+.center {
+  display: grid;
+  place-items: center;
+  min-height: calc(100svh - var(--commons-nav-height) - 110px);
+}
+.welcome { display: grid; gap: 12px; text-align: center; justify-items: center; width: min(100%, 392px); }
+.welcome h1 { font-size: clamp(26px, 2.6vw, 33px); }
+.welcome p { color: var(--commons-muted); font-size: 15px; }
+.picture { display: grid; justify-items: center; width: 100%; border-radius: 16px; background: #ece8fc; padding-top: 20px; margin-bottom: 10px; }
+.picture svg { width: min(65%, 220px); }
+.options { margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+
+@media (max-width: 960px) {
+  .columns { grid-template-columns: minmax(0, 1.25fr) minmax(285px, 1fr); gap: 28px; }
+}
+@media (max-width: 760px) {
+  .page { padding-inline: max(16px, 4.6vw); }
+  .header { grid-template-columns: minmax(0, 1fr) auto; gap: 16px 8px; margin-bottom: 24px; }
+  .account > button { min-height: 36px; font-size: 13px; padding-inline: 10px; }
+  .actions { grid-column: 1 / -1; }
+  .actions button { flex: auto; }
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .column, .columns { gap: 26px; }
+  .mark { width: 136px; }
+  .avatar > span { width: 68px; height: 68px; font-size: 26px; }
+  .banner { min-height: 140px; }
+}
+@media (max-width: 560px) {
+  .banner { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 12px; padding: 18px 16px 0; position: relative; min-height: 0; }
+  .avatar { grid-area: 1 / 1; }
+  .avatar > span { width: 56px; height: 56px; border-width: 2px; }
+  .identity { grid-area: 1 / 2; align-self: center; padding: 0; }
+  .intro { display: contents; }
+  .identity h2 { font-size: 23px; }
+  .membership { --separator: 15px; font-size: 12px; margin-top: 4px; }
+  .bio { grid-area: 2 / 1 / 3 / -1; font-size: 14px; }
+  .reminder { grid-area: 3 / 1 / 4 / -1; margin-right: 98px; align-self: center; padding-block: 12px; }
+  .reminder button { font-size: 13px; }
+  .mark { grid-area: 3 / 1 / 4 / -1; width: 98px; justify-self: end; margin: 4px -6px 0 0; }
+  .banner:not(:has(.reminder)) { padding-bottom: 18px; }
+  .banner:not(:has(.reminder)) .mark { display: none; }
+}
+@media (max-width: 420px) {
+  .actions { gap: 8px; }
+  .actions button { padding-inline: 8px; font-size: 13px; gap: 5px; }
+  .actions svg { font-size: 14px; }
+  .account > button :global(.chakra-button__icon:first-child) { display: none; }
+}
+@media (max-width: 365px) {
+  .actions svg, .reminder button:first-child svg { display: none; }
+  .reminder { margin-right: 74px; }
+  .mark { width: 78px; }
+}

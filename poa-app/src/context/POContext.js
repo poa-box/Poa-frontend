@@ -318,7 +318,7 @@ export const POProvider = ({ children, enabled = true }) => {
 
     const educationRead = useEducationRead({ client, chainId: state.orgChainId, endpoint: subgraphUrl,
         orgId: state.orgId, hub: state.educationHubAddress, kind: 'modules',
-        enabled: state.educationHubEnabled, safeFetchFromIpfs });
+        enabled: state.educationHubEnabled, safeFetchFromIpfs, loadContent: router.pathname === '/learn' });
     const refetchEducation = educationRead.refetch;
     const organizationTotals = useOrganizationTotals({ chainId: state.orgChainId, endpoint: subgraphUrl,
         orgId: state.orgId, authority: orgData?.organization?.membershipAuthority?.id,

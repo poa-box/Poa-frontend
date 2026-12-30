@@ -1,11 +1,10 @@
 import Page from '@/features/application/pages/HomePage';
 
-// Keep metadata available above the application providers during initial load.
 Page.seo = {
-    "title": "Organization Home",
-    "description": "Organization overview and activity.",
-    "path": "/home",
-    "noIndex": true
-  };
+  title: 'About this organization',
+  description: 'Meet the members, explore their work and find out how to join.',
+  path: '/home',
+  noIndex: true,
+};
 
 export default Page;

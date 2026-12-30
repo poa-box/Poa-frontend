@@ -11,22 +11,12 @@ import {
   VStack,
   Text,
   Grid,
-  GridItem,
-  Icon,
   Avatar,
   Badge,
-  useClipboard,
-  Tooltip,
 } from '@chakra-ui/react';
-import {
-  FiCheckSquare,
-  FiThumbsUp,
-  FiAward,
-  FiCopy,
-  FiCheck,
-} from 'react-icons/fi';
-import { PiCoinVerticalBold } from 'react-icons/pi';
 import { glassLayerStyle } from '@/components/shared/glassStyles';
+import CopyAddressButton from '@/components/profile/CopyAddressButton';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import UsernameLink from '@/components/common/UsernameLink';
 import { usePOContext } from '@/context/POContext';
 import { useIdentity } from '@/context/IdentityContext';
@@ -58,35 +48,8 @@ const getRankLabel = (rank) => {
   }
 };
 
-function truncateAddress(address) {
-  if (!address) return '';
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
-}
-
-function StatBox({ icon, label, value, color = 'purple.300' }) {
-  return (
-    <Box
-      p={4}
-      borderRadius="lg"
-      bg="rgba(40, 40, 50, 0.5)"
-      border="1px solid rgba(148, 115, 220, 0.15)"
-    >
-      <VStack spacing={1} align="center">
-        <Icon as={icon} color={color} boxSize={5} />
-        <Text fontSize="2xl" fontWeight="bold" color="white">
-          {value}
-        </Text>
-        <Text fontSize="xs" color="gray.400" textTransform="uppercase">
-          {label}
-        </Text>
-      </VStack>
-    </Box>
-  );
-}
-
 function LeaderboardUserModal({ isOpen, onClose, user, rank, roleNames = {} }) {
-  const { hasCopied, onCopy } = useClipboard(user?.address || '');
-  const { tokenLabel } = usePOContext();
+  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   const identity = useIdentity(user?.address);
   // Same precedence as <UserIdentity>: the cross-chain identity wins only when
   // it resolved an avatar at all, otherwise this org's own leaderboard record
@@ -128,7 +91,8 @@ function LeaderboardUserModal({ isOpen, onClose, user, rank, roleNames = {} }) {
               px={4}
               py={1}
               borderRadius="full"
-              bg={medalColor ? `${medalColor}20` : 'rgba(148, 115, 220, 0.2)'}
+              bg="whiteAlpha.100"
+              textTransform="none"
               color={medalColor || 'purple.300'}
               border={`1px solid ${medalColor || 'rgba(148, 115, 220, 0.5)'}`}
               fontSize="sm"
@@ -156,69 +120,25 @@ function LeaderboardUserModal({ isOpen, onClose, user, rank, roleNames = {} }) {
             />
 
             {/* Address with copy */}
-            <Tooltip label={hasCopied ? 'Copied!' : 'Click to copy'} placement="top">
-              <HStack
-                spacing={2}
-                cursor="pointer"
-                onClick={onCopy}
-                _hover={{ color: 'purple.300' }}
-                transition="color 0.2s"
-              >
-                <Text fontSize="sm" color="gray.400">
-                  {truncateAddress(user.address)}
-                </Text>
-                <Icon
-                  as={hasCopied ? FiCheck : FiCopy}
-                  color={hasCopied ? 'green.400' : 'gray.400'}
-                  boxSize={4}
-                />
-              </HStack>
-            </Tooltip>
+            <CopyAddressButton address={user.address} showAddress />
           </VStack>
         </ModalHeader>
 
         <ModalBody pb={8}>
           <VStack spacing={6}>
-            {/* Stats grid */}
-            <Grid templateColumns="repeat(2, 1fr)" gap={4} w="100%">
-              <GridItem>
-                <StatBox
-                  icon={PiCoinVerticalBold}
-                  label={tokenLabel}
-                  value={user.token}
-                  color="yellow.400"
-                />
-              </GridItem>
-              <GridItem>
-                <StatBox
-                  icon={FiAward}
-                  label="Rank"
-                  value={`#${rank}`}
-                  color={medalColor || 'purple.300'}
-                />
-              </GridItem>
-              <GridItem>
-                <StatBox
-                  icon={FiCheckSquare}
-                  label="Tasks Completed"
-                  value={user.totalTasksCompleted}
-                  color="green.300"
-                />
-              </GridItem>
-              <GridItem>
-                <StatBox
-                  icon={FiThumbsUp}
-                  label="Votes Cast"
-                  value={user.totalVotes}
-                  color="blue.300"
-                />
-              </GridItem>
+            <Grid as="dl" templateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap={3} w="100%" color="white" overflowWrap="anywhere">
+              <Text as="dt">{tokenLabel} balance</Text>
+              <Text as="dd" textAlign="right">{user.token}</Text>
+              <Text as="dt">Tasks completed</Text>
+              <Text as="dd" textAlign="right">{user.totalTasksCompleted}</Text>
+              <Text as="dt">Votes cast</Text>
+              <Text as="dd" textAlign="right">{user.totalVotes}</Text>
             </Grid>
 
             {/* Role badges */}
             {userRoles.length > 0 && (
               <VStack spacing={2} align="center" w="100%">
-                <Text fontSize="xs" color="gray.500" textTransform="uppercase">
+                <Text fontSize="sm" color="gray.300">
                   Roles
                 </Text>
                 <HStack flexWrap="wrap" justify="center" spacing={2}>
@@ -226,6 +146,9 @@ function LeaderboardUserModal({ isOpen, onClose, user, rank, roleNames = {} }) {
                     <Badge
                       key={idx}
                       colorScheme="purple"
+                      textTransform="none"
+                      whiteSpace="normal"
+                      overflowWrap="anywhere"
                       borderRadius="full"
                       px={3}
                       py={1}

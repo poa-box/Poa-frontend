@@ -62,29 +62,36 @@ export function TaskFilterProvider({ children }) {
   const lastWrittenQ = useRef(urlQ);
   const debounceRef = useRef(null);
 
-  // Keep the local value in sync when the URL changes from outside our own write
-  // (deep-link load, back/forward). Guards against a write→read feedback loop.
+  // A view change can replace the router object before the timer fires.
+  // Merge with the latest route, but never replay edits across navigation.
+  const latestRouter = useRef(router);
   useEffect(() => {
-    if (urlQ !== lastWrittenQ.current) {
+    const previous = latestRouter.current.query;
+    const current = router.query;
+    latestRouter.current = router;
+    const changedScope = (previous.org || previous.userDAO) !== (current.org || current.userDAO)
+      || previous.projectId !== current.projectId;
+    // Acknowledging our own URL write must not erase newer keystrokes.
+    if (changedScope || (previous.q !== current.q && urlQ !== lastWrittenQ.current)) {
+      clearTimeout(debounceRef.current);
       lastWrittenQ.current = urlQ;
       setLocalQ(urlQ);
     }
-  }, [urlQ]);
+  }, [router, urlQ]);
 
-  const writeQ = useCallback(
-    (next) => {
-      lastWrittenQ.current = next;
-      const nextQuery = { ...router.query };
-      if (next) nextQuery.q = next;
-      else delete nextQuery.q;
-      router.replace(
-        { pathname: router.pathname, query: nextQuery },
-        undefined,
-        { shallow: true },
-      );
-    },
-    [router],
-  );
+  const writeQ = useCallback((next, query = latestRouter.current.query) => {
+    clearTimeout(debounceRef.current);
+    lastWrittenQ.current = next;
+    const nextQuery = { ...query };
+    if (next) nextQuery.q = next;
+    else delete nextQuery.q;
+    const current = latestRouter.current;
+    current.replace(
+      { pathname: current.pathname, query: nextQuery },
+      undefined,
+      { shallow: true },
+    );
+  }, []);
 
   const setQ = useCallback(
     (next) => {
@@ -115,28 +122,18 @@ export function TaskFilterProvider({ children }) {
       const csv = [...next].join(',');
       if (csv) nextQuery.filters = csv;
       else delete nextQuery.filters;
-      router.replace(
-        { pathname: router.pathname, query: nextQuery },
-        undefined,
-        { shallow: true },
-      );
+      // Commit pending text and the chip together in one shallow navigation.
+      writeQ(q, nextQuery);
     },
-    [router],
+    [router, q, writeQ],
   );
 
   const clearAll = useCallback(() => {
     setLocalQ('');
-    lastWrittenQ.current = '';
-    if (debounceRef.current) clearTimeout(debounceRef.current);
     const nextQuery = { ...router.query };
-    delete nextQuery.q;
     delete nextQuery.filters;
-    router.replace(
-      { pathname: router.pathname, query: nextQuery },
-      undefined,
-      { shallow: true },
-    );
-  }, [router]);
+    writeQ('', nextQuery);
+  }, [router, writeQ]);
 
   // Chip/section gate: is review possible anywhere for this user?
   const canReviewAnywhere = useMemo(

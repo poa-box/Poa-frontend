@@ -12,14 +12,10 @@ import { AddIcon } from '@chakra-ui/icons';
 import TaskColumn from './TaskColumn';
 import ColumnTabBar from './ColumnTabBar';
 import { useSwipeNavigation } from '../../hooks/useSwipeNavigation';
-import { mobileGlassStyle, TAB_BAR_HEIGHT_PX } from './styles/taskBoardStyles';
+import { columnStyle, taskInset, TAB_BAR_HEIGHT_PX } from '@/components/TaskManager/styles/taskBoardStyles';
 import { useProjectContext } from '@/context/ProjectContext';
 import { isClaimExpired } from '@/util/deadlineUtils';
 import { useNow } from '@/hooks/useNow';
-import { useTaskFilters } from './views/useTaskFilters';
-import { FilteredEmptyState } from './views/TaskFilterBar';
-
-
 const SAFE_INSET = 'env(safe-area-inset-bottom, 0px)';
 const TAB_BAR_RESERVE = `calc(${TAB_BAR_HEIGHT_PX}px + ${SAFE_INSET})`;
 const FAB_BOTTOM = `calc(${TAB_BAR_RESERVE} + 16px)`;
@@ -78,17 +74,6 @@ const TaskBoardMobile = forwardRef(({
 
   const showFab = columnTitle === 'Open' && canCreateTask;
 
-  // Board-level 0-match state (with Clear filters) when a filter/search hides
-  // every task across all columns.
-  const { predicate, isFiltering, clearAll } = useTaskFilters();
-  const noMatches = useMemo(() => {
-    if (!isFiltering) return false;
-    for (const c of taskColumns || []) {
-      for (const t of c.tasks || []) if (predicate(t, c.id)) return false;
-    }
-    return true;
-  }, [taskColumns, predicate, isFiltering]);
-
   return (
     <Box
       w="100%"
@@ -104,11 +89,10 @@ const TaskBoardMobile = forwardRef(({
         w="100%"
         h="100%"
       >
-        {/* Title moved into ColumnTabBar; outermost Box's height is
-            capped above the bar so this column never paints behind it. */}
+        {/* Keep the column inside the space above the tab bar. */}
         <Box
-          px={2}
-          pt={1}
+          px={taskInset}
+          py={3}
           position="relative"
           flex="1"
           minH={0}
@@ -123,24 +107,18 @@ const TaskBoardMobile = forwardRef(({
             flexDirection="column"
             flex="1"
             minH={0}
-            sx={mobileGlassStyle}
-            p={2}
+            sx={columnStyle}
           >
-            {noMatches ? (
-              <FilteredEmptyState onClear={clearAll} />
-            ) : (
-              <TaskColumn
-                ref={el => taskColumnsRef.current[activeIndex] = el}
-                title={columnTitle}
-                tasks={currentColumn?.tasks || []}
-                columnId={columnId}
-                takeoverTasks={takeoverTasks}
-                projectName={projectName}
-                zIndex={1}
-                isMobile={true}
-                hideTitleInMobile={true}
-              />
-            )}
+            <TaskColumn
+              ref={el => taskColumnsRef.current[activeIndex] = el}
+              title={columnTitle}
+              tasks={currentColumn?.tasks || []}
+              columnId={columnId}
+              takeoverTasks={takeoverTasks}
+              projectName={projectName}
+              zIndex={1}
+              isMobile={true}
+            />
           </Box>
         </Box>
       </VStack>
@@ -155,10 +133,10 @@ const TaskBoardMobile = forwardRef(({
           right={4}
           boxSize="56px"
           borderRadius="full"
-          bg="purple.500"
+          bg="var(--commons-violet)"
           _hover={{ bg: 'purple.600' }}
           _active={{ bg: 'purple.700' }}
-          boxShadow="0 6px 16px rgba(0,0,0,0.4)"
+          boxShadow="md"
           zIndex={21}
         />
       )}

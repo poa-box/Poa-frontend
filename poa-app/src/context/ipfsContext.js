@@ -312,11 +312,9 @@ export const IPFSprovider = ({ children }) => {
                 try {
                     return JSON.parse(stringData);
                 } catch (parseError) {
-                    console.error("Error parsing IPFS content as JSON:", parseError);
                     throw IPFSError.parseFailed(validHash, parseError);
                 }
             } catch (error) {
-                console.error("Error fetching from IPFS:", error, "hash:", validHash);
                 if (error instanceof IPFSError) throw error;
                 throw IPFSError.fetchFailed(validHash, error);
             }
@@ -370,7 +368,6 @@ export const IPFSprovider = ({ children }) => {
                 const blob = new Blob([bytes], { type: mimeType });
                 return objectUrlsRef.current.create(validHash, blob);
             } catch (error) {
-                console.error("Error fetching image from IPFS:", error);
                 if (error instanceof IPFSError) throw error;
                 throw new IPFSError(
                     IPFSOperation.FETCH_IMAGE,
@@ -400,7 +397,9 @@ export const IPFSprovider = ({ children }) => {
         try {
             return await fetchFromIpfs(ipfsHash);
         } catch (error) {
-            console.error("Safe fetch failed:", error.message);
+            // A caught optional read is recoverable. Passing the exception to
+            // console.error makes the Next dev overlay treat it as unhandled.
+            console.warn('[IPFS] Optional content unavailable:', error.message);
             return null;
         }
     }, [fetchFromIpfs]);
@@ -414,10 +413,12 @@ export const IPFSprovider = ({ children }) => {
         try {
             return await fetchImageFromIpfs(ipfsHash);
         } catch (error) {
-            console.error("Safe image fetch failed:", error.message);
+            console.warn('[IPFS] Optional image unavailable:', error.message);
             return null;
         }
     }, [fetchImageFromIpfs]);
+
+    const peekImage = useCallback(hash => objectUrlsRef.current.peek(normalizeToIpfsCid(hash)), []);
 
     // Memoize context value
     const value = useMemo(() => ({
@@ -428,12 +429,13 @@ export const IPFSprovider = ({ children }) => {
         // Safe operations (return null on error - backwards compatible)
         safeFetchFromIpfs,
         safeFetchImageFromIpfs,
+        peekImage,
         // Hash format utilities
         isValidIpfsCid,
         normalizeToIpfsCid,      // Auto-detect and convert any format to CID
         bytes32ToIpfsCid,        // Explicit bytes32 -> CID conversion
         ipfsCidToBytes32,        // Explicit CID -> bytes32 conversion
-    }), [fetchFromIpfs, fetchImageFromIpfs, addToIpfs, safeFetchFromIpfs, safeFetchImageFromIpfs]);
+    }), [fetchFromIpfs, fetchImageFromIpfs, addToIpfs, safeFetchFromIpfs, safeFetchImageFromIpfs, peekImage]);
 
     return (
         <IPFScontext.Provider value={value}>
