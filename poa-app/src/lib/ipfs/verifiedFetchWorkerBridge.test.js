@@ -71,13 +71,25 @@ describe('verified fetch worker client', () => {
 
   it('correlates concurrent responses and forwards cloneable fetch options', async () => {
     const { worker, verifiedFetch } = await connected();
-    const first = verifiedFetch('ipfs://first', { offline: true, maxBytes: 12 });
-    const second = verifiedFetch('ipfs://second');
+    const onBytes = vi.fn();
+    const onCacheMiss = vi.fn();
+    const otherMiss = vi.fn();
+    const first = verifiedFetch('ipfs://first', { offline: true, maxBytes: 12, onBytes, onCacheMiss });
+    const second = verifiedFetch('ipfs://second', { onCacheMiss: otherMiss });
     expect(worker.postMessage).toHaveBeenNthCalledWith(1, {
       type: 'fetch', id: 1, resource: 'ipfs://first', maxBytes: 12, options: { offline: true },
     });
+    worker.message({ type: 'cache-miss', id: 1 });
+    expect(onCacheMiss).toHaveBeenCalledOnce();
+    expect(onBytes).not.toHaveBeenCalled();
+    worker.message({ type: 'progress', id: 1 });
+    worker.message({ type: 'progress', id: 2 });
     result(worker, 2, 'second');
     result(worker, 1, 'first');
+    worker.message({ type: 'cache-miss', id: 2 });
+    expect(otherMiss).not.toHaveBeenCalled();
+    worker.message({ type: 'progress', id: 1 });
+    expect(onBytes).toHaveBeenCalledOnce();
     expect(await (await first).text()).toBe('first');
     expect(await (await second).text()).toBe('second');
   });
@@ -140,13 +152,42 @@ describe('verified fetch worker client', () => {
 });
 
 describe('verified fetch worker protocol', () => {
+  it('reports only the first root miss, never a cached read, child miss or late event', async () => {
+    const port = new FakePort();
+    const response = deferred();
+    const verifiedFetch = vi.fn(() => response.promise);
+    await serveVerifiedFetchWorker(port, async () => ({ verifiedFetch }));
+    port.message({ type: 'fetch', id: 4, resource: 'ipfs://root', maxBytes: 12 });
+    await flush();
+    const { onProgress } = verifiedFetch.mock.calls[0][1];
+    const miss = { type: 'blocks:get:providers:get', detail: { toString: () => 'root' } };
+    onProgress({ type: 'blocks:get:blockstore:get', detail: 'root' });
+    onProgress({ ...miss, detail: 'child' });
+    expect(port.postMessage).toHaveBeenCalledOnce(); // ready
+    onProgress(miss);
+    onProgress(miss);
+    expect(port.postMessage).toHaveBeenCalledTimes(2);
+    expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'cache-miss', id: 4 });
+    port.message({ type: 'cancel', id: 4 });
+    port.message({ type: 'fetch', id: 5, resource: 'ipfs://root', maxBytes: 12 });
+    await flush();
+    port.message({ type: 'cancel', id: 5 });
+    verifiedFetch.mock.calls[1][1].onProgress(miss);
+    response.resolve(new Response('late'));
+    await flush();
+    expect(port.postMessage).toHaveBeenCalledTimes(2);
+  });
+
   it('transfers only complete verified bytes and preserves request options', async () => {
     const port = new FakePort();
     const verifiedFetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
     await serveVerifiedFetchWorker(port, async () => ({ verifiedFetch }));
     port.message({ type: 'fetch', id: 7, resource: 'ipfs://fixture', maxBytes: 3, options: { offline: true } });
     await flush();
-    expect(verifiedFetch).toHaveBeenCalledWith('ipfs://fixture', { offline: true, signal: expect.any(AbortSignal) });
+    expect(verifiedFetch).toHaveBeenCalledWith('ipfs://fixture', {
+      offline: true, maxBytes: 3, signal: expect.any(AbortSignal), onBytes: expect.any(Function), onProgress: expect.any(Function),
+    });
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'progress', id: 7 });
     const [message, transfers] = port.postMessage.mock.calls.find(([data]) => data.type === 'result');
     expect(message).toMatchObject({ id: 7, status: 200 });
     expect(new Uint8Array(message.bytes)).toEqual(new Uint8Array([1, 2, 3]));

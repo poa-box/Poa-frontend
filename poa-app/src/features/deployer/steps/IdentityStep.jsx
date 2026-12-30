@@ -5,6 +5,7 @@
  * All fields visible (no collapse), clear required vs optional distinction.
  */
 
+import { useIpfsImage } from '@/hooks/useIpfsImage';
 import React, { useState, useCallback } from 'react';
 import {
   Box,
@@ -54,7 +55,7 @@ function PreviewBadge({ name, logoURL, logoPreviewUrl, description }) {
   const descriptionColor = useColorModeValue('warmGray.600', 'warmGray.400');
 
   const hasContent = name || logoURL || description;
-  const logoSrc = logoPreviewUrl || (logoURL ? `https://ipfs.io/ipfs/${logoURL}` : null);
+  const logoSrc = useIpfsImage(logoPreviewUrl || logoURL);
 
   return (
     <Box
@@ -155,8 +156,7 @@ function InlineLogoUpload({ logoURL, logoPreviewUrl, onUpload, onRemove }) {
   const bgColor = useColorModeValue('warmGray.50', 'warmGray.800');
   const hoverBgColor = useColorModeValue('amethyst.50', 'rgba(144, 85, 232, 0.1)');
 
-  // Prefer local blob URL for instant preview, fall back to IPFS gateway
-  const displaySrc = logoPreviewUrl || (logoURL ? `https://ipfs.io/ipfs/${logoURL}` : null);
+  const displaySrc = useIpfsImage(logoPreviewUrl || logoURL);
 
   const onDrop = useCallback(async (acceptedFiles) => {
     const file = acceptedFiles[0];

@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { mountedHostDocument, mountedNodes } from '@/test/mountedHost';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ethers } from 'ethers';
@@ -7,11 +9,15 @@ import { getTemplateDefaults, TEMPLATE_IDS } from '@/features/deployer/templates
 import { createDeploymentConfig } from '@/features/deployer/utils/deploymentMapper';
 import { buildOrgMetadata } from '@/features/deployer/utils/orgMetadata';
 
-const fixture = vi.hoisted(() => ({ state: null, badges: [] }));
+const fixture = vi.hoisted(() => ({ state: null, badges: [], safeFetchImageFromIpfs: vi.fn() }));
+vi.mock('@/context/ipfsContext', () => ({
+  useIPFScontext: () => ({ safeFetchImageFromIpfs: fixture.safeFetchImageFromIpfs }),
+}));
 vi.mock('@chakra-ui/react', async () => {
   const { createElement } = await import('react');
   const chakra = (await import('@/test/mockChakra')).mockChakra();
   chakra.useColorModeValue = light => light;
+  chakra.Image = ({ src, alt }) => createElement('img', { src, alt });
   chakra.Badge = props => { fixture.badges.push(props); return createElement('span', null, props.children); };
   return chakra;
 });
@@ -63,6 +69,39 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network'); }));
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it('prefers a local organization logo and waits for verified image resolution when only the CID remains', async () => {
+  const cid = 'QmYwAPJzv5CZsnAzt8auVZRnGi2Cjz5mPfYvJuLtLMgHNS';
+  const local = 'blob:https://poa.box/local';
+  const verified = 'blob:https://poa.box/verified';
+  const { promise, resolve } = Promise.withResolvers();
+  fixture.safeFetchImageFromIpfs.mockReturnValueOnce(promise);
+  const doc = mountedHostDocument();
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', { document: doc, HTMLIFrameElement: class {} });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = doc.createElement('main');
+  const root = createRoot(container);
+  const logo = () => mountedNodes(container).find(node => node.attributes.alt === 'Organization logo');
+  const render = logoPreviewUrl => {
+    fixture.state.organization = { ...fixture.state.organization, logoURL: cid, logoPreviewUrl };
+    root.render(<ReviewStep isWalletConnected />);
+  };
+  try {
+    await act(async () => render(local));
+    expect(logo().attributes.src).toBe(local);
+    expect(fixture.safeFetchImageFromIpfs).not.toHaveBeenCalled();
+
+    await act(async () => render(null));
+    expect(fixture.safeFetchImageFromIpfs).toHaveBeenCalledWith(cid);
+    expect(logo()).toBeUndefined();
+    await act(async () => resolve(verified));
+    expect(logo().attributes.src).toBe(verified);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 describe('actual launch review metadata administrator agrees with native prepared payload', () => {
   it.each([undefined, TEMPLATE_IDS.WORKER_COOP])('shows founding administrators for the %s default without changing preparation', template => {

@@ -1,12 +1,4 @@
-/**
- * Runtime cover for the size cap travelling through the hedged fetch.
- *
- * The cap only protects anything if it reaches *both* legs of the race and
- * survives the gateway's retry loop. Both are easy to break silently — the
- * bytes still arrive, just unbounded — so they are exercised here against the
- * real `hybridFetchBytes` rather than asserted over the source.
- */
-
+import { CID as ContentId } from 'multiformats/cid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getVerifiedFetch = vi.fn();
@@ -16,11 +8,11 @@ vi.mock('./ipfsMetrics', () => ({ recordOutcome: vi.fn() }));
 const { hybridFetchBytes } = await import('./hybridFetch');
 const { ImageTooLargeError, MAX_AVATAR_IMAGE_BYTES } = await import('./imageBytes');
 
-const CID = 'QmcJmonrdFPySQZftHRtvzoWePiGwNeG7wn35Z2qkJbbae';
+const CID = 'QmWCc2B7zWRiyFNRSAVJn3cTReMHxrYat38j7b4hJbwKj1';
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/** A 126027-byte PNG, matching what the live gateway serves for this CID. */
-function livePng() {
+/** Synthetic PNG header and padding, hashed by Kubo 0.42 (unixfs-v0-2015). */
+function fixturePng() {
   const payload = new Uint8Array(126027);
   payload.set(PNG_MAGIC, 0);
   return payload;
@@ -56,6 +48,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   globalThis.fetch = originalFetch;
   vi.useRealTimers();
 });
@@ -64,7 +58,7 @@ describe('hybridFetchBytes size cap', () => {
   it('starts the gateway after 400ms even while Helia initialization is stalled', async () => {
     vi.useFakeTimers();
     getVerifiedFetch.mockReturnValue(new Promise(() => {}));
-    globalThis.fetch = vi.fn(async () => streamed(livePng()));
+    globalThis.fetch = vi.fn(async () => streamed(fixturePng()));
     const result = hybridFetchBytes(CID, { maxBytes: MAX_AVATAR_IMAGE_BYTES });
     await vi.advanceTimersByTimeAsync(399);
     expect(globalThis.fetch).not.toHaveBeenCalled();
@@ -77,8 +71,8 @@ describe('hybridFetchBytes size cap', () => {
     vi.useFakeTimers();
     let finishInit;
     getVerifiedFetch.mockReturnValue(new Promise(resolve => { finishInit = resolve; }));
-    const verifiedFetch = vi.fn(async () => streamed(livePng()));
-    globalThis.fetch = vi.fn(async () => streamed(livePng()));
+    const verifiedFetch = vi.fn(async () => streamed(fixturePng()));
+    globalThis.fetch = vi.fn(async () => streamed(fixturePng()));
     const result = hybridFetchBytes(CID, { maxBytes: MAX_AVATAR_IMAGE_BYTES });
     await vi.advanceTimersByTimeAsync(400);
     await result;
@@ -89,7 +83,7 @@ describe('hybridFetchBytes size cap', () => {
 
   it('falls back immediately when Helia initialization rejects', async () => {
     getVerifiedFetch.mockRejectedValue(new Error('CDN unavailable'));
-    globalThis.fetch = vi.fn(async () => streamed(livePng()));
+    globalThis.fetch = vi.fn(async () => streamed(fixturePng()));
     const bytes = await hybridFetchBytes(CID, { maxBytes: MAX_AVATAR_IMAGE_BYTES });
     expect(bytes.length).toBe(126027);
   });
@@ -110,10 +104,10 @@ describe('hybridFetchBytes size cap', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('returns the live avatar payload unchanged through the gateway-only path', async () => {
+  it('returns the fixture avatar payload unchanged through the gateway-only path', async () => {
     getVerifiedFetch.mockResolvedValue({ disabled: true });
     // The real shape observed on api.thegraph.com: brotli, no usable length.
-    globalThis.fetch = vi.fn(async () => streamed(livePng(), { 'content-encoding': 'br' }));
+    globalThis.fetch = vi.fn(async () => streamed(fixturePng(), { 'content-encoding': 'br' }));
 
     const bytes = await hybridFetchBytes(CID, { maxBytes: MAX_AVATAR_IMAGE_BYTES });
     expect(bytes.length).toBe(126027);
@@ -121,15 +115,14 @@ describe('hybridFetchBytes size cap', () => {
   });
 
   it('caps the gateway leg and does not retry an over-sized body', async () => {
-    // Retrying would re-download the same oversized bytes twice more for a
-    // failure that is a property of the content, not of the transport.
+    // Each independent endpoint gets one attempt.
     getVerifiedFetch.mockResolvedValue({ disabled: true });
     const fetchMock = vi.fn(async () => streamed(new Uint8Array(64 * 1024)));
     globalThis.fetch = fetchMock;
 
     await expect(hybridFetchBytes(CID, { maxBytes: 1024 }))
       .rejects.toBeInstanceOf(ImageTooLargeError);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(new Set(fetchMock.mock.calls.map(([url]) => url)).size).toBe(fetchMock.mock.calls.length);
   });
 
   it('caps the Helia leg too', async () => {
@@ -145,11 +138,11 @@ describe('hybridFetchBytes size cap', () => {
     await expect(hybridFetchBytes(CID, { maxBytes: 1024 }))
       .rejects.toBeInstanceOf(ImageTooLargeError);
     expect(verifiedFetch).toHaveBeenCalledTimes(1);
-    expect(fetchMock, 'gateway retried an over-sized body').toHaveBeenCalledTimes(1);
+    expect(new Set(fetchMock.mock.calls.map(([url]) => url)).size).toBe(fetchMock.mock.calls.length);
   });
 
   it('resolves from Helia before the gateway is ever fired', async () => {
-    const verifiedFetch = vi.fn(async () => streamed(livePng()));
+    const verifiedFetch = vi.fn(async () => streamed(fixturePng()));
     getVerifiedFetch.mockResolvedValue({ verifiedFetch, disabled: false });
     const fetchMock = vi.fn(() => new Promise(() => {}));
     globalThis.fetch = fetchMock;
@@ -159,17 +152,426 @@ describe('hybridFetchBytes size cap', () => {
     expect(fetchMock, 'gateway fired despite a fast Helia win').not.toHaveBeenCalled();
   });
 
-  it('leaves an uncapped caller (JSON metadata) on the plain buffered path', async () => {
+  it('caps metadata even without an explicit limit', async () => {
     getVerifiedFetch.mockResolvedValue({ disabled: true });
-    const json = new TextEncoder().encode('{"bio":"hi"}');
-    globalThis.fetch = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      headers: { get: () => null },
-      arrayBuffer: async () => json.buffer.slice(json.byteOffset, json.byteOffset + json.byteLength),
-    }));
+    globalThis.fetch = vi.fn(async () => streamed([], { 'content-length': 1e9 }));
+    await expect(hybridFetchBytes(CID)).rejects.toBeInstanceOf(ImageTooLargeError);
+  });
+});
 
-    const bytes = await hybridFetchBytes(CID);
-    expect(new TextDecoder().decode(bytes)).toBe('{"bio":"hi"}');
+// Independent Kubo 0.42 fixtures (ipfs init --profile=unixfs-v0-2015).
+const JSON_CID = 'QmTw7uucitSnqPxTL7uv5qUMKRmoDurdmGHruAiBhhkBWR';
+const JSON_TEXT = '{"bio":"hi"}';
+const DIR = 'QmVQoEjmf9EBRAcSJkbDKZDtwdpniuYKKXLcKdvx3CEiEz';
+const FILE = 'QmWfVY9y3xjsixTgbd9AorQxH7VtMpzfx2HaWtsoUYecaX';
+const blocks = {
+  [DIR]: 'Ei0KIhIge7EpE2zVw5H2okAeXLcxdXXc95NSJJU2vqOpN675vZwSBWhlbGxvGA0KAggB',
+  [FILE]: 'CgsIAhIFaGVsbG8YBQ==',
+};
+
+describe('adaptive worker head start', () => {
+  let worker;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    getVerifiedFetch.mockResolvedValue({
+      verifiedFetch: (_, options) => new Promise(resolve => {
+        worker = { ...options, respond: () => resolve(new Response(JSON_TEXT)) };
+      }),
+    });
+    globalThis.fetch = vi.fn(() => new Promise(() => {}));
+  });
+
+  it('starts Graph 150 ms after the root misses, keeping only two active legs', async () => {
+    const result = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(80);
+    worker.onCacheMiss();
+    await vi.advanceTimersByTimeAsync(149);
+    worker.onCacheMiss();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(globalThis.fetch.mock.calls[0][0]).toContain('api.thegraph.com');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    worker.respond();
+    await result;
+    expect(globalThis.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('backs off after a worker win, then retries early hedging after 30 seconds', async () => {
+    const first = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(0);
+    worker.onCacheMiss();
+    await vi.advanceTimersByTimeAsync(175);
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    worker.respond();
+    await first;
+
+    const next = hybridFetchBytes(FILE);
+    await vi.advanceTimersByTimeAsync(0);
+    worker.onCacheMiss();
+    await vi.advanceTimersByTimeAsync(399);
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    worker.respond();
+    await next;
+
+    await vi.advanceTimersByTimeAsync(29600);
+    const later = hybridFetchBytes(CID);
+    await vi.advanceTimersByTimeAsync(0);
+    worker.onCacheMiss();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    worker.respond();
+    await later;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['no miss', 'late miss', 'bytes before miss', 'bytes after miss', 'saveData', '2g', 'slow-2g'])(
+    'preserves the 400 ms backstop for %s', async mode => {
+      vi.stubGlobal('navigator', { connection: { saveData: mode === 'saveData', effectiveType: mode } });
+      const result = hybridFetchBytes(JSON_CID);
+      await vi.advanceTimersByTimeAsync(mode === 'late miss' ? 325 : 50);
+      if (mode === 'bytes before miss') worker.onBytes();
+      if (mode !== 'no miss') worker.onCacheMiss();
+      if (mode === 'bytes after miss') worker.onBytes();
+      await vi.advanceTimersByTimeAsync(mode === 'late miss' ? 74 : 349);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(globalThis.fetch).toHaveBeenCalledOnce();
+      worker.onCacheMiss();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(globalThis.fetch).toHaveBeenCalledOnce();
+      worker.respond();
+      await result;
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it.each([DIR + '/hello', ContentId.parse(FILE).toV1().toString()])(
+    'does not accelerate block traversal for %s', async ref => {
+      const result = hybridFetchBytes(ref);
+      await vi.advanceTimersByTimeAsync(50);
+      worker.onCacheMiss();
+      await vi.advanceTimersByTimeAsync(349);
+      worker.respond();
+      await result;
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it.each(['worker wins', 'caller cancels'])('cleans up both timers when the %s', async mode => {
+    const controller = new AbortController();
+    const result = hybridFetchBytes(JSON_CID, { signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(50);
+    worker.onCacheMiss();
+    if (mode === 'worker wins') {
+      worker.respond();
+      await result;
+    } else {
+      controller.abort();
+      await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    }
+    worker.onCacheMiss();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects corrupt early bytes and still lets the worker win', async () => {
+    globalThis.fetch.mockResolvedValueOnce(new Response('wrong'));
+    const result = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(30);
+    worker.onCacheMiss();
+    await vi.advanceTimersByTimeAsync(150);
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+    expect(worker.signal.aborted).toBe(false);
+    worker.respond();
+    expect(new TextDecoder().decode(await result)).toBe(JSON_TEXT);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('never counts a cache miss as byte progress', async () => {
+    const controller = new AbortController();
+    const result = hybridFetchBytes(JSON_CID, { signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(200);
+    worker.onCacheMiss();
+    await vi.advanceTimersByTimeAsync(2300);
+    expect(worker.signal.aborted).toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('verified race', () => {
+  it.each([
+    ['https://gateway.pinata.cloud', ''],
+    ['https://mirror.example', 'https://mirror.example'],
+  ])('allows a seven-second first byte from %s after Graph fails', async (origin, configured) => {
+    vi.useFakeTimers();
+    vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', configured);
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    const resultBytes = new TextEncoder().encode(JSON_TEXT);
+    let mirrorSignal;
+    globalThis.fetch = vi.fn(async (url, { signal }) => {
+      if (url === `${origin}/ipfs/${JSON_CID}`) {
+        mirrorSignal = signal;
+        return new Response(new ReadableStream({
+          start(controller) {
+            setTimeout(() => {
+              controller.enqueue(resultBytes);
+              controller.close();
+            }, 7000);
+          },
+        }));
+      }
+      return new Response(null, { status: url.includes('thegraph') ? 503 : 429 });
+    });
+    const result = expect(hybridFetchBytes(JSON_CID)).resolves.toEqual(resultBytes);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(mirrorSignal.aborted).toBe(false);
+    expect(globalThis.fetch.mock.calls.some(([url]) => url.startsWith('https://ipfs.io/'))).toBe(true);
+    await vi.advanceTimersByTimeAsync(4000);
+    await result;
+    expect(globalThis.fetch.mock.calls.filter(([url]) => url.startsWith(origin))).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rotates two silent primary mirrors to a healthy public gateway before the deadline', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', 'https://mirror.example');
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    const stalled = [];
+    globalThis.fetch = vi.fn(async (url, { signal }) => {
+      if (url.includes('thegraph')) return new Response(null, { status: 503 });
+      if (url.startsWith('https://ipfs.io/')) {
+        expect(stalled.some(leg => leg.aborted)).toBe(true);
+        return new Response(JSON_TEXT);
+      }
+      stalled.push(signal);
+      return new Promise(() => {});
+    });
+    const result = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(stalled.map(leg => leg.aborted)).toEqual([false, false]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(new TextDecoder().decode(await result)).toBe(JSON_TEXT);
+    expect(stalled.every(leg => leg.aborted)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['stalled', 'delayed 503'])('reaches the last public raw gateway with %s mirrors', async (mode) => {
+    // Keep module loading outside the simulated network deadline.
+    await import('@/lib/ipfs/rawGateway');
+    vi.useFakeTimers();
+    vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', 'https://mirror.example');
+    if (mode === 'stalled') getVerifiedFetch.mockReturnValue(new Promise(() => {}));
+    else getVerifiedFetch.mockResolvedValue({ disabled: true });
+    const stalled = [];
+    let peak = 0;
+    const active = new Set();
+    globalThis.fetch = vi.fn(async (url, { signal }) => {
+      active.add(signal);
+      peak = Math.max(peak, active.size);
+      signal.addEventListener('abort', () => active.delete(signal), { once: true });
+      if (mode === 'delayed 503') {
+        if (url.includes('thegraph')) return new Response(null, { status: 503 });
+        if (url === `https://mirror.example/ipfs/${FILE}` || url === `https://gateway.pinata.cloud/ipfs/${FILE}`) {
+          await new Promise(resolve => setTimeout(resolve, 7000));
+          return new Response(null, { status: 503 });
+        }
+      }
+      if (url === `https://dweb.link/ipfs/${FILE}?format=raw`) {
+        return new Response(Buffer.from(blocks[FILE], 'base64'));
+      }
+      stalled.push(signal);
+      return new Promise(() => {});
+    });
+    const result = expect(hybridFetchBytes(FILE)).resolves.toEqual(new TextEncoder().encode('hello'));
+    await Promise.all([result, vi.advanceTimersByTimeAsync(20000)]);
+    expect(peak).toBe(2);
+    expect(stalled.every(signal => signal.aborted)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps two progressing streams alive and aborts the loser', async () => {
+    vi.useFakeTimers();
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    const streams = [];
+    globalThis.fetch = vi.fn(async (_, { signal }) => new Response(new ReadableStream({
+      start(controller) { streams.push({ controller, signal }); },
+    })));
+    const result = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(400);
+    for (const char of JSON_TEXT) {
+      expect(streams).toHaveLength(2);
+      for (const { controller, signal } of streams) {
+        expect(signal.aborted).toBe(false);
+        controller.enqueue(new TextEncoder().encode(char));
+      }
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    streams[1].controller.close();
+    expect(new TextDecoder().decode(await result)).toBe(JSON_TEXT);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect(streams[0].signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps a progressing worker and ignores a late result from an expired source', async () => {
+    vi.useFakeTimers();
+    let progress;
+    let release;
+    let workerSignal;
+    getVerifiedFetch.mockResolvedValue({
+      verifiedFetch: (_, { signal, onBytes }) => new Promise(resolve => {
+        progress = onBytes;
+        workerSignal = signal;
+        release = () => resolve(new Response(JSON_TEXT));
+      }),
+    });
+    let failLate;
+    globalThis.fetch = vi.fn()
+      .mockImplementationOnce(() => new Promise((_, reject) => { failLate = reject; }))
+      .mockImplementation(() => new Promise(() => {}));
+    const result = hybridFetchBytes(JSON_CID);
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      progress();
+    }
+    expect(workerSignal.aborted).toBe(false);
+    expect(globalThis.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    failLate(new Error('late failure'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    release();
+    expect(new TextDecoder().decode(await result)).toBe(JSON_TEXT);
+    expect(globalThis.fetch.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('replaces stalled sources even after headers and reaches a later healthy gateway', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', '');
+    getVerifiedFetch.mockReturnValue(new Promise(() => {}));
+    const stalled = [];
+    globalThis.fetch = vi.fn(async (url, { signal }) => {
+      if (url === `https://dweb.link/ipfs/${JSON_CID}`) return new Response(JSON_TEXT);
+      stalled.push(signal);
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array([1])); },
+      }));
+    });
+    const result = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(stalled).toHaveLength(3);
+    expect(new TextDecoder().decode(await result)).toBe(JSON_TEXT);
+    expect(stalled.every(signal => signal.aborted)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['{"bio":"no"}', '<html>error</html>'])('ignores HTTP 200 %s while the worker is pending', async body => {
+    vi.useFakeTimers();
+    let release;
+    let workerSignal;
+    getVerifiedFetch.mockResolvedValue({
+      verifiedFetch: (_, { signal }) => new Promise(resolve => {
+        workerSignal = signal;
+        release = () => resolve(new Response(JSON_TEXT));
+      }),
+    });
+    globalThis.fetch = vi.fn(async () => new Response(body));
+    const result = hybridFetchBytes(JSON_CID);
+    await vi.advanceTimersByTimeAsync(400);
+    await vi.waitFor(() => expect(globalThis.fetch.mock.calls.length).toBeGreaterThan(1));
+    expect(workerSignal.aborted).toBe(false);
+    release();
+    expect(new TextDecoder().decode(await result)).toBe(JSON_TEXT);
+  });
+
+  it.each(['gateway.pinata.cloud', 'ipfs.io', 'dweb.link'])(
+    'recovers an 8 MiB Kubo file when only %s serves the correct file', async host => {
+      const cid = 'Qma1zn6B1fbeMSFy85hwe9om1A5BFY88p4j4BtZMpyn1VZ';
+      getVerifiedFetch.mockResolvedValue({ disabled: true });
+      const bytes = new Uint8Array(8 * 1024 * 1024).fill(42);
+      const corrupt = bytes.slice();
+      corrupt[300000] ^= 1;
+      globalThis.fetch = vi.fn(async url => {
+        if (url.includes('thegraph')) return streamed(corrupt);
+        if (url === `https://${host}/ipfs/${cid}`) return streamed(bytes);
+        return new Response('unavailable', { status: 503 });
+      });
+      const result = await hybridFetchBytes(cid, { maxBytes: bytes.length });
+      expect(Buffer.compare(result, bytes)).toBe(0);
+    },
+  );
+
+  it('verifies directory links and the final block without a worker', async () => {
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    globalThis.fetch = vi.fn(async url => {
+      const cid = new URL(url).pathname.split('/').pop();
+      return new Response(Buffer.from(blocks[cid], 'base64'));
+    });
+    expect(new TextDecoder().decode(await hybridFetchBytes(`${DIR}/hello`))).toBe('hello');
+    await expect(hybridFetchBytes(`${DIR}/other`)).rejects.toThrow();
+    globalThis.fetch = vi.fn(async () => new Response(Buffer.from(blocks[DIR], 'base64')));
+    await expect(hybridFetchBytes(`${DIR}/hello`)).rejects.toThrow(/integrity/);
+  });
+
+  it('can use a configured raw-only origin when the worker and file gateways fail', async () => {
+    vi.stubEnv('NEXT_PUBLIC_IPFS_GATEWAY', 'https://mirror.example/');
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    globalThis.fetch = vi.fn(async (url, options) => {
+      if (url === `https://mirror.example/ipfs/${FILE}?format=raw` &&
+          options.headers.Accept === 'application/vnd.ipld.raw') {
+        return new Response(Buffer.from(blocks[FILE], 'base64'));
+      }
+      return new Response('wrong');
+    });
+    expect(new TextDecoder().decode(await hybridFetchBytes(FILE))).toBe('hello');
+  });
+
+  it('verifies a CIDv1 DAG-PB root as raw blocks', async () => {
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    const root = ContentId.parse(FILE).toV1().toString();
+    globalThis.fetch = vi.fn(async () => new Response(Buffer.from(blocks[FILE], 'base64')));
+    expect(new TextDecoder().decode(await hybridFetchBytes(root))).toBe('hello');
+    expect(globalThis.fetch.mock.calls[0][0]).toContain(`/ipfs/${root}?format=raw`);
+  });
+
+  it('does not accept arbitrary HTTP bytes for CIDv1', async () => {
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    globalThis.fetch = vi.fn(async () => new Response('wrong'));
+    await expect(hybridFetchBytes('bafybeigprb5sszgq2zpupgeoddj7hvimnxdfivgwp3nennfdinxbduqoe4')).rejects.toThrow(/integrity/);
+  });
+
+  it('rejects ambiguous paths and bad limits before fetching', async () => {
+    globalThis.fetch = vi.fn();
+    for (const suffix of ['/../x', '/%2e%2e/x', '/a\\b', '/a?x', '/a#b', '//x', '/x\n', 'x']) {
+      await expect(hybridFetchBytes(CID + suffix)).rejects.toThrow(/Invalid/);
+    }
+    for (const maxBytes of [0, Infinity, -1, NaN, '5']) {
+      await expect(hybridFetchBytes(CID, { maxBytes })).rejects.toThrow(/limit/);
+    }
+    expect(getVerifiedFetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('aborts all pending legs on caller cancellation', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    getVerifiedFetch.mockResolvedValue({ disabled: true });
+    globalThis.fetch = vi.fn(() => new Promise(() => {}));
+    const result = hybridFetchBytes(CID, { signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(450);
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    expect(globalThis.fetch.mock.calls.length).toBeGreaterThan(1);
+    for (const [, { signal }] of globalThis.fetch.mock.calls) expect(signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
