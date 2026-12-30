@@ -10,6 +10,7 @@ function UsernameLink({
   username,
   hasUsername = true,
   color = 'white',
+  hoverColor = 'purple.300',
   fontSize = 'sm',
   fontWeight = 'medium',
   isTruncated = false,
@@ -34,7 +35,7 @@ function UsernameLink({
         isTruncated={isTruncated}
         maxW={maxW}
         cursor="pointer"
-        _hover={{ textDecoration: 'underline', color: 'purple.300' }}
+        _hover={{ textDecoration: 'underline', color: hoverColor }}
         transition="color 0.15s"
         onClick={(e) => e.stopPropagation()}
       >

@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({ directory: {}, retry: vi.fn(), buttons: [] }));
+vi.mock('@/hooks/useTransactionWithNotification', () => ({ useTransactionWithNotification: () => ({ executeWithNotification: vi.fn() }) }));
 vi.mock('@chakra-ui/react', async () => {
   const { mockChakra } = await import('@/test/mockChakra');
   const chakra = mockChakra(fixture.buttons);

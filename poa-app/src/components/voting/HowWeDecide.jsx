@@ -10,9 +10,9 @@ import styles from '@/components/voting/Voting.module.css';
 
 // The ballot is a small part of the voting guide heading. Keep it inline so
 // switching views doesn't wait for another image to download.
-function BallotMark() {
+export function BallotMark({ className = styles.ballotMark }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 98 60" className={styles.ballotMark} fill="white"
+    <svg aria-hidden="true" viewBox="0 0 98 60" className={className} fill="white"
       stroke="#18192b" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
       <path d="M33 62C34 27 39 8 57 8S81 29 82 62Z" />
       <g fill="#fada76">
@@ -65,7 +65,7 @@ export function BindingPrinciple({ classes, tokenLabel }) {
   return <p>Each voting group has its own rules for who can participate and how votes count.</p>;
 }
 
-function WeightBar({ classes }) {
+export function WeightBar({ classes }) {
   const seen = {};
   const segments = classes.map((cls, index) => {
     const name = cls.strategy === 'DIRECT' ? 'membership'

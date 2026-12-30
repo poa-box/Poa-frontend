@@ -8,6 +8,7 @@
 
 import { classPowerFact, proposalEligibilityFact } from '@/lib/voting/powerAdapter';
 import { ddEligibilityFact } from '@/lib/voting/ddEligibility';
+import { subjectNamesLabel } from '@/lib/accessV2/subjectNames';
 import { nowMs } from '@/util/deadlineUtils';
 
 /**
@@ -35,25 +36,22 @@ export function lifecycleVariant(p, nowMsValue) {
   return p.userHasVoted ? 'live-voted' : 'live-unvoted';
 }
 
+function liveUnrestricted(p) {
+  return p?.isOngoing && !p.isExpired && p.isHatRestricted === false && !p.restrictedHatIds?.length;
+}
+
 /**
- * Turnout inputs for a proposal. `poMembers` is the org member count fallback
- * used as the eligible denominator when the poll is unrestricted (there is no
- * cheap exact eligible count for the general case; restricted polls still fall
- * back to members, flagged approximate so copy reads "members").
- *
- * `settled` / `hasResult` exist because `p.quorum` is the org's CURRENT quorum —
- * transformProposal stamps every proposal with it, snapshot or not. See
- * turnoutCopy for why a closed poll stops being measured against it.
+ * Today's member count gives context for a live, unrestricted vote. It cannot
+ * establish eligibility at creation, role permissions, or a historical turnout.
  */
 export function turnoutInputs(p, poMembers = 0) {
   const voted = distinctVoters(p);
-  const eligible = poMembers || 0;
+  const memberEstimate = liveUnrestricted(p) &&
+    Number.isSafeInteger(poMembers) && poMembers > 0 && poMembers >= voted ? poMembers : null;
   return {
     voted,
-    eligible,
+    memberEstimate,
     quorum: Number(p?.quorum) || 0,
-    // We only ever have the member-count fallback for now → always approximate.
-    approximate: true,
     // Deliberately not the ticking lifecycle: an awaiting-finalize poll is
     // still Active, and the count ahead of it WILL apply the current quorum.
     settled: !!p && p.isOngoing !== true,
@@ -64,6 +62,21 @@ export function turnoutInputs(p, poMembers = 0) {
 /** Distinct voter count for a transformed proposal. */
 export function distinctVoters(p) {
   return Array.isArray(p?.votes) ? p.votes.length : (Number(p?.totalVotes) || 0);
+}
+
+// An unrestricted ballot still follows the organization's rules. Poll roles
+// don't apply to binding decisions. Explicit restrictions can be groups, too.
+export function voterGroupLabel({ isBinding, restricted, subjectIds, pollRoles, resolveSubjectName }) {
+  if (restricted) return subjectNamesLabel(subjectIds, resolveSubjectName) || 'Selected roles only';
+  if (isBinding) return 'Members who meet the voting rules below';
+  return subjectNamesLabel(pollRoles, resolveSubjectName) || 'Members with permission to vote in polls';
+}
+
+// Only suppress a set of empty result bars when the tally is known.
+// Missing data and a voter whose record is still indexing are not zero votes.
+export function hasEmptyTally(proposal, turnout) {
+  return !turnout.voted && !proposal.userHasVoted && proposal.tallyKnown &&
+    proposal.options?.every(option => option.percentage === 0 && Number(option.votes) === 0);
 }
 
 /**
@@ -286,79 +299,25 @@ export function voterEligibility(p, userHatIds = [], {
     : { eligible: false, reason: 'no_class_power', indeterminate: false };
 }
 
-/** Amethyst / coral palette shared across the celebration + bars. */
-export const VOTE_PALETTE = {
-  amethyst: '#9473DC',
-  amethystBright: '#B79BF0',
-  amethystSoft: 'rgba(148, 115, 220, 0.16)',
-  amethystBorder: 'rgba(148, 115, 220, 0.28)',
-  coral: '#F2836B',
-  coralSoft: 'rgba(242, 131, 107, 0.16)',
-  leaderText: '#C6B4F5',
-  // Semantic status inks (were inline hexes in ProposalCard's status chip).
-  live: '#68D391',
-  urgent: '#F6C177',
-  pass: '#68D391',
-};
-
-/** Countdown digits must not jitter as they tick, nor rag across a grid row. */
-export const TABULAR_NUMS = { fontVariantNumeric: 'tabular-nums' };
-
-/**
- * Voter roster for a poll: who voted (names, no choices — social proof without
- * pressure) and, for live polls, who the group is still waiting on. Built from
- * the leaderboard member list; when the poll is role-restricted the eligible
- * set narrows to holders of the restricted hats, which also yields an EXACT
- * turnout denominator (the meters otherwise approximate with poMembers).
- *
- * Returns { voted, waiting, eligibleCount, exact }:
- *   voted        [{ address, name }] in vote order
- *   waiting      [{ address, name }] eligible members without a recorded vote
- *   eligibleCount number — exact when leaderboard data is available
- *   exact        bool — false when the leaderboard hasn't loaded (roster hidden)
- */
+// The leaderboard is a partial, current list. Use it to fill in names, never
+// to infer who could vote or who has yet to vote.
 export function computeVoterRoster(p, leaderboardData = []) {
   const votes = p?.votes || [];
-  const members = Array.isArray(leaderboardData) ? leaderboardData : [];
-
-  const byAddress = new Map(
-    members
-      .filter((m) => m?.address)
-      .map((m) => [String(m.address).toLowerCase(), m])
-  );
-
-  const shortAddr = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : 'unknown');
-
-  const voted = votes.map((v) => {
-    const addr = String(v.voter || '').toLowerCase();
-    const member = byAddress.get(addr);
-    return {
-      address: addr,
-      name: v.voterUsername || member?.name || shortAddr(v.voter),
-    };
-  });
-  const votedSet = new Set(voted.map((v) => v.address));
-
-  if (members.length === 0) {
-    return { voted, waiting: [], eligibleCount: 0, exact: false };
+  // A feed preview can omit votes even after they were recorded.
+  const showOthers = liveUnrestricted(p) && p.tallyComplete === true;
+  if (!votes.length && !showOthers) return { voted: [] };
+  const names = new Map();
+  if (Array.isArray(leaderboardData)) {
+    for (const member of leaderboardData) {
+      if (member?.address && member.name) names.set(member.address.toLowerCase(), member.name);
+    }
   }
-
-  const restricted = p?.isHatRestricted && (p?.restrictedHatIds || []).length > 0;
-  const restrictedSet = restricted
-    ? new Set((p.restrictedHatIds || []).map(normalizeHatId))
-    : null;
-
-  const eligibleMembers = members.filter((m) => {
-    if (!restrictedSet) return true;
-    return (m.hatIds || []).map(normalizeHatId).some((h) => restrictedSet.has(h));
+  const voted = votes.map(vote => {
+    const address = String(vote.voter || '').toLowerCase();
+    const fallback = address ? `${address.slice(0, 6)}…${address.slice(-4)}` : 'unknown';
+    return { address, name: vote.voterUsername || names.get(address) || fallback };
   });
-
-  const waiting = eligibleMembers
-    .filter((m) => !votedSet.has(String(m.address).toLowerCase()))
-    .map((m) => ({ address: String(m.address).toLowerCase(), name: m.name }));
-
-  // Voters outside the eligible filter (e.g. hats revoked later) still count.
-  const eligibleCount = Math.max(eligibleMembers.length, votedSet.size);
-
-  return { voted, waiting, eligibleCount, exact: true };
+  if (!showOthers) return { voted };
+  for (const voter of voted) names.delete(voter.address);
+  return { voted, others: [...names.values()] };
 }

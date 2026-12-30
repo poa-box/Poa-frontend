@@ -1,3 +1,4 @@
+import { useTransactionWithNotification } from '@/hooks/useTransactionWithNotification';
 import React, { useEffect, useRef } from 'react';
 import {
   Box, Button, Center, Flex, Heading, HStack, Icon, Image, Link, SimpleGrid,
@@ -22,7 +23,7 @@ import QuizModal from '@/components/eduHub/QuizModal';
 import { quizReadiness } from '@/lib/education/quizReadiness';
 import { hasValidModuleReward, moduleResourceHref, moduleRewardLabel } from '@/lib/tasks/educationForm';
 
-function ModuleCard({ module, number, isCompleted, tokenLabel, onRetry, retrying, linkTarget }) {
+function ModuleCard({ executeWithNotification, module, number, isCompleted, tokenLabel, onRetry, retrying, linkTarget }) {
   const readiness = quizReadiness(module, isCompleted);
   const resourceHref = moduleResourceHref(module.link);
   const hasActions = !isCompleted || !!resourceHref;
@@ -83,7 +84,7 @@ function ModuleCard({ module, number, isCompleted, tokenLabel, onRetry, retrying
             <Text role="status" fontSize="sm" color="var(--commons-muted)" py={2}>
               {readiness === 'indexing' ? 'Preparing module' : 'Preparing quiz'}
             </Text>
-          ) : <QuizModal module={module} primary={!resourceHref} />}
+          ) : <QuizModal executeWithNotification={executeWithNotification} module={module} primary={!resourceHref} />}
         </Flex>
       )}
     </Flex>
@@ -99,6 +100,8 @@ export default function EducationHub() {
     !completedModulesRead?.complete || !Array.isArray(completedModules);
   const readError = educationModulesRead?.error || completedModulesRead?.error;
   const retrying = educationModulesRead?.loading || completedModulesRead?.loading;
+  // Indexed refresh runs after the dialog closes, so its owner stays mounted.
+  const { executeWithNotification } = useTransactionWithNotification();
   const { canCreateModule } = useEducationCreateGate();
   const { isOpen, onOpen, onClose } = useDisclosure();
   const { isActive: isTourActive } = useTour();
@@ -276,6 +279,7 @@ export default function EducationHub() {
                       <SimpleGrid columns={{ base: 1, lg: multiple ? 2 : 1 }} spacing={4}>
                         {filter.items.map(({ module, number, isCompleted }) => (
                           <ModuleCard
+                            executeWithNotification={executeWithNotification}
                             key={module.id}
                             linkTarget={targetId && module.id === targetId ? linkedHeading : undefined}
                             module={module}
@@ -299,7 +303,7 @@ export default function EducationHub() {
               {!multiple && progress}
             </Tabs>
           )}
-          {canCreateModule && <CreateModuleModal isOpen={isOpen} onClose={onClose} />}
+          {canCreateModule && <CreateModuleModal executeWithNotification={executeWithNotification} isOpen={isOpen} onClose={onClose} />}
         </Box>
       )}
     </Box>

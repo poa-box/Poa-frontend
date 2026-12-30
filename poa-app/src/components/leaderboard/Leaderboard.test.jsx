@@ -25,7 +25,7 @@ vi.mock('@chakra-ui/react', async () => {
 });
 vi.mock('@/context/ipfsContext', () => ({ useIPFScontext: () => ({}) }));
 vi.mock('@/context/POContext', () => ({ usePOContext: () => ui.context }));
-vi.mock('@/context/IdentityContext', () => ({ useIdentity: () => null }));
+vi.mock('@/context/IdentityContext', () => ({ useIdentity: () => null, useIdentities: () => new Map() }));
 vi.mock('@/hooks/useIpfsImage', () => ({ default: () => null }));
 vi.mock('@/hooks/useOrgTheme', () => ({ useOrgTheme: () => ({ pageBackground: () => 'white', onBackground: 'black' }) }));
 vi.mock('@/components/common/UserIdentity', () => ({ default: ({ usernameHint }) => <a href="#profile">{usernameHint}</a> }));
@@ -106,4 +106,12 @@ it('reports clipboard success only after write and handles denial', async () => 
   expect(ui.toast).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
   await ui.actions[0].onClick();
   expect(ui.toast).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'error' }));
+});
+
+it('uses the batched username for the details control and the member profile', () => {
+  const identity = { address: user.address, username: 'renamed' };
+  expect(render(<LeaderboardCard user={user} rank={1} batchIdentity={identity} />)).toContain('View details for renamed');
+  const details = render(<LeaderboardUserModal isOpen user={user} rank={1} identity={identity} />);
+  expect(details).toContain('renamed');
+  expect(details).not.toContain('alice');
 });

@@ -1,3 +1,5 @@
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { taskDialogProps, taskSecondaryProps } from '@/components/TaskManager/taskDialogStyles';
 /**
  * EditBudgetModal
  * Resize a project's PT cap and per-token bounty caps via TaskPerm.BUDGET.
@@ -39,7 +41,7 @@ import { useAuth } from '@/context/authState';
 import { assertTaskHostScope, memberTaskError } from '@/lib/tasks/hostScope';
 import { RefreshEvent } from '@/context/RefreshContext';
 import { getTokenByAddress } from '@/util/tokens';
-import { formatTokenAmount } from '@/util/formatToken';
+import { formatExactAmount } from '@/util/formatToken';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 
 // type(uint128).max — contract sentinel for "unlimited" bounty cap.
@@ -56,8 +58,7 @@ function toBN(value) {
 }
 
 function isUnlimited(capWei) {
-  // Anything in the top half of uint128 we treat as "unlimited" for display.
-  return toBN(capWei).gte(BigNumber.from('100000000000000000000000000000000'));
+  return toBN(capWei).eq(UNLIMITED);
 }
 
 const EditBudgetModal = ({ isOpen, onClose, project }) => {
@@ -86,21 +87,26 @@ const EditBudgetModal = ({ isOpen, onClose, project }) => {
   );
   const [saving, setSaving] = useState(false);
 
+  // Project refreshes can replace the caps array without changing the set of reads.
+  const budgetTokenKey = isOpen ? (project?.bountyCaps || []).map(bc => bc.token).sort().join(',') : '';
   React.useEffect(() => {
-    if (!isOpen || !taskService || !taskManagerContractAddress || !project?.id) return;
+    if (!isOpen) return;
+    setLiveSpent({ project: null, bounty: {} });
+    if (!taskService || !taskManagerContractAddress || !project?.id) return;
     let cancelled = false;
     (async () => {
       try {
         const projBudget = await taskService.readProjectBudget(taskManagerContractAddress, project.id);
+        if (cancelled) return;
         const bountyByToken = {};
         await Promise.all(
-          (project.bountyCaps || []).map(async (bc) => {
+          (budgetTokenKey ? budgetTokenKey.split(',') : []).map(async (token) => {
             try {
-              const b = await taskService.readBountyBudget(taskManagerContractAddress, project.id, bc.token);
-              bountyByToken[bc.token] = b.spent;
+              const b = await taskService.readBountyBudget(taskManagerContractAddress, project.id, token);
+              bountyByToken[token] = b.spent;
             } catch {
               // A failed read does not prove an unused budget.
-              bountyByToken[bc.token] = null;
+              bountyByToken[token] = null;
             }
           })
         );
@@ -114,7 +120,7 @@ const EditBudgetModal = ({ isOpen, onClose, project }) => {
     return () => {
       cancelled = true;
     };
-  }, [isOpen, taskService, taskManagerContractAddress, project?.id, project?.bountyCaps]);
+  }, [isOpen, taskService, taskManagerContractAddress, project?.id, budgetTokenKey]);
 
   // Per-token bounty cap edits keyed by token address
   const initialBountyEdits = useMemo(() => {
@@ -185,12 +191,12 @@ const EditBudgetModal = ({ isOpen, onClose, project }) => {
         continue;
       }
       if (proposed.gt(MAX_PAYOUT)) {
-        issues.push(`${tokenInfo.symbol}: exceeds contract MAX_PAYOUT — use Unlimited instead`);
+        issues.push(`${tokenInfo.symbol}: exceeds the maximum allowed amount. Choose Unlimited instead.`);
       }
       const spent = liveSpent.bounty[bc.token];
       if (spent != null && proposed.lt(spent)) {
         issues.push(
-          `${tokenInfo.symbol}: new cap (${edit.cap}) is below the amount already allocated (${formatTokenAmount(spent.toString(), decimals, 2)}). Choose a larger cap.`
+          `${tokenInfo.symbol}: new cap (${edit.cap}) is below the amount already allocated (${formatExactAmount(spent.toString(), decimals)}). Choose a larger cap.`
         );
       }
     }
@@ -296,29 +302,28 @@ const EditBudgetModal = ({ isOpen, onClose, project }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="lg">
-      <ModalOverlay />
-      <ModalContent>
+    <Modal isOpen={isOpen} onClose={onClose} size="lg" isCentered scrollBehavior="inside">
+      <ModalOverlay bg="blackAlpha.600" />
+      <ModalContent {...taskDialogProps}>
         <ModalHeader>Edit Project Budget</ModalHeader>
         <ModalCloseButton />
         <ModalBody>
           <VStack spacing={4} align="stretch">
             <Alert status="info" borderRadius="md" fontSize="sm">
               <AlertIcon />
-              Requires a role with the BUDGET permission. Project managers are NOT
-              implicitly authorized — the contract gate is strict.
+              Your role needs budget permission to change these limits, even if you manage this project.
             </Alert>
 
             <Box>
-              <Text fontSize="sm" color="gray.500">Currently spent</Text>
+              <Text fontSize="sm" color="var(--commons-muted)">Currently spent</Text>
               <Text fontWeight="600">
-                {currentSpentWei == null ? '—' : formatTokenAmount(currentSpentWei.toString())} {tokenLabel}
+                {currentSpentWei == null ? '—' : formatExactAmount(currentSpentWei.toString())} {tokenLabel}
               </Text>
             </Box>
 
             <FormControl>
               <HStack justify="space-between">
-                <FormLabel mb={0}>Share Budget Cap</FormLabel>
+                <FormLabel mb={0}>{tokenLabel} budget cap</FormLabel>
                 <Switch
                   isChecked={hasCap}
                   onChange={(e) => setHasCap(e.target.checked)}
@@ -348,7 +353,7 @@ const EditBudgetModal = ({ isOpen, onClose, project }) => {
             {(project?.bountyCaps || []).length > 0 && (
               <>
                 <Divider />
-                <Text fontWeight="600">Bounty Token Caps</Text>
+                <Text fontWeight="600">Extra reward limits</Text>
                 {project.bountyCaps.map((bc) => {
                   const tokenInfo = getTokenByAddress(bc.token);
                   const edit = bountyEdits[bc.token] || { cap: '', unlimited: false };
@@ -365,17 +370,17 @@ const EditBudgetModal = ({ isOpen, onClose, project }) => {
                           />
                         )}
                         <Text fontWeight="600">{tokenInfo.symbol}</Text>
-                        <Text fontSize="xs" color="gray.500">
-                          Spent: {liveSpent.bounty[bc.token] == null ? '—' : formatTokenAmount(
+                        <Text fontSize="xs" color="var(--commons-muted)">
+                          Spent: {liveSpent.bounty[bc.token] == null ? '—' : formatExactAmount(
                             liveSpent.bounty[bc.token].toString(),
                             tokenInfo.decimals,
-                            2,
                           )}
                         </Text>
                       </HStack>
                       <HStack>
                         <Switch
                           size="sm"
+                          aria-label={`Unlimited ${tokenInfo.symbol} budget`}
                           isChecked={edit.unlimited}
                           onChange={(e) =>
                             setBountyEdits((prev) => ({
@@ -398,7 +403,7 @@ const EditBudgetModal = ({ isOpen, onClose, project }) => {
                             min={0}
                             flex={1}
                           >
-                            <NumberInputField placeholder={`Max ${tokenInfo.symbol}`} />
+                            <NumberInputField aria-label={`${tokenInfo.symbol} spending limit`} placeholder={`Max ${tokenInfo.symbol}`} />
                           </NumberInput>
                         )}
                       </HStack>
@@ -423,19 +428,18 @@ const EditBudgetModal = ({ isOpen, onClose, project }) => {
           {pendingChanges.length > 1 && (
             <Alert status="info" borderRadius="md" fontSize="xs">
               <AlertIcon />
-              {pendingChanges.length} separate transactions — the contract has no
-              batch endpoint for cap changes, so each requires its own signature.
+              You’ll confirm each of the {pendingChanges.length} changes separately.
             </Alert>
           )}
           <HStack justify="flex-end">
-            <Button variant="ghost" mr={3} onClick={onClose} isDisabled={saving}>
+            <Button {...taskSecondaryProps} onClick={onClose} isDisabled={saving}>
               Cancel
             </Button>
             <Button
-              colorScheme="purple"
+              {...commonsPrimaryProps}
               onClick={handleSave}
               isLoading={saving}
-              loadingText={pendingChanges.length > 1 ? `Saving (${pendingChanges.length} txs)...` : 'Saving...'}
+              loadingText={pendingChanges.length > 1 ? `Saving ${pendingChanges.length} changes…` : 'Saving...'}
               isDisabled={pendingChanges.length === 0 || bountyValidation.length > 0}
             >
               Save Changes

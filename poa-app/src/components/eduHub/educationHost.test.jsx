@@ -8,21 +8,22 @@ import CreateModuleModal from '@/components/eduHub/CreateModuleModal';
 import QuizModal from '@/components/eduHub/QuizModal';
 import EducationHub from '@/components/eduHub/EducationHub';
 
-const state = vi.hoisted(() => ({ label: undefined }));
+const state = vi.hoisted(() => ({ label: undefined, runtime: vi.fn() }));
+vi.mock('@/hooks/useTransactionWithNotification', () => ({ useTransactionWithNotification: () => ({ executeWithNotification: vi.fn() }) }));
 vi.mock('@chakra-ui/react', async () => {
   const chakra = (await import('@/test/mockChakra')).mockChakra();
-  chakra.useDisclosure = () => ({ isOpen: true, onOpen() {}, onClose() {} });
+  chakra.useDisclosure = () => ({ isOpen: state.isOpen, onOpen() {}, onClose() {} });
   return chakra;
 });
 vi.mock('@chakra-ui/icons', () => ({ ArrowForwardIcon: () => null, CheckIcon: () => null }));
 vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ tokenLabel: state.label,
   orgStatus: 'ready', educationHubEnabled: true, poContextLoading: false,
   educationModules: [{ id: '1', moduleId: '1', name: 'Shared learning', payout: '1.000000000000000001',
-    question: 'How?', answers: [{ index: 0, answer: 'Together' }] }] }) }));
+    question: 'How?', answers: [{ index: 0, answer: 'Together' }, { index: 1, answer: 'Alone' }] }] }) }));
 vi.mock('@/context/authState', () => ({ useAuth: () => ({ isPasskeyUser: true, isAuthHydrated: true, accountAddress: state.accountAddress }) }));
 vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ completedModules: [], isAccountReady: true }) }));
 vi.mock('@/context/WalletContext', () => ({ useAccount: () => ({ chain: { id: 100 } }), useSwitchChain: () => ({ switchChainAsync: vi.fn() }) }));
-vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3: () => ({ education: null, executeWithNotification: vi.fn() }) }));
+vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3Services: state.runtime }));
 vi.mock('@/templateComponents/studentOrgDAO/NavBar', () => ({ default: () => null }));
 vi.mock('@/components/shared/CommunityLoadingState', () => ({ default: () => null }));
 vi.mock('@/components/shared/OrgDeadEnd', () => ({ useOrgGate: () => null }));
@@ -33,7 +34,23 @@ vi.mock('@/features/tour', () => ({ useTour: () => ({ isActive: false }) }));
 vi.mock('next/router', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 const HUB = `0x${'12'.repeat(20)}`;
-beforeEach(() => { state.label = undefined; state.accountAddress = `0x${'34'.repeat(20)}`; });
+beforeEach(() => {
+  state.runtime.mockClear().mockReturnValue({ education: null, executeWithNotification: vi.fn() });
+  state.isOpen = true;
+  state.label = undefined;
+  state.accountAddress = `0x${'34'.repeat(20)}`;
+});
+
+it('keeps signing services idle until a member opens a quiz or creates a module', () => {
+  state.isOpen = false;
+  const library = renderToStaticMarkup(<EducationHub />);
+  expect(library).toContain('Take quiz');
+  expect(state.runtime).not.toHaveBeenCalled();
+  state.isOpen = true;
+  renderToStaticMarkup(<QuizModal module={{ id: '1', name: 'Lesson', answers: [] }} />);
+  expect(state.runtime).toHaveBeenCalledTimes(1);
+});
+
 describe('actual learning UI labels and exact form rewards', () => {
   it.each([
     [{}, 'Shares'], [{ useTokenSymbol: false, symbol: 'MiXeD' }, 'Shares'],

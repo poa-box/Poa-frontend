@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import {
-  DarkMode, Modal, ModalOverlay, ModalContent, ModalHeader, ModalCloseButton,
+  LightMode, Modal, ModalOverlay, ModalContent, ModalHeader, ModalCloseButton,
 } from '@chakra-ui/react';
+import { commonsDialogProps } from '@/components/shared/commonsDialog';
 
 // Keep the title and actions visible when the keyboard shortens the viewport.
 export default function TreasuryDialog({ isOpen, onClose, title, size = 'md', busy = false, autoClose = false, children }) {
@@ -21,29 +22,14 @@ export default function TreasuryDialog({ isOpen, onClose, title, size = 'md', bu
       closeOnOverlayClick={!busy}
       closeOnEsc={!busy}
     >
-      <ModalOverlay bg="blackAlpha.700" />
-      <DarkMode>
-        <ModalContent
-          bg="gray.900"
-          color="white"
-          borderRadius="2xl"
-          mx={3}
-          my={4}
-          maxH="calc(100dvh - 2rem)"
-          overflowWrap="anywhere"
-          sx={{
-            colorScheme: 'dark',
-            'input::placeholder': { color: 'gray.400', opacity: 1 },
-            'input, select': { bg: 'whiteAlpha.50', borderColor: 'whiteAlpha.400', minW: 0 },
-            'input:hover, select:hover': { borderColor: 'purple.300' },
-            'button:focus-visible, a:focus-visible': { outline: '2px solid', outlineColor: 'purple.200', outlineOffset: '2px' },
-          }}
-        >
-          <ModalHeader pr={12} borderBottomWidth="1px" borderColor="whiteAlpha.200">{title}</ModalHeader>
-          <ModalCloseButton isDisabled={busy} />
+      <ModalOverlay bg="rgba(20, 25, 40, .45)" />
+      <LightMode>
+        <ModalContent {...commonsDialogProps}>
+          <ModalHeader py={5} pl={{ base: 4, sm: 6 }} pr={14} borderBottom="1px solid var(--commons-line)">{title}</ModalHeader>
+          <ModalCloseButton isDisabled={busy} top={3} right={3} />
           {children}
         </ModalContent>
-      </DarkMode>
+      </LightMode>
     </Modal>
   );
 }

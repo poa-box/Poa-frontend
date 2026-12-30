@@ -178,9 +178,9 @@ export default function RoleForm({ value, onChange, ctx = {}, variant = 'light',
 
   const preview = useMemo(() => {
     if (current !== 'review' || !String(form.name || '').trim()) return {};
-    if (!ctx?.authority) return { error: 'Loading this org’s roles and settings…' };
+    if (!ctx?.authority) return { loading: true, error: 'Loading this org’s roles and settings…' };
     if (reviewRoleConfiguration) return observedPreview?.key === reviewKey && !observedPreview.loading
-      ? observedPreview : { error: 'Checking the current role settings…' };
+      ? observedPreview : { loading: true, error: 'Checking the current role settings…' };
     return { error: 'Current role settings are still loading. Refresh before reviewing this proposal.' };
   }, [current, form, ctx?.authority, reviewRoleConfiguration, observedPreview, reviewKey]);
 
@@ -358,11 +358,11 @@ export default function RoleForm({ value, onChange, ctx = {}, variant = 'light',
           </FormControl>
 
           <FormControl>
-            <FormLabel color={t.label} fontSize="sm">Image</FormLabel>
+            <FormLabel color={t.label} fontSize="sm">Image URL (optional)</FormLabel>
             <Input
               value={form.imageURI}
               onChange={(e) => update({ imageURI: e.target.value })}
-              placeholder="ipfs://… (optional)"
+              placeholder="https://example.org/image.png"
               data-testid="role-form-image"
               {...t.input}
             />
@@ -918,12 +918,14 @@ export default function RoleForm({ value, onChange, ctx = {}, variant = 'light',
                 : 'First vote to create the role or group, then vote on its saved settings. No waiting for unrelated older votes.'}</Text>
             </Box>
           )}
-          {reviewError && (
+          {reviewError && (preview.loading && !currentError ? (
+            <Text role="status" fontSize="sm" color={t.help} data-testid="role-form-checking">{reviewError}</Text>
+          ) : (
             <Alert status="error" borderRadius="md" fontSize="sm" data-testid="role-form-blocked">
               <AlertIcon />
               <Box>{reviewError}<Button display="block" mt={2} size="sm" onClick={() => setReviewAttempt(value => value + 1)} data-testid="role-form-review-retry">Review again</Button></Box>
             </Alert>
-          )}
+          ))}
           {built ? (
             <>
               <Box>

@@ -30,7 +30,8 @@ vi.mock('react', () => {
 });
 vi.mock('@/context/POContext', () => ({ usePOContext: () => harness.po }));
 vi.mock('@/context/RefreshContext', () => ({ RefreshEvent: {}, useRefreshSubscription() {} }));
-vi.mock('@/lib/graphql/coreQuery', () => ({ apolloProtocolQuery: vi.fn() }));
+vi.mock('@/hooks/useUserActive', () => ({ useUserActive: () => harness.active }));
+vi.mock('@/lib/graphql/coreQuery', () => ({ createApolloProtocolQuery: options => harness.query(options) }));
 vi.mock('@/lib/voting/mountedProposalDetail', () => ({ readMountedProposalDetail: (...args) => harness.read(...args) }));
 
 function DetailProbe(props) {
@@ -46,10 +47,12 @@ beforeEach(() => {
   harness.slots = []; harness.effects = [];
   harness.po = { orgChainId: 100, orgId: 'organization-a', subgraphUrl: 'https://index-a.example' };
   harness.read = vi.fn();
+  harness.active = true; harness.query = vi.fn(() => vi.fn());
   vi.stubGlobal('fetch', () => { throw new Error('Unexpected network'); });
 });
 afterEach(() => {
   harness.slots.forEach(slot => slot.cleanup?.());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -97,4 +100,60 @@ describe('mounted public detail lifecycle', () => {
     DetailProbe(refreshed); await settle();
     expect(DetailProbe(refreshed)).toBeNull();
   });
+  it('keeps same-ballot results during polling, does not overlap slow reads, and drops failed refreshes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pending = Promise.withResolvers();
+    harness.read.mockResolvedValueOnce({ id: 'first' }).mockReturnValueOnce(pending.promise);
+    DetailProbe(props);
+    await vi.dynamicImportSettled();
+    expect(DetailProbe(props)).toEqual({ id: 'first' });
+    expect(harness.query).toHaveBeenCalledWith({ fetchPolicy: 'network-only' });
+    vi.advanceTimersByTime(15000);
+    expect(DetailProbe(props)).toEqual({ id: 'first' });
+    await vi.dynamicImportSettled();
+    vi.advanceTimersByTime(60000);
+    expect(DetailProbe(props)).toEqual({ id: 'first' });
+    expect(harness.read).toHaveBeenCalledTimes(2);
+    pending.reject(new Error('temporarily unavailable'));
+    await settle();
+    expect(DetailProbe(props)).toBeNull();
+  });
+
+  it('pauses when the tab is inactive and stops polling confirmed complete results', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const result = { detail: { data: { proposal: { value: { status: 'Executed', wasExecuted: true } } } },
+      ballots: { coverage: { status: 'complete' } }, classes: { state: 'known' } };
+    harness.active = false;
+    harness.read.mockResolvedValue(result);
+    DetailProbe(props);
+    await settle();
+    expect(harness.read).not.toHaveBeenCalled();
+    harness.active = true;
+    DetailProbe(props);
+    await vi.dynamicImportSettled();
+    expect(DetailProbe(props)).toBe(result);
+    vi.advanceTimersByTime(60000);
+    DetailProbe(props);
+    await settle();
+    expect(harness.read).toHaveBeenCalledTimes(1);
+    const changed = { ...props, poll: { ...props.poll, status: 'Cleaned' } };
+    expect(DetailProbe(changed)).toBeNull();
+    await vi.dynamicImportSettled();
+    expect(harness.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechecks incomplete totals even when the vote has ended', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    harness.read.mockResolvedValue({ detail: { data: { proposal: { value: { status: 'Ended', isValid: false } } } },
+      ballots: { coverage: { status: 'incomplete' } }, classes: { state: 'known' } });
+    DetailProbe(props);
+    await vi.dynamicImportSettled();
+    vi.advanceTimersByTime(15000);
+    DetailProbe(props);
+    await vi.dynamicImportSettled();
+    expect(harness.read).toHaveBeenCalledTimes(2);
+    DetailProbe({ ...props, isOpen: false });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countdownFigure, lifecycleVariant, turnoutInputs, leadingOption } from '@/components/voting/votingDisplay';
+import { countdownFigure, lifecycleVariant, turnoutInputs, leadingOption, voterGroupLabel } from '@/components/voting/votingDisplay';
 import { outcomeProblem, outcomeHeadline, confirmedWinningOption, turnoutCopy, PRIOR_RULES_NOTE } from '@/config/votingVocabulary';
 
 // Fixed clock — these helpers take `now` explicitly so a card can tick.
@@ -220,7 +220,7 @@ describe('turnoutInputs — settled tracks the on-chain status, not the deadline
 
   it('marks a completed proposal settled', () => {
     expect(turnoutInputs({ ...proposal, isOngoing: false }, 24)).toMatchObject({
-      voted: 1, eligible: 24, quorum: 2, settled: true, hasResult: true,
+      voted: 1, memberEstimate: null, quorum: 2, settled: true, hasResult: true,
     });
   });
 
@@ -242,4 +242,20 @@ it('only presents a single, positive provisional leader', () => {
   expect(leader(30, 30, 40)?.index).toBe(2);
   expect(leader(45, 45, 10)).toBeNull();
   expect(leader(null, null)).toBeNull();
+});
+
+describe('voter groups in ballot review and detail', () => {
+  const rules = { pollRoles: ['1', '2'], resolveSubjectName: id => ({ 1: 'Member', 2: 'Executive', 3: 'Review group' })[id] };
+
+  it('uses poll roles for regular polls only', () => {
+    expect(voterGroupLabel(rules)).toBe('Member, Executive');
+    expect(voterGroupLabel({ ...rules, isBinding: true })).not.toContain('Executive');
+    for (const pollRoles of [null, []]) expect(voterGroupLabel({ pollRoles })).not.toContain('All members');
+  });
+
+  it.each([true, false])('keeps a selected group separate from general rules (binding %s)', isBinding => {
+    const restricted = { ...rules, isBinding, restricted: true };
+    expect(voterGroupLabel({ ...restricted, subjectIds: ['3'] })).toBe('Review group');
+    expect(voterGroupLabel(restricted)).toBe('Selected roles only');
+  });
 });

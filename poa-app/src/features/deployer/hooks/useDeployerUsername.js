@@ -53,15 +53,18 @@ export function useDeployerUsername() {
   // Use unified address (works for both passkey and wallet users)
   const address = accountAddress || wagmiAddress;
 
-  // State for existing username check
-  const [existingUsername, setExistingUsername] = useState(null);
-  const [isLoadingExisting, setIsLoadingExisting] = useState(true);
-  const [existingError, setExistingError] = useState(null);
+  const [account, setAccount] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const isLoadingExisting = !!address && (account?.address !== address || account?.attempt !== attempt);
+  const existingUsername = address && !isLoadingExisting ? account?.username : null;
+  const existingError = address && !isLoadingExisting ? account?.error : null;
 
   // State for new username input
   const [inputUsername, setInputUsername] = useState('');
-  const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
-  const [availabilityError, setAvailabilityError] = useState(null);
+  // A name is available only once the check for this exact name and account
+  // has completed, including the debounce window before the request starts.
+  const [availabilityAttempt, setAvailabilityAttempt] = useState(0);
+  const [availability, setAvailability] = useState(null);
 
   // Format validation (runs synchronously)
   const formatValidation = useMemo(() => {
@@ -71,74 +74,44 @@ export function useDeployerUsername() {
     return validateUsernameFormat(inputUsername);
   }, [existingUsername, inputUsername]);
 
-  // Check if connected address already has a username on ANY chain
+  // Ignore a late response if the connected account changes during lookup.
   useEffect(() => {
-    async function checkExistingUsername() {
-      if (!address) {
-        setIsLoadingExisting(false);
-        setExistingUsername(null);
-        return;
-      }
-
-      setIsLoadingExisting(true);
-      setExistingError(null);
-
-      try {
-        const { username } = await findUsernameAcrossChains(address);
-        if (username && username.trim().length > 0) {
-          setExistingUsername(username);
-        } else {
-          setExistingUsername(null);
-        }
-      } catch (error) {
-        console.error('Error checking existing username:', error);
-        setExistingError('Unable to check username. Please try again.');
-        setExistingUsername(null);
-      } finally {
-        setIsLoadingExisting(false);
-      }
+    if (!address) {
+      setAccount(null);
+      return undefined;
     }
+    let current = true;
+    findUsernameAcrossChains(address).then(({ username }) => {
+      if (current) setAccount({ address, attempt, username: username?.trim() || null });
+    }).catch(() => {
+      if (current) setAccount({ address, attempt, error: 'Unable to check username. Please try again.' });
+    });
+    return () => { current = false; };
+  }, [address, attempt]);
 
-    checkExistingUsername();
-  }, [address]);
+  const candidate = address && !existingUsername && !isLoadingExisting && !existingError && formatValidation.isValid
+    ? inputUsername.trim().toLowerCase() : '';
+  const isCheckingAvailability = !!candidate &&
+    (availability?.name !== candidate || availability?.address !== address);
+  const availabilityError = isCheckingAvailability ? null : availability?.error;
 
-  // Check username availability (debounced)
   useEffect(() => {
-    // Skip availability check if user has existing username or format is invalid
-    if (existingUsername || !formatValidation.isValid) {
-      setAvailabilityError(null);
-      setIsCheckingAvailability(false);
-      return;
-    }
-
-    const trimmedUsername = inputUsername.trim().toLowerCase();
-    if (!trimmedUsername) {
-      return;
-    }
-
-    // Debounce the availability check (queries ALL chains in parallel)
-    const timeoutId = setTimeout(async () => {
-      setIsCheckingAvailability(true);
-      setAvailabilityError(null);
-
+    setAvailability(null);
+    if (!candidate) return undefined;
+    let current = true;
+    const timer = setTimeout(async () => {
       try {
-        const { taken, chains } = await isUsernameTakenGlobally(trimmedUsername, address);
-        if (taken) {
-          const chainList = chains.join(', ');
-          setAvailabilityError(`This username is already taken on ${chainList}`);
-        } else {
-          setAvailabilityError(null);
-        }
-      } catch (error) {
-        console.error('Error checking username availability:', error);
-        setAvailabilityError('Unable to check availability. Please try again.');
-      } finally {
-        setIsCheckingAvailability(false);
+        const { taken } = await isUsernameTakenGlobally(candidate, address);
+        if (current) setAvailability({ name: candidate, address, error: taken ? 'This username is already taken.' : null });
+      } catch {
+        if (current) setAvailability({ name: candidate, address, failed: true, error: 'Unable to check availability. Please try again.' });
       }
-    }, 500); // 500ms debounce
-
-    return () => clearTimeout(timeoutId);
-  }, [inputUsername, existingUsername, formatValidation.isValid, address]);
+    }, 500);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [candidate, address, availabilityAttempt]);
 
   // Combined validation state
   const validationState = useMemo(() => {
@@ -164,11 +137,11 @@ export function useDeployerUsername() {
 
   // Determine if username is ready for deployment
   const isReady = useMemo(() => {
-    if (isLoadingExisting) return false;
+    if (!address || isLoadingExisting) return false;
     if (existingError) return false;
     if (existingUsername) return true;
     return validationState.isValid && !validationState.isChecking;
-  }, [isLoadingExisting, existingError, existingUsername, validationState]);
+  }, [address, isLoadingExisting, existingError, existingUsername, validationState]);
 
   // The final username to use for deployment
   const finalUsername = useMemo(() => {
@@ -177,26 +150,15 @@ export function useDeployerUsername() {
     return '';
   }, [existingUsername, validationState.isValid, inputUsername]);
 
-  // Retry function for error states
+  const availabilityFailed = !!candidate && !isCheckingAvailability && !!availability?.failed;
   const retry = useCallback(() => {
-    setExistingError(null);
-    setAvailabilityError(null);
-    // Re-trigger the cross-chain check
-    if (address) {
-      setIsLoadingExisting(true);
-      findUsernameAcrossChains(address)
-        .then(({ username }) => {
-          setExistingUsername(username && username.trim().length > 0 ? username : null);
-        })
-        .catch((error) => {
-          console.error('Error retrying username check:', error);
-          setExistingError('Unable to check username. Please try again.');
-        })
-        .finally(() => {
-          setIsLoadingExisting(false);
-        });
+    if (availabilityFailed) {
+      setAvailability(null);
+      setAvailabilityAttempt(value => value + 1);
+    } else {
+      setAttempt(value => value + 1);
     }
-  }, [address]);
+  }, [availabilityFailed]);
 
   return {
     // Existing username state
@@ -210,6 +172,7 @@ export function useDeployerUsername() {
 
     // Validation state
     validationState,
+    availabilityFailed,
 
     // Ready state
     isReady,

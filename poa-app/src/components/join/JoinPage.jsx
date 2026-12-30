@@ -205,7 +205,7 @@ export default function JoinPage() {
       ) : !signupUnavailable && (
         <SolidarityOnboardingModal variant="join" needsVouch={accountBeforeVouch} isOpen={createAccount.isOpen} onClose={createAccount.onClose} onSuccess={() => { createAccount.onClose(); refetch(); }} />
       )}
-      <SignupModal isOpen={username.isOpen} onClose={username.onClose} />
+      <SignupModal executeWithNotification={executeWithNotification} isOpen={username.isOpen} onClose={username.onClose} />
     </>
   );
 }

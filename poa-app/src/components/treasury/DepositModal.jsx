@@ -14,6 +14,7 @@ import {
   Link,
 } from '@chakra-ui/react';
 import DepositStatus from '@/components/treasury/DepositStatus';
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import TreasuryDialog from '@/components/treasury/TreasuryDialog';
 import PulseLoader from "@/components/shared/PulseLoader";
 import { FiAward, FiBriefcase, FiCheck, FiChevronRight } from 'react-icons/fi';
@@ -170,7 +171,7 @@ const DepositModal = ({
 
   return (
     <TreasuryDialog isOpen={isOpen} onClose={onClose} busy={isLoading} autoClose={step === 'success'} title={selected ? `Deposit to ${selected.title}` : 'Where should the money go?'}>
-      <ModalBody py={6}>
+      <ModalBody py={5} px={{ base: 4, sm: 6 }}>
         {!selected ? (
           <VStack spacing={3} align="stretch">
             {choices.map(({ id, title, description, icon: Icon }, index) => (
@@ -185,21 +186,22 @@ const DepositModal = ({
                 gap={3}
                 textAlign="left"
                 whiteSpace="normal"
-                borderRadius="xl"
-                borderColor="whiteAlpha.300"
-                bg="whiteAlpha.50"
-                _hover={{ bg: 'whiteAlpha.100', borderColor: 'purple.300' }}
+                borderRadius="lg"
+                borderColor="var(--commons-line)"
+                color="var(--commons-ink)"
+                _hover={{ bg: 'blue.50', borderColor: 'var(--commons-link)' }}
+                _focusVisible={{ borderColor: 'var(--commons-link)' }}
               >
-                <Box as="span" p={2} bg="purple.900" color="purple.100" borderRadius="lg">
+                <Box as="span" color="var(--commons-violet)">
                   <Icon size={22} aria-hidden />
                 </Box>
                 <Box as="span" flex="1">
                   {title}
-                  <Text as="span" display="block" mt={1} color="gray.300" fontSize="sm" fontWeight="normal" lineHeight="short">
+                  <Text as="span" display="block" mt={1} color="var(--commons-muted)" fontSize="sm" fontWeight="normal" lineHeight="short">
                     {description}
                   </Text>
                 </Box>
-                <FiChevronRight aria-hidden />
+                <FiChevronRight aria-hidden color="var(--commons-link)" />
               </Button>
             ))}
           </VStack>
@@ -209,7 +211,7 @@ const DepositModal = ({
               w="64px"
               h="64px"
               borderRadius="full"
-              bg="green.500"
+              bg="green.700"
               display="flex"
               alignItems="center"
               justifyContent="center"
@@ -219,19 +221,19 @@ const DepositModal = ({
             <Text fontSize="xl" fontWeight="bold">
               Deposit complete
             </Text>
-            <Text color="gray.400" textAlign="center">
+            <Text color="var(--commons-muted)" textAlign="center">
               {amount} {selectedToken?.symbol} has been deposited to {depositLabel}.
             </Text>
           </VStack>
         ) : step === 'approving' || step === 'depositing' ? (
           <VStack role="status" spacing={4} py={8}>
-            <PulseLoader size="xl" color="purple.400" />
+            <PulseLoader size="xl" color="var(--commons-violet)" />
             <Text fontSize="lg" fontWeight="bold">
               {step === 'approving'
                 ? `Approving ${selectedToken?.symbol}...`
                 : `Depositing ${amount} ${selectedToken?.symbol}...`}
             </Text>
-            <Text color="gray.400" textAlign="center" fontSize="sm">
+            <Text color="var(--commons-muted)" textAlign="center" fontSize="sm">
               Confirm the request when prompted.
             </Text>
           </VStack>
@@ -242,20 +244,19 @@ const DepositModal = ({
                 w="100%"
                 p={3}
                 borderRadius="md"
-                bg="rgba(148, 115, 220, 0.12)"
-                border="1px solid rgba(148, 115, 220, 0.3)"
+                bg="blue.50"
                 data-testid="fund-bounties-disclosure"
               >
-                <Text fontSize="sm" color="gray.200">
+                <Text fontSize="sm" color="var(--commons-ink)">
                   This sends <strong>your own funds</strong> to {depositLabel}.
                 </Text>
                 {proposeMoveHref && (
-                  <Text fontSize="sm" color="gray.300" mt={1}>
+                  <Text fontSize="sm" color="var(--commons-muted)" mt={1}>
                     <Link
                       as={NextLink}
                       href={proposeMoveHref}
                       prefetch={false}
-                      color="purple.200"
+                      color="var(--commons-link)"
                       fontWeight="medium"
                       data-testid="fund-bounties-propose-link"
                     >
@@ -267,7 +268,7 @@ const DepositModal = ({
             )}
             {/* Token selector */}
             <Box w="100%">
-              <Text as="label" htmlFor="deposit-asset" display="block" mb={2} fontSize="sm" fontWeight="medium" color="gray.300">
+              <Text as="label" htmlFor="deposit-asset" display="block" mb={2} fontSize="sm" fontWeight="600" color="var(--commons-ink)">
                 Asset
               </Text>
               <Select
@@ -278,7 +279,7 @@ const DepositModal = ({
                 onChange={handleTokenChange}
               >
                 {tokens.map(token => (
-                  <option key={token.address} value={token.address} style={{ background: '#1a1a2e' }}>
+                  <option key={token.address} value={token.address}>
                     {token.symbol} · {token.name}
                   </option>
                 ))}
@@ -288,18 +289,18 @@ const DepositModal = ({
             {/* Amount input */}
             <Box w="100%">
               <HStack justify="space-between" flexWrap="wrap" mb={2}>
-                <Text as="label" htmlFor="deposit-amount" fontSize="sm" fontWeight="medium" color="gray.300">
+                <Text as="label" htmlFor="deposit-amount" fontSize="sm" fontWeight="600" color="var(--commons-ink)">
                   Amount
                 </Text>
                 {selectedToken && (
                   <HStack spacing={1}>
-                    <Text fontSize="xs" color="gray.400">
+                    <Text fontSize="xs" color="var(--commons-muted)">
                       {funds.balance != null ? `Balance: ${formatExactAmount(funds.balance, selectedToken.decimals)}` : funds.loading ? 'Checking balance…' : ''}
                     </Text>
                     <Button
                       size="xs"
                       variant="ghost"
-                      colorScheme="purple"
+                      color="var(--commons-link)" minH="36px"
                       onClick={() => setAmount(formatExactAmount(funds.balance, selectedToken.decimals))}
                       isDisabled={!funds.balance || funds.balance === '0'}
                     >
@@ -321,7 +322,7 @@ const DepositModal = ({
                 />
                 {selectedToken && (
                   <InputRightElement w="auto" pr={3} pointerEvents="none">
-                    <Text fontSize="sm" color="gray.400" fontWeight="medium">
+                    <Text fontSize="sm" color="var(--commons-muted)" fontWeight="medium">
                       {selectedToken.symbol}
                     </Text>
                   </InputRightElement>
@@ -335,15 +336,15 @@ const DepositModal = ({
       </ModalBody>
 
       {step === 'form' && (
-        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
+        <ModalFooter borderTop="1px solid" borderColor="var(--commons-line)" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
           {selected && (
-            <Button variant="ghost" color="gray.200" mr="auto" onClick={goBack}>Back</Button>
+            <Button variant="ghost" minH="44px" px={{ base: 2, sm: 4 }} color="var(--commons-muted)" mr="auto" onClick={goBack}>Back</Button>
           )}
-          <Button variant="ghost" color="gray.200" onClick={onClose} isDisabled={isLoading}>
+          <Button variant="ghost" minH="44px" px={{ base: 2, sm: 4 }} color="var(--commons-muted)" onClick={onClose} isDisabled={isLoading}>
             Cancel
           </Button>
           {selected && (
-            <Button colorScheme="purple" onClick={handleDeposit} isDisabled={!canDeposit} isLoading={isLoading}>
+            <Button {...commonsPrimaryProps} onClick={handleDeposit} isDisabled={!canDeposit} isLoading={isLoading}>
               Deposit
             </Button>
           )}

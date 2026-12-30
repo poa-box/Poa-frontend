@@ -27,6 +27,7 @@ import {
   InputGroup,
   InputRightElement,
 } from '@chakra-ui/react';
+import { commonsDialogProps, commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import { useAuth } from '@/context/authState';
 import { parseDecimalAmountToRaw } from '@poa-box/core/amounts';
 import { formatExactAmount } from '@/util/formatToken';
@@ -147,17 +148,17 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} size="md" isCentered
       closeOnOverlayClick={step === 'form'} closeOnEsc={step !== 'sending'} scrollBehavior="inside">
-      <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent bg="gray.900" borderRadius="2xl">
-        <ModalHeader color="white">
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
+      <ModalContent {...commonsDialogProps} overflow="hidden">
+        <ModalHeader bg="#e6f8f3" pr={14}>
           Send {token.symbol}
           <Badge ml={2} colorScheme={token.chainId === 42161 ? 'blue' : 'green'} fontSize="xs">
             {token.chainName}
           </Badge>
         </ModalHeader>
-        {step === 'form' && <ModalCloseButton color="white" />}
+        {step === 'form' && <ModalCloseButton />}
 
-        <ModalBody>
+        <ModalBody py={5}>
           <VStack spacing={4}>
             {step === 'form' && !hasGas && (
               <Alert status="warning" borderRadius="md" fontSize="sm">
@@ -167,7 +168,7 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
             )}
 
             {pending && step === 'form' && (
-              <Text role="status" color="gray.300" fontSize="sm">Still waiting for your earlier transfer. Check its status before sending again.</Text>
+              <Text role="status" color="var(--commons-muted)" fontSize="sm">Still waiting for your earlier transfer. Check its status before sending again.</Text>
             )}
 
             {error && (
@@ -178,7 +179,7 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
             )}
 
             <VStack align="stretch" spacing={1} w="100%">
-              <Text as="label" htmlFor="transfer-recipient" fontSize="xs" color="gray.300">Recipient address</Text>
+              <Text as="label" htmlFor="transfer-recipient" fontSize="sm" color="var(--commons-ink)">Recipient address</Text>
               <Input id="transfer-recipient"
                 value={recipient}
                 onChange={(e) => setRecipient(e.target.value)}
@@ -192,8 +193,8 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
 
             <VStack align="stretch" spacing={1} w="100%">
               <HStack justify="space-between" flexWrap="wrap">
-                <Text as="label" htmlFor="transfer-amount" fontSize="xs" color="gray.300">Amount</Text>
-                {step === 'form' && <Text fontSize="xs" color="gray.400">
+                <Text as="label" htmlFor="transfer-amount" fontSize="sm" color="var(--commons-ink)">Amount</Text>
+                {step === 'form' && <Text fontSize="xs" color="var(--commons-muted)">
                   Balance: {displayBalance} {token.symbol}
                 </Text>}
               </HStack>
@@ -215,7 +216,7 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
                 </InputRightElement>
               </InputGroup>
               {step === 'form' && parsedAmount > balanceBigInt && (
-                <Text fontSize="xs" color="red.400">Exceeds balance</Text>
+                <Text fontSize="xs" color="red.700">Exceeds balance</Text>
               )}
             </VStack>
 
@@ -223,9 +224,9 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
               <VStack spacing={2} role="status">
                 <HStack spacing={2}>
                   <Spinner size="sm" color="purple.400" />
-                  <Text fontSize="sm" color="gray.300">Waiting for confirmation…</Text>
+                  <Text fontSize="sm" color="var(--commons-muted)">Waiting for confirmation…</Text>
                 </HStack>
-                <Text fontSize="sm" color="gray.400">
+                <Text fontSize="sm" color="var(--commons-muted)">
                   Closing won’t cancel a submitted transfer. Check its status before trying again.
                 </Text>
               </VStack>
@@ -242,16 +243,16 @@ function TransferModal({ isOpen, onClose, token, accountAddress, nativeBalance, 
 
         <ModalFooter>
           {step === 'sending' ? (
-            <Button variant="ghost" color="gray.300" onClick={onClose}>Stop waiting</Button>
+            <Button variant="ghost" color="var(--commons-muted)" onClick={onClose}>Stop waiting</Button>
           ) : step === 'success' ? (
-            <Button colorScheme="purple" onClick={handleClose}>Done</Button>
+            <Button {...commonsPrimaryProps} onClick={handleClose}>Done</Button>
           ) : (
             <>
-              <Button variant="ghost" color="gray.400" mr={3} onClick={handleClose}>
+              <Button variant="ghost" color="var(--commons-muted)" mr={3} onClick={handleClose}>
                 Cancel
               </Button>
               <Button
-                colorScheme="purple"
+                {...commonsPrimaryProps}
                 onClick={handleSend}
                 isDisabled={!canSend}
               >

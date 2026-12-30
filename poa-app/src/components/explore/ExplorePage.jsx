@@ -1,3 +1,4 @@
+import { useTransactionWithNotification } from '@/hooks/useTransactionWithNotification';
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -190,6 +191,8 @@ export default function ExplorePage() {
   const [selectedOrg, setSelectedOrg] = useState(null);
   const [mounted, setMounted] = useState(false);
   const { isOpen, onOpen, onClose } = useDisclosure();
+  // Indexed refresh runs after the dialog closes, so its owner stays mounted.
+  const { executeWithNotification } = useTransactionWithNotification();
   const signup = useDisclosure();
   const { isOpen: isSignInOpen, onOpen: onSignInOpen, onClose: onSignInClose } = useDisclosure();
 
@@ -234,7 +237,7 @@ export default function ExplorePage() {
           mounted={mounted} isAuthHydrated={isAuthHydrated} isPasskeyUser={isPasskeyUser} isConnected={isConnected}
           isAuthenticated={isAuthenticated} accountMenuItem={getAccountMenuItem()} onSignInOpen={onSignInOpen}
         />
-        {signup.isOpen && <SignupModal isOpen onClose={signup.onClose} />}
+        {signup.isOpen && <SignupModal executeWithNotification={executeWithNotification} isOpen onClose={signup.onClose} />}
         <SignInModal isOpen={isSignInOpen} onClose={onSignInClose} />
 
         <Container as="main" maxW="1160px" px={{ base: 5, md: 8 }} pt={{ base: 24, md: 28 }} pb={{ base: 12, md: 20 }}>

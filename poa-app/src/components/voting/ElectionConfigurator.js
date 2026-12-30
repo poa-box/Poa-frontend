@@ -2,7 +2,7 @@ import { ACTION_REASON } from '@poa-box/core/authority/lifecycle';
 /**
  * ElectionConfigurator
  * Template-style election configuration component with guided flow.
- * Select Role -> Select Incumbents at Stake -> Add Candidates -> Preview.
+ * Select Role -> Select Incumbents at Stake -> Add candidates -> Preview.
  *
  * Key concept: a hat (e.g. "Executive") may be held by many people with
  * different actual roles (VP, Treasurer, etc.). The user picks which specific
@@ -38,7 +38,7 @@ import {
 } from 'react-icons/fi';
 import { AddIcon, DeleteIcon } from '@chakra-ui/icons';
 import { utils, constants as ethersConstants } from 'ethers';
-import { inputStyles } from '@/components/shared/glassStyles';
+import { commonsChoiceGroupStyles } from '@/components/shared/commonsDialog';
 import { applyAutoCopy } from '@/components/voting/create/autoCopy';
 import { usePOContext } from '@/context/POContext';
 
@@ -86,42 +86,29 @@ function holderAddressKey(holders) {
  * Role card for step 1 selection
  */
 const RoleCard = ({ role, holderCount, holderNames, holdersKnown = true, onClick }) => (
-  <Box
-    p={4}
-    borderRadius="md"
-    cursor="pointer"
-    bg="whiteAlpha.50"
-    border="1px solid rgba(148, 115, 220, 0.2)"
-    onClick={onClick}
-    _hover={{
-      borderColor: 'purple.400',
-      bg: 'whiteAlpha.100',
-    }}
-    transition="background 0.2s, border-color 0.2s"
+  <HStack
+    as="button" type="button" textAlign="left" px={2} py={3} minH="48px"
+    borderBottom="1px solid" borderColor="var(--commons-line)" onClick={onClick}
+    _hover={{ bg: 'blue.50' }}
   >
-    <HStack justify="space-between">
-      <VStack align="start" spacing={0}>
-        <Text fontSize="sm" fontWeight="bold" color="white">
-          {role.name}
+    <Box as="span" minW={0} flex={1}>
+      <Text as="span" display="block" fontSize="sm" fontWeight="600">{role.name}</Text>
+      {holdersKnown && (
+        <Text as="span" fontSize="13px" color="var(--commons-muted)">
+          {holderCount === 0 ? 'Nobody holds it yet'
+            : holderCount === 1 ? 'Held by ' + holderNames[0] : holderCount + ' people hold it'}
         </Text>
-        <Text fontSize="xs" color="gray.400">
-          {!holdersKnown
-            ? 'Couldn’t load who holds it'
-            : holderCount === 0
-            ? 'Nobody holds it yet'
-            : holderCount === 1
-            ? `Held by ${holderNames[0]}`
-            : `${holderCount} people hold it`}
-        </Text>
-      </VStack>
-      <Icon as={FiChevronRight} color="gray.400" />
-    </HStack>
-  </Box>
+      )}
+    </Box>
+    <Icon as={FiChevronRight} color="var(--commons-link)" aria-hidden />
+  </HStack>
 );
 
 /**
  * Main ElectionConfigurator component
  */
+const EMPTY_HOLDERS = [];
+
 const ElectionConfigurator = ({
   proposal,
   onChange,
@@ -133,6 +120,7 @@ const ElectionConfigurator = ({
   // in `leaderboardData`. Absent on a legacy org, where every path below is byte-identical.
   resolveHolders = null,
   holdersReady = undefined,
+  holdersLoading = false,
   removalPreflights = [],
 }) => {
   const [step, setStep] = useState(proposal.electionRoleId ? 2 : 1);
@@ -148,7 +136,7 @@ const ElectionConfigurator = ({
   const { poContextLoading } = usePOContext();
   const rolesResolved = allRoles.length > 0;
   const holdersResolved = holdersReady !== undefined ? Boolean(holdersReady) : leaderboardData.length > 0;
-  const orgDataLoading = poContextLoading && (!rolesResolved || !holdersResolved);
+  const orgDataLoading = (proposal.electionRoleId && holdersLoading) || (poContextLoading && (!rolesResolved || !holdersResolved));
 
   // The one place "who holds this role?" is answered — the authority's roster when the modal
   // supplies one, the legacy hat lists otherwise.
@@ -170,7 +158,7 @@ const ElectionConfigurator = ({
   // All holders of the selected hat (for display / selection). The persisted
   // snapshot only covers the window before leaderboardData arrives (e.g. a
   // draft restored straight into step 2).
-  const allHolders = holdersResolved ? liveHolders : (proposal.electionCurrentHolders || []);
+  const allHolders = holdersResolved ? liveHolders : (proposal.electionCurrentHolders || EMPTY_HOLDERS);
 
   // Write the live holders back through so the draft, the incumbent picker and
   // the submit-time fall-through all agree with what is on screen.
@@ -187,7 +175,7 @@ const ElectionConfigurator = ({
   ]);
 
   // Only the incumbents the user selected to be at stake
-  const selectedIncumbents = proposal.electionSelectedIncumbents || [];
+  const selectedIncumbents = proposal.electionSelectedIncumbents || EMPTY_HOLDERS;
 
   // Drop selected incumbents who are no longer holders. The checkbox list is
   // rendered from the live holders, so someone who leaves the role mid-session
@@ -325,14 +313,7 @@ const ElectionConfigurator = ({
       setSearchQuery('');
       setConfirmRoleChange(false);
     },
-    [
-      onChange,
-      leaderboardData,
-      proposal.name,
-      proposal.autoTitle,
-      proposal.description,
-      proposal.autoDescription,
-    ]
+    [onChange, holdersOf, proposal]
   );
 
   // Toggle an incumbent's selection (whose hat is at stake)
@@ -375,7 +356,7 @@ const ElectionConfigurator = ({
       onChange(update);
       setSearchQuery('');
     },
-    [onChange, proposal.electionCandidates, proposal.description, proposal.autoDescription]
+    [onChange, proposal]
   );
 
   // Handle manual candidate entry
@@ -405,14 +386,7 @@ const ElectionConfigurator = ({
     onChange(update);
     setManualName('');
     setManualAddress('');
-  }, [
-    manualName,
-    manualAddress,
-    onChange,
-    proposal.electionCandidates,
-    proposal.description,
-    proposal.autoDescription,
-  ]);
+  }, [manualName, manualAddress, onChange, proposal]);
 
   // Handle removing a candidate
   const handleRemoveCandidate = useCallback(
@@ -428,7 +402,7 @@ const ElectionConfigurator = ({
       };
       onChange(update);
     },
-    [onChange, proposal.electionCandidates, proposal.description, proposal.autoDescription]
+    [onChange, proposal]
   );
 
   // Everything the member has configured under the current role, in the order
@@ -466,14 +440,7 @@ const ElectionConfigurator = ({
       ...applyAutoCopy(proposal, { title: '', description: '' }),
     };
     onChange(updates);
-  }, [
-    step,
-    onChange,
-    proposal.name,
-    proposal.autoTitle,
-    proposal.description,
-    proposal.autoDescription,
-  ]);
+  }, [step, onChange, proposal]);
 
   // First press arms the confirmation when there is configuration to discard.
   const handleChangeRoleClick = useCallback(() => {
@@ -489,24 +456,24 @@ const ElectionConfigurator = ({
       {/* Step 1: Select Role */}
       {step === 1 && (
         <>
-          <Text fontSize="sm" color="gray.300" fontWeight="medium">
-            Select the role you are holding an election for.
+          <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium">
+            Which role is up for election?
           </Text>
 
           {/* Don't offer a role grid built from half-loaded org data — picking
               a role then reads back zero holders and the election silently
               revokes nothing. */}
           {orgDataLoading && (
-            <HStack spacing={3} py={8} justify="center">
-              <Spinner size="sm" color="purple.300" />
-              <Text fontSize="sm" color="gray.400">
+            <HStack role="status" spacing={3} py={8} justify="center">
+              <Spinner size="sm" color="var(--commons-violet)" />
+              <Text fontSize="sm" color="var(--commons-muted)">
                 Loading this organization&apos;s roles and members...
               </Text>
             </HStack>
           )}
 
           {!orgDataLoading && rolesResolved && (
-            <SimpleGrid columns={2} spacing={3}>
+            <SimpleGrid columns={{ base: 1, sm: 2 }} spacingX={4} spacingY={0}>
               {allRoles.map((role) => {
                 const holders = holdersOf(role.hatId);
                 return (
@@ -524,7 +491,7 @@ const ElectionConfigurator = ({
           )}
 
           {!orgDataLoading && !rolesResolved && (
-            <Text fontSize="sm" color="gray.500">
+            <Text fontSize="sm" color="var(--commons-muted)">
               No roles available in this organization.
             </Text>
           )}
@@ -535,13 +502,12 @@ const ElectionConfigurator = ({
             <Alert
               status="warning"
               borderRadius="md"
-              bg="rgba(236, 201, 75, 0.15)"
+              bg="orange.50"
             >
-              <AlertIcon color="yellow.300" />
-              <Text fontSize="sm" color="yellow.200">
-                Could not load this organization&apos;s members, so current role
-                holders are unknown. You can still add candidates by wallet
-                address, but no incumbent can be put at stake.
+              <AlertIcon color="orange.700" />
+              <Text fontSize="sm" color="orange.900">
+                Current role holders are unavailable. You can still add candidates by address,
+                but this election won’t remove anyone from a role.
               </Text>
             </Alert>
           )}
@@ -556,10 +522,10 @@ const ElectionConfigurator = ({
               is labelled, iconed and confirmed differently. */}
           <HStack justify="space-between" align="center">
             <HStack spacing={2}>
-              <Text fontSize="xs" color="gray.500" textTransform="uppercase" letterSpacing="wide">
+              <Text fontSize="xs" color="var(--commons-muted)">
                 Role
               </Text>
-              <Text fontSize="sm" color="white" fontWeight="bold">
+              <Text fontSize="sm" color="var(--commons-ink)" fontWeight="bold">
                 {/* A restored draft can land here before allRoles resolves —
                     don't imply the role vanished. */}
                 {selectedRoleName || (rolesResolved ? 'Unknown role' : 'Loading...')}
@@ -567,12 +533,12 @@ const ElectionConfigurator = ({
             </HStack>
             {!confirmRoleChange && (
               <Button
-                size="xs"
+                size="sm"
                 variant="ghost"
                 leftIcon={<FiRepeat />}
                 onClick={handleChangeRoleClick}
-                color="gray.400"
-                _hover={{ color: 'white' }}
+                color="var(--commons-muted)"
+                _hover={{ color: 'var(--commons-link)' }}
               >
                 Change role
               </Button>
@@ -583,11 +549,11 @@ const ElectionConfigurator = ({
             <Alert
               status="warning"
               borderRadius="md"
-              bg="rgba(236, 201, 75, 0.15)"
+              bg="orange.50"
             >
-              <AlertIcon color="yellow.300" />
+              <AlertIcon color="orange.700" />
               <VStack align="stretch" spacing={2} flex="1">
-                <Text fontSize="sm" color="yellow.200">
+                <Text fontSize="sm" color="orange.900">
                   Changing roles restarts the election and discards{' '}
                   {workAtRisk.join(', ')}. Your own title and description stay.
                 </Text>
@@ -598,7 +564,7 @@ const ElectionConfigurator = ({
                   <Button
                     size="xs"
                     variant="ghost"
-                    color="gray.300"
+                    color="var(--commons-ink)"
                     onClick={() => setConfirmRoleChange(false)}
                   >
                     Keep this role
@@ -615,12 +581,12 @@ const ElectionConfigurator = ({
             <HStack
               spacing={3}
               p={3}
-              bg="whiteAlpha.50"
+              bg="gray.50"
               borderRadius="md"
-              border="1px solid rgba(148, 115, 220, 0.2)"
+              border="1px solid var(--commons-line)"
             >
-              <Spinner size="sm" color="purple.300" />
-              <Text fontSize="sm" color="gray.400">
+              <Spinner size="sm" color="var(--commons-violet)" />
+              <Text fontSize="sm" color="var(--commons-muted)">
                 Loading who currently holds {selectedRoleName || 'this role'}...
               </Text>
             </HStack>
@@ -631,65 +597,42 @@ const ElectionConfigurator = ({
             <Alert
               status="warning"
               borderRadius="md"
-              bg="rgba(236, 201, 75, 0.15)"
+              bg="orange.50"
             >
-              <AlertIcon color="yellow.300" />
-              <Text fontSize="sm" color="yellow.200">
-                Could not load current holders of {selectedRoleName || 'this role'}.
-                No incumbent can be put at stake — the winner will simply be
-                added to the role. Close and reopen this modal to try again.
+              <AlertIcon color="orange.700" />
+              <Text fontSize="sm" color="orange.900">
+                Current role holders are unavailable. The winner can join {selectedRoleName || 'this role'},
+                but everyone else keeps it. Reopen this vote to try loading the list again.
               </Text>
             </Alert>
           )}
 
           {/* Incumbent Selection — pick which holders' hats are at stake */}
           {holdersResolved && allHolders.length > 0 && (
-            <Box
-              p={3}
-              bg="whiteAlpha.50"
-              borderRadius="md"
-              border="1px solid rgba(148, 115, 220, 0.3)"
-            >
-              <Text fontSize="sm" color="gray.300" fontWeight="medium" mb={1}>
-                Select who is up for election
+            <Box>
+              <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium" mb={1}>
+                Whose role is at stake?
               </Text>
-              <Text fontSize="xs" color="gray.500" mb={3}>
-                Only the people you tick lose the role if they don&apos;t win.
-                Everyone else keeps it.
+              <Text fontSize="xs" color="var(--commons-muted)" mb={3}>
+                Selected members lose the role unless they win. Everyone else keeps it.
               </Text>
-              <VStack spacing={2} align="stretch">
+              <VStack spacing={2} align="stretch" sx={commonsChoiceGroupStyles}>
                 {allHolders.map((holder) => {
                   const checked = selectedIncumbents.some(
                     h => h.address.toLowerCase() === holder.address.toLowerCase()
                   );
                   return (
-                    <HStack
+                    <Checkbox
                       key={holder.address}
-                      spacing={3}
-                      p={2}
-                      bg={checked ? 'rgba(148, 115, 220, 0.15)' : 'whiteAlpha.50'}
-                      borderRadius="md"
-                      cursor="pointer"
-                      onClick={() => handleToggleIncumbent(holder)}
-                      _hover={{ bg: checked ? 'rgba(148, 115, 220, 0.2)' : 'whiteAlpha.100' }}
-                      transition="background 0.15s"
+                      spacing={3} colorScheme="purple"
+                      isChecked={checked}
+                      onChange={() => handleToggleIncumbent(holder)}
                     >
-                      <Checkbox
-                        isChecked={checked}
-                        onChange={() => handleToggleIncumbent(holder)}
-                        colorScheme="purple"
-                        size="sm"
-                      />
-                      <Badge colorScheme="purple" variant="subtle" fontSize="xs">
-                        Holder
-                      </Badge>
-                      <Text fontSize="sm" color="white">
-                        {holder.name}
+                      <Text as="span" fontSize="sm">{holder.name}</Text>
+                      <Text as="span" ml={2} fontSize="xs" color="var(--commons-muted)">
+                        {holder.address.slice(0, 6)}…{holder.address.slice(-4)}
                       </Text>
-                      <Text fontSize="xs" color="gray.400">
-                        {holder.address.slice(0, 6)}...{holder.address.slice(-4)}
-                      </Text>
-                    </HStack>
+                    </Checkbox>
                   );
                 })}
               </VStack>
@@ -701,10 +644,10 @@ const ElectionConfigurator = ({
             <Alert
               status="info"
               borderRadius="md"
-              bg="rgba(66, 153, 225, 0.15)"
+              bg="blue.50"
             >
-              <AlertIcon color="blue.300" />
-              <Text fontSize="sm" color="gray.300">
+              <AlertIcon color="var(--commons-link)" />
+              <Text fontSize="sm" color="var(--commons-ink)">
                 No one currently holds this role. The winner is added to it.
               </Text>
             </Alert>
@@ -715,10 +658,10 @@ const ElectionConfigurator = ({
             <Alert
               status="warning"
               borderRadius="md"
-              bg="rgba(236, 201, 75, 0.15)"
+              bg="orange.50"
             >
-              <AlertIcon color="yellow.300" />
-              <Text fontSize="sm" color="yellow.200">
+              <AlertIcon color="orange.700" />
+              <Text fontSize="sm" color="orange.900">
                 {selectedIncumbents.length === 1
                   ? `${selectedIncumbents[0].name} will lose ${selectedRoleName} if they don't win`
                   : `${selectedIncumbents.length} selected holders will lose ${selectedRoleName} if they don't win`}
@@ -738,28 +681,21 @@ const ElectionConfigurator = ({
 
           {/* Fallback Role for Losers — only show when incumbents are selected */}
           {selectedIncumbents.length > 0 && fallbackRoleOptions.length > 0 && (
-            <Box
-              p={3}
-              bg="rgba(66, 153, 225, 0.08)"
-              borderRadius="md"
-              border="1px solid rgba(66, 153, 225, 0.2)"
-            >
-              <Text fontSize="sm" color="gray.300" fontWeight="medium" mb={1}>
-                Fallback role for losers (optional)
+            <Box>
+              <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium" mb={1}>
+                Replacement role (optional)
               </Text>
-              <Text fontSize="xs" color="gray.500" mb={2}>
-                Losing incumbents will be granted this role instead of being
-                removed entirely.
+              <Text fontSize="xs" color="var(--commons-muted)" mb={2}>
+                Selected members who don’t win receive this role instead.
               </Text>
               <Select
-                placeholder="None — they simply leave the role"
+                aria-label="Replacement role" placeholder="None — they simply leave the role"
                 value={proposal.electionFallbackRoleId || ''}
                 onChange={handleFallbackRoleChange}
                 size="sm"
-                {...inputStyles}
               >
                 {fallbackRoleOptions.map(role => (
-                  <option key={role.hatId} value={role.hatId} style={{ background: '#1a1a2e' }}>
+                  <option key={role.hatId} value={role.hatId}>
                     {role.name}
                   </option>
                 ))}
@@ -768,40 +704,34 @@ const ElectionConfigurator = ({
           )}
 
           {/* "No One" option — for uncontested or abstain-allowed elections */}
-          <Box
-            p={3}
-            bg="rgba(66, 153, 225, 0.08)"
-            borderRadius="md"
-            border="1px solid rgba(66, 153, 225, 0.2)"
-          >
+          <Box>
             <Checkbox
               isChecked={Boolean(proposal.electionIncludeNoOneOption)}
               onChange={(e) => onChange({ electionIncludeNoOneOption: e.target.checked })}
               colorScheme="blue"
             >
-              <Text fontSize="sm" color="gray.200" fontWeight="medium">
+              <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium">
                 Allow voters to reject all candidates
               </Text>
             </Checkbox>
-            <Text fontSize="xs" color="gray.500" mt={1} ml={6}>
+            <Text fontSize="xs" color="var(--commons-muted)" mt={1} ml={6}>
               Adds a &quot;No One&quot; option. If voters choose it, nobody gains or loses the role.
             </Text>
           </Box>
 
           {/* Member Search */}
           <Box>
-            <Text fontSize="sm" color="gray.300" fontWeight="medium" mb={2}>
-              Add Candidates
+            <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium" mb={2}>
+              Add candidates
             </Text>
-            <InputGroup size="sm" mb={2}>
-              <InputLeftElement>
-                <Icon as={FiSearch} color="gray.400" />
+            <InputGroup mb={2}>
+              <InputLeftElement pointerEvents="none">
+                <Icon as={FiSearch} color="var(--commons-muted)" />
               </InputLeftElement>
               <Input
-                placeholder="Search members by name or address..."
+                aria-label="Search candidates by name or address" placeholder="Search members by name or address"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                {...inputStyles}
               />
             </InputGroup>
 
@@ -811,21 +741,22 @@ const ElectionConfigurator = ({
                 maxH="160px"
                 overflowY="auto"
                 borderRadius="md"
-                border="1px solid rgba(148, 115, 220, 0.2)"
-                bg="rgba(0, 0, 0, 0.3)"
+                border="1px solid var(--commons-line)"
+                bg="white"
               >
                 {availableMembers.length > 0 ? (
                   availableMembers.slice(0, 10).map((member) => (
                     <HStack
+                      as="button" type="button" w="full" textAlign="left" minH="44px"
                       key={member.address}
                       p={2}
                       cursor="pointer"
-                      _hover={{ bg: 'whiteAlpha.100' }}
+                      _hover={{ bg: 'blue.50' }}
                       onClick={() => handleAddMember(member)}
                       justify="space-between"
                     >
                       <HStack spacing={2}>
-                        <Text fontSize="sm" color="white">
+                        <Text fontSize="sm" color="var(--commons-ink)">
                           {member.name}
                         </Text>
                         {isSelectedIncumbent(member.address) && (
@@ -847,13 +778,13 @@ const ElectionConfigurator = ({
                           </Badge>
                         )}
                       </HStack>
-                      <Text fontSize="xs" color="gray.400">
+                      <Text fontSize="xs" color="var(--commons-muted)">
                         {member.address.slice(0, 6)}...{member.address.slice(-4)}
                       </Text>
                     </HStack>
                   ))
                 ) : (
-                  <Text fontSize="sm" color="gray.500" p={2}>
+                  <Text fontSize="sm" color="var(--commons-muted)" p={2}>
                     No matching members found.
                   </Text>
                 )}
@@ -898,34 +829,34 @@ const ElectionConfigurator = ({
 
             {/* Manual Entry Toggle */}
             <Button
-              size="xs"
-              variant="ghost"
-              color="gray.400"
+              size="sm"
+              variant="link"
+              color="var(--commons-link)"
+              minH="36px"
+              aria-expanded={showManualEntry}
               leftIcon={<AddIcon />}
               onClick={() => setShowManualEntry(!showManualEntry)}
               mt={2}
-              _hover={{ color: 'white' }}
+              _hover={{ color: 'var(--commons-link)' }}
             >
-              {showManualEntry ? 'Hide manual entry' : 'Add by wallet address'}
+              {showManualEntry ? 'Hide manual entry' : 'Add by address'}
             </Button>
 
             {showManualEntry && (
-              <HStack spacing={2} mt={2}>
+              <HStack spacing={2} mt={2} flexWrap="wrap">
                 <Input
-                  placeholder="Name"
+                  aria-label="Candidate name" placeholder="Name"
                   value={manualName}
                   onChange={(e) => setManualName(e.target.value)}
                   size="sm"
-                  flex="1"
-                  {...inputStyles}
+                  flex="1 1 105px"
                 />
                 <Input
-                  placeholder="0x..."
+                  aria-label="Candidate address" placeholder="0x…"
                   value={manualAddress}
                   onChange={(e) => setManualAddress(e.target.value)}
                   size="sm"
-                  flex="2"
-                  {...inputStyles}
+                  flex="2 1 140px"
                 />
                 <IconButton
                   icon={<AddIcon />}
@@ -945,13 +876,8 @@ const ElectionConfigurator = ({
 
           {/* Candidate List */}
           {candidates.length > 0 && (
-            <Box
-              p={4}
-              bg="whiteAlpha.50"
-              borderRadius="md"
-              border="1px solid rgba(148, 115, 220, 0.3)"
-            >
-              <Text fontSize="sm" color="gray.300" fontWeight="medium" mb={3}>
+            <Box>
+              <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium" mb={3}>
                 Candidates ({candidates.length})
               </Text>
               <VStack spacing={2} align="stretch">
@@ -960,7 +886,7 @@ const ElectionConfigurator = ({
                     key={candidate.address}
                     justify="space-between"
                     p={2}
-                    bg="whiteAlpha.50"
+                    bg="gray.50"
                     borderRadius="md"
                   >
                     <HStack spacing={2}>
@@ -969,7 +895,7 @@ const ElectionConfigurator = ({
                       </Badge>
                       <VStack align="start" spacing={0}>
                         <HStack spacing={1}>
-                          <Text fontSize="sm" color="white" fontWeight="medium">
+                          <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium">
                             {candidate.name}
                           </Text>
                           {isSelectedIncumbent(candidate.address) && (
@@ -982,7 +908,7 @@ const ElectionConfigurator = ({
                             </Badge>
                           )}
                         </HStack>
-                        <Text fontSize="xs" color="gray.400">
+                        <Text fontSize="xs" color="var(--commons-muted)">
                           {candidate.address.slice(0, 6)}...
                           {candidate.address.slice(-4)}
                         </Text>
@@ -990,11 +916,11 @@ const ElectionConfigurator = ({
                     </HStack>
                     <IconButton
                       icon={<DeleteIcon />}
-                      size="xs"
+                      size="sm"
                       colorScheme="red"
                       variant="ghost"
                       onClick={() => handleRemoveCandidate(index)}
-                      aria-label="Remove candidate"
+                      aria-label={`Remove candidate ${candidate.name}`}
                     />
                   </HStack>
                 ))}
@@ -1006,7 +932,7 @@ const ElectionConfigurator = ({
             const minCandidates = proposal.electionIncludeNoOneOption ? 1 : 2;
             if (candidates.length >= minCandidates) return null;
             return (
-              <Text fontSize="xs" color="orange.300">
+              <Text fontSize="xs" color="orange.800">
                 {proposal.electionIncludeNoOneOption
                   ? 'Add at least 1 candidate to create an election.'
                   : 'Add at least 2 candidates to create an election.'}
@@ -1018,17 +944,16 @@ const ElectionConfigurator = ({
           {candidates.length >= (proposal.electionIncludeNoOneOption ? 1 : 2) && (
             <Box
               p={4}
-              bg="rgba(66, 153, 225, 0.08)"
+              bg="blue.50"
               borderRadius="md"
-              border="1px solid rgba(66, 153, 225, 0.2)"
             >
               <Text
                 fontSize="sm"
                 fontWeight="medium"
-                color="white"
+                color="var(--commons-ink)"
                 mb={3}
               >
-                Election Outcomes
+                What happens after the vote
               </Text>
               <VStack spacing={2} align="stretch">
                 {candidates.map((candidate) => {
@@ -1045,17 +970,16 @@ const ElectionConfigurator = ({
                   return (
                     <Box
                       key={candidate.address}
-                      p={2}
-                      bg="whiteAlpha.50"
-                      borderRadius="md"
+                      pt={2}
+                      borderTop="1px solid var(--commons-line)"
                     >
                       <Text
                         fontSize="sm"
                         fontWeight="medium"
-                        color="white"
+                        color="var(--commons-ink)"
                         mb={1}
                       >
-                        If {candidate.name} wins:
+                        If {candidate.name} wins
                       </Text>
                       {incumbentsToRevoke.map((h) => {
                         const alreadyHoldsFallback = proposal.electionFallbackRoleId &&
@@ -1066,7 +990,7 @@ const ElectionConfigurator = ({
                           <React.Fragment key={h.address}>
                             <Text
                               fontSize="xs"
-                              color="red.300"
+                              color="red.700"
                               pl={2}
                             >
                               - Revoke {selectedRoleName} from {h.name}
@@ -1074,7 +998,7 @@ const ElectionConfigurator = ({
                             {proposal.electionFallbackRoleId && (
                               <Text
                                 fontSize="xs"
-                                color={alreadyHoldsFallback ? 'gray.400' : 'blue.300'}
+                                color={alreadyHoldsFallback ? 'var(--commons-muted)' : 'var(--commons-link)'}
                                 pl={2}
                               >
                                 - {alreadyHoldsFallback
@@ -1086,17 +1010,17 @@ const ElectionConfigurator = ({
                         );
                       })}
                       {!candidateAlreadyHolds && (
-                        <Text fontSize="xs" color="green.300" pl={2}>
+                        <Text fontSize="xs" color="green.700" pl={2}>
                           - {candidate.name} joins the role
                         </Text>
                       )}
                       {candidateIsIncumbent && incumbentsToRevoke.length === 0 && (
-                        <Text fontSize="xs" color="gray.400" pl={2}>
+                        <Text fontSize="xs" color="var(--commons-muted)" pl={2}>
                           - No change (keeps the role)
                         </Text>
                       )}
                       {candidateAlreadyHolds && !candidateIsIncumbent && incumbentsToRevoke.length === 0 && (
-                        <Text fontSize="xs" color="gray.400" pl={2}>
+                        <Text fontSize="xs" color="var(--commons-muted)" pl={2}>
                           - No change (already in the role)
                         </Text>
                       )}
@@ -1107,16 +1031,9 @@ const ElectionConfigurator = ({
             </Box>
           )}
 
-          <Alert
-            status="info"
-            borderRadius="md"
-            bg="rgba(66, 153, 225, 0.15)"
-          >
-            <AlertIcon color="blue.300" />
-            <Text fontSize="sm" color="gray.300">
-              When voting ends, the winner&apos;s actions run automatically.
-            </Text>
-          </Alert>
+          <Text fontSize="sm" color="var(--commons-muted)">
+            A winning choice takes effect when the votes are counted.
+          </Text>
         </>
       )}
     </VStack>

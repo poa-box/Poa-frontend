@@ -4,12 +4,9 @@ import {
   HStack,
   Box,
   Text,
-  Divider,
-  Badge,
 } from '@chakra-ui/react';
 import { utils } from 'ethers';
-import { POLL_BADGE, BINDING_BADGE, displayName, TYPE_EXPLAINER } from '@/config/votingVocabularyCore';
-import { VOTE_PALETTE } from '@/components/voting/votingDisplay';
+import { isBindingType } from '@/components/voting/create/wizardSteps';
 import {
   TRANSFER_DESTINATION,
   BOUNTY_POOL_LABEL,
@@ -18,26 +15,6 @@ import {
   transferOptionNames,
 } from '@/lib/voting/treasuryBatches';
 import { formatVotingEnds } from '@/components/voting/create/DurationField';
-
-/**
- * "Review your ballot" — the confirm view for the create-a-vote wizard.
- *
- * Defaults describe the informal poll types (normal + transferFunds): a
- * direct-democracy POLL whose choices come straight off `proposal`. Binding
- * types (setter / election / createRole) auto-execute on-chain, so they pass
- * their own `badge` (`${BINDING_BADGE} · ${displayName('Hybrid')}`),
- * `explainer`, `options`, and an `outcome` node describing what happens if the
- * vote passes.
- *
- * Per product direction this NEVER shows tallies or results — it is only the
- * ballot (title, description, options, end date, who-can-vote).
- */
-
-/** Default badge — the informal, non-binding direct-democracy poll. */
-export const POLL_REVIEW_BADGE = `${POLL_BADGE} · ${displayName('Direct Democracy')}`;
-
-/** Badge binding (auto-executing) proposal types pass in. */
-export const BINDING_REVIEW_BADGE = `${BINDING_BADGE} · ${displayName('Hybrid')}`;
 
 /** The static Yes/No ballot a transferFunds payout is voted on — the SAME pair submitted on chain. */
 export const TRANSFER_OPTIONS = TRANSFER_OPTION_NAMES;
@@ -55,149 +32,91 @@ export function deriveBallotOptions(proposal) {
   return (proposal?.options || []).filter(o => o.trim() !== '');
 }
 
-function checksumTruncate(address) {
-  if (!address || !utils.isAddress(address)) return address || '';
-  const checked = utils.getAddress(address);
-  return `${checked.slice(0, 6)}…${checked.slice(-4)}`;
-}
-
 const Row = ({ label, children }) => (
   <Box>
-    <Text fontSize="xs" color="gray.400" textTransform="uppercase" letterSpacing="wide" mb={1}>
-      {label}
-    </Text>
+    <Text fontSize="13px" color="var(--commons-muted)" mb={1}>{label}</Text>
     {children}
   </Box>
 );
 
-const BallotReview = ({
+// Show the exact choices that will be submitted. A payout also includes its
+// source and full recipient, so a member can check the address before signing.
+export default function BallotReview({
   proposal,
   whoCanVoteLabel,
-  // The symbol of the asset a payout moves. `nativeCurrencySymbol` is the
-  // historical prop name and is still accepted; it was always the SELECTED
-  // asset's symbol, not the chain's, so `symbol` says what it means.
   symbol,
   nativeCurrencySymbol = 'ETH',
-  badge = POLL_REVIEW_BADGE,
-  explainer = TYPE_EXPLAINER,
   options,
   outcome = null,
-}) => {
+  children,
+}) {
   const isTransfer = proposal.type === 'transferFunds';
+  const isBinding = isBindingType(proposal.type);
   const payoutSymbol = symbol || nativeCurrencySymbol;
   const shownOptions = options || deriveBallotOptions(proposal);
-
-  // Binding badges get the amethyst treatment PollDetail already uses; poll
-  // badges stay blue. Read off the badge text so callers pass one prop, not two.
-  const isBinding = typeof badge === 'string' && badge.startsWith(BINDING_BADGE);
-
-  // Row label already reads "Voting ends" — the value is just the date.
+  const recipient = proposal.transferAddress;
   const endsLabel = (formatVotingEnds(proposal.time) || 'Duration not set').replace(/^Voting ends /, '');
 
   return (
-    <VStack
-      spacing={5}
-      align="stretch"
-      p={{ base: 4, md: 5 }}
-      borderRadius="md"
-      bg="whiteAlpha.50"
-      border="1px solid rgba(190, 162, 225, 0.16)"
-    >
-      <HStack justify="space-between" align="center" flexWrap="wrap" gap={2}>
-        <Text fontSize="xs" fontWeight="bold" color="purple.300" textTransform="uppercase" letterSpacing="wide">
-          Review your ballot
+    <VStack spacing={4} align="stretch" fontSize="sm">
+      <Box>
+        <Text as="h3" fontSize="xl" fontWeight={650} lineHeight={1.3}>
+          {proposal.name?.trim() || 'Untitled vote'}
         </Text>
-        {/* Binding-ness at the moment of confirmation — the last screen before
-            a vote that may auto-execute, so this must never read "POLL". */}
-        <Badge
-          px={2}
-          py={0.5}
-          borderRadius="md"
-          textTransform="none"
-          fontSize="2xs"
-          fontWeight="700"
-          bg={isBinding ? VOTE_PALETTE.amethystSoft : 'rgba(66, 153, 225, 0.16)'}
-          color={isBinding ? VOTE_PALETTE.leaderText : '#90CDF4'}
-          border="1px solid"
-          borderColor={isBinding ? VOTE_PALETTE.amethystBorder : 'rgba(66, 153, 225, 0.3)'}
-        >
-          {badge}
-        </Badge>
-      </HStack>
-      {explainer && (
-        <Text fontSize="xs" lineHeight="1.6" color="gray.400">
-          {explainer}
-        </Text>
-      )}
-
-      <Row label="Title">
-        <Text fontSize="md" fontWeight="bold" color="white">
-          {proposal.name?.trim() || <Text as="span" color="gray.500">(no title)</Text>}
-        </Text>
-      </Row>
-
-      {proposal.description?.trim() && (
-        <Row label="Description">
-          <Text fontSize="sm" color="gray.300" whiteSpace="pre-wrap">
-            {proposal.description.trim()}
-          </Text>
-        </Row>
-      )}
+        {proposal.description?.trim() && (
+          <Text whiteSpace="pre-wrap" mt={2}>{proposal.description.trim()}</Text>
+        )}
+      </Box>
 
       {isTransfer && (
         <Row label="Payout">
-          <Text fontSize="sm" color="gray.200">
+          <Text>
             {proposal.transferDestination === TRANSFER_DESTINATION.BOUNTY_POOL ? 'Move' : 'Send'}{' '}
-            <Text as="span" color="green.300" fontWeight="bold">
-              {proposal.transferAmount || '0'} {payoutSymbol}
-            </Text>{' '}
+            <Text as="strong">{proposal.transferAmount || '0'} {payoutSymbol}</Text>{' '}
             to{' '}
             {proposal.transferDestination === TRANSFER_DESTINATION.BOUNTY_POOL ? (
-              <Text as="span" color="white">the {BOUNTY_POOL_LABEL}</Text>
+              <>the {BOUNTY_POOL_LABEL}</>
             ) : (
-              <Text as="span" fontFamily="mono" color="white">
-                {checksumTruncate(proposal.transferAddress)}
+              <Text as="span" fontFamily="var(--commons-mono)" overflowWrap="anywhere">
+                {utils.isAddress(recipient || '') ? utils.getAddress(recipient) : recipient}
               </Text>
             )}
           </Text>
           {proposal.transferSourceLabel && (
-            <Text fontSize="xs" color="gray.400" mt={1}>
-              Paid from {proposal.transferSourceLabel}
-            </Text>
+            <Text color="var(--commons-muted)" mt={1}>Paid from {proposal.transferSourceLabel}</Text>
           )}
         </Row>
       )}
 
-      <Row label={isTransfer ? 'Choices' : 'Options'}>
-        <VStack align="stretch" spacing={1.5} pl={1}>
-          {shownOptions.map((opt, i) => (
-            <HStack key={i} spacing={2}>
-              <Box boxSize={2} borderRadius="full" bg="purple.300" flexShrink={0} />
-              <Text fontSize="sm" color="white">{opt}</Text>
-            </HStack>
-          ))}
-          {shownOptions.length === 0 && (
-            <Text fontSize="sm" color="gray.500">(no options yet)</Text>
-          )}
-        </VStack>
+      <Row label="Ballot options">
+        {shownOptions.map((opt, i) => (
+          <HStack key={i} spacing={3} py={2} borderBottom="1px solid var(--commons-line)">
+            <Box as="span" aria-hidden boxSize={3} borderRadius="full" border="1px solid var(--commons-muted)" flexShrink={0} />
+            <Text>{opt}</Text>
+          </HStack>
+        ))}
+        {shownOptions.length === 0 && <Text color="var(--commons-muted)">No options yet</Text>}
       </Row>
 
-      {/* "If this passes, here's what happens" — the binding types' own preview
-          bodies (election ledger, role preview, setter BEFORE→AFTER diff). */}
-      {outcome && <Box>{outcome}</Box>}
-
-      <Divider borderColor="whiteAlpha.200" />
-
-      <HStack justify="space-between" align="flex-start" spacing={4} flexWrap="wrap" rowGap={4}>
-        <Row label="Voting ends">
-          <Text fontSize="sm" color="gray.200">{endsLabel}</Text>
-        </Row>
-        <Row label="Who can vote">
-          <Text fontSize="sm" color="gray.200" textAlign="right">{whoCanVoteLabel}</Text>
-        </Row>
+      {outcome}
+      <HStack spacing={5} align="start" flexWrap="wrap" rowGap={3} justify="space-between">
+        <Row label="Who can vote">{whoCanVoteLabel}</Row>
+        <Row label="Voting ends">{endsLabel}</Row>
       </HStack>
+
+      <Box bg="#f6f3fc" px={4} py={3} borderRadius="md">
+        <Text fontWeight={650} color="var(--commons-violet)" mb={1}>
+          {isBinding ? 'Binding proposal · Blended voting' : 'Poll · Direct democracy'}
+        </Text>
+        {isBinding ? (
+          <>
+            <Text>Counting the votes can put the winning action into effect.</Text>
+            {children}
+          </>
+        ) : (
+          <Text>Each eligible member has one vote. The poll records preferences without making changes.</Text>
+        )}
+      </Box>
     </VStack>
   );
-};
-
-export default BallotReview;
+}

@@ -1,3 +1,4 @@
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import React from 'react';
 import {
   Badge,
@@ -15,7 +16,7 @@ import { usePOContext } from '@/context/POContext';
 import { parseTokenAmount } from '@/util/formatToken';
 
 const DraftRow = ({ draft, onEdit, onDelete, compact = false, isActive = false }) => {
-  const { taskPayoutConfig } = usePOContext() || {};
+  const { taskPayoutConfig, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext() || {};
   const payout = calculatePayout(draft.difficulty, draft.estHours, taskPayoutConfig);
   let rawBounty;
   try { rawBounty = parseTokenAmount(draft.bountyAmount, getTokenByAddress(draft.bountyToken).decimals); } catch { /* Invalid drafts do not show an amount. */ }
@@ -28,27 +29,36 @@ const DraftRow = ({ draft, onEdit, onDelete, compact = false, isActive = false }
     <HStack
       p={compact ? 2 : 3}
       borderRadius="md"
-      bg={isActive ? 'purple.900' : 'whiteAlpha.50'}
+      bg={isActive ? '#f5f2ff' : 'white'}
       border="1px solid"
-      borderColor={isActive ? 'purple.500' : 'whiteAlpha.100'}
-      _hover={clickable ? { bg: isActive ? 'purple.900' : 'whiteAlpha.100', borderColor: 'purple.400' } : undefined}
+      borderColor={isActive ? 'purple.500' : 'var(--commons-line)'}
+      _hover={clickable ? { bg: '#f5f2ff', borderColor: 'purple.400' } : undefined}
       align="start"
       spacing={2}
       cursor={clickable ? 'pointer' : 'default'}
       onClick={clickable ? () => onEdit(draft) : undefined}
     >
-      <VStack align="start" spacing={1} flex={1} minW={0}>
-        <Text color="white" fontSize={compact ? 'xs' : 'sm'} fontWeight="medium" noOfLines={1}>
+      <VStack
+        align="start" spacing={1} flex={1} minW={0}
+        role={clickable ? 'button' : undefined}
+        tabIndex={clickable ? 0 : undefined}
+        onKeyDown={clickable ? (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          onEdit(draft);
+        } : undefined}
+      >
+        <Text color="var(--commons-ink)" fontSize={compact ? 'xs' : 'sm'} fontWeight="medium" noOfLines={1}>
           {draft.name || 'Untitled draft'}
         </Text>
         {!compact && draft.description && (
-          <Text color="gray.400" fontSize="xs" noOfLines={2}>
+          <Text color="var(--commons-muted)" fontSize="xs" noOfLines={2}>
             {draft.description}
           </Text>
         )}
         <HStack spacing={1.5} flexWrap="wrap">
           <Badge colorScheme="purple" variant="subtle" fontSize="2xs">
-            {payout} payout
+            {payout} {tokenLabel}
           </Badge>
           <Badge colorScheme="gray" variant="subtle" fontSize="2xs">
             {taskPayoutConfig?.hoursOnly
@@ -57,12 +67,12 @@ const DraftRow = ({ draft, onEdit, onDelete, compact = false, isActive = false }
           </Badge>
           {showBounty && (
             <Badge colorScheme="green" variant="subtle" fontSize="2xs">
-              {draft.bountyAmount} {bountyToken?.symbol || 'TOKEN'}
+              {draft.bountyAmount} {bountyToken?.symbol}
             </Badge>
           )}
           {draft.requiresApplication && (
             <Badge colorScheme="orange" variant="subtle" fontSize="2xs">
-              app
+              Application required
             </Badge>
           )}
           {draft.dueDate && (
@@ -86,7 +96,7 @@ const DraftRow = ({ draft, onEdit, onDelete, compact = false, isActive = false }
               aria-label="Edit draft"
               size="xs"
               variant="ghost"
-              colorScheme="whiteAlpha"
+              color="var(--commons-link)" minH="36px" minW="36px"
               onClick={() => onEdit(draft)}
             />
           )}
@@ -96,7 +106,7 @@ const DraftRow = ({ draft, onEdit, onDelete, compact = false, isActive = false }
               aria-label="Remove draft"
               size="xs"
               variant="ghost"
-              colorScheme="whiteAlpha"
+              color="var(--commons-link)" minH="36px" minW="36px"
               onClick={() => onDelete(draft.draftId)}
             />
           )}

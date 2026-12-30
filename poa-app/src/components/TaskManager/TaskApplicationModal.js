@@ -1,3 +1,7 @@
+import TaskEffort from '@/components/TaskManager/TaskEffort';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { taskDialogProps, taskSecondaryProps } from '@/components/TaskManager/taskDialogStyles';
 import React, { useState } from 'react';
 import {
   Button,
@@ -15,37 +19,17 @@ import {
   Textarea,
   Text,
   Box,
-  Badge,
   Spacer,
   Image,
   useToast,
 } from '@chakra-ui/react';
-import { hasBounty as checkHasBounty, getTokenByAddress } from '../../util/tokens';
-import { inputStyles } from '@/components/shared/glassStyles';
-import { usePOContext } from '../../context/POContext';
+import { hasBounty as checkHasBounty, getTokenByAddress } from '@/util/tokens';
+import { usePOContext } from '@/context/POContext';
 import { formatEstTime } from '@/util/taskUtils';
-
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(15, 10, 25, 0.97)',
-  boxShadow: 'inset 0 0 15px rgba(148, 115, 220, 0.15)',
-  border: '1px solid rgba(148, 115, 220, 0.3)',
-};
-
-const difficultyColorScheme = {
-  easy: 'green',
-  medium: 'yellow',
-  hard: 'orange',
-  veryhard: 'red',
-};
 
 const TaskApplicationModal = ({ isOpen, onClose, onApply, task }) => {
   const toast = useToast();
-  const { tokenLabel = 'Shares', taskPayoutHoursOnly } = usePOContext() || {};
+  const { tokenLabel = DEFAULT_TOKEN_LABEL, taskPayoutHoursOnly } = usePOContext() || {};
   const [loading, setLoading] = useState(false);
 
   const [notes, setNotes] = useState('');
@@ -90,68 +74,36 @@ const TaskApplicationModal = ({ isOpen, onClose, onApply, task }) => {
     }
   };
 
-  const diffKey = task?.difficulty?.toLowerCase()?.replace(' ', '') || 'easy';
-
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="xl" isCentered>
-      <ModalOverlay bg="blackAlpha.800" />
-      <ModalContent
-        bg="transparent"
-        borderRadius="xl"
-        position="relative"
-        boxShadow="dark-lg"
-        mx={4}
-      >
-        <Box style={glassLayerStyle} />
+    <Modal isOpen={isOpen} onClose={handleClose} size="xl" isCentered scrollBehavior="inside">
+      <ModalOverlay bg="blackAlpha.600" />
+      <ModalContent {...taskDialogProps}>
 
-        <ModalHeader color="white" fontSize="xl" fontWeight="bold" pb={2}>
-          Apply for Task
+        <ModalHeader>
+          Apply for task
         </ModalHeader>
-        <ModalCloseButton color="white" />
+        <ModalCloseButton />
 
-        <ModalBody pb={6}>
+        <ModalBody>
           <VStack spacing={5} align="stretch">
             {/* Task Context Card */}
             {task && (
-              <Box
-                p={4}
-                bg="whiteAlpha.50"
-                borderRadius="lg"
-                border="1px solid"
-                borderColor="whiteAlpha.100"
-              >
-                <Text
-                  fontSize="xs"
-                  fontWeight="bold"
-                  color="purple.300"
-                  mb={2}
-                  textTransform="uppercase"
-                  letterSpacing="wide"
-                >
-                  Task Details
-                </Text>
-                <Text fontSize="sm" color="white" fontWeight="medium" mb={1}>
+              <Box borderBottom="1px solid var(--commons-line)" pb={4}>
+                <Text fontSize="md" color="var(--commons-ink)" fontWeight="semibold" mb={1}>
                   {task.name}
                 </Text>
                 {task.description && (
-                  <Text fontSize="xs" color="gray.400" noOfLines={3} mb={2}>
+                  <Text fontSize="sm" color="var(--commons-muted)" noOfLines={3} mb={2}>
                     {task.description}
                   </Text>
                 )}
-                <HStack spacing={3}>
-                  <Badge
-                    colorScheme={difficultyColorScheme[diffKey] || 'gray'}
-                    fontSize="xs"
-                  >
-                    {task.difficulty || 'Unknown'}
-                  </Badge>
-                  <Text fontSize="xs" color="gray.400">
-                    {taskPayoutHoursOnly
-                      ? formatEstTime(task.estHours || 0)
-                      : `${task.estHours || '0'} hrs`}
-                  </Text>
+                <HStack flexWrap="wrap" spacing={3}>
+                  <TaskEffort
+                    difficulty={task.difficulty || 'Unknown'}
+                    duration={taskPayoutHoursOnly ? formatEstTime(task.estHours || 0) : `${task.estHours || '0'} hrs`}
+                  />
                   <Spacer />
-                  <Text fontSize="xs" color="green.300" fontWeight="bold">
+                  <Text fontSize="sm" color="var(--commons-violet)" fontWeight="bold">
                     {task.Payout} {tokenLabel}
                   </Text>
                   {checkHasBounty(task.bountyToken, task.bountyPayoutRaw) && (() => {
@@ -167,7 +119,7 @@ const TaskApplicationModal = ({ isOpen, onClose, onApply, task }) => {
                             fallback={<></>}
                           />
                         )}
-                        <Text fontSize="xs" color="green.400" fontWeight="bold">
+                        <Text fontSize="sm" color="green.800" fontWeight="bold">
                           + {task.bountyPayout} {tokenInfo.symbol}
                         </Text>
                       </HStack>
@@ -179,24 +131,13 @@ const TaskApplicationModal = ({ isOpen, onClose, onApply, task }) => {
 
             {/* Application Form */}
             <Box>
-              <Text
-                fontSize="xs"
-                fontWeight="bold"
-                color="purple.300"
-                mb={3}
-                textTransform="uppercase"
-                letterSpacing="wide"
-              >
-                Your Application
-              </Text>
-
-              <Text fontSize="sm" color="gray.400" mb={4}>
-                A manager will review your application and approve if selected.
+              <Text fontSize="sm" color="var(--commons-muted)" mb={4}>
+                A manager will review your application before assigning the task.
               </Text>
 
               <VStack spacing={4} align="stretch">
                 <FormControl isRequired>
-                  <FormLabel color="gray.200" fontSize="sm">
+                  <FormLabel color="var(--commons-ink)" fontSize="sm">
                     Why do you want to work on this task?
                   </FormLabel>
                   <Textarea
@@ -204,20 +145,18 @@ const TaskApplicationModal = ({ isOpen, onClose, onApply, task }) => {
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     rows={4}
-                    {...inputStyles}
                   />
                 </FormControl>
 
                 <FormControl>
-                  <FormLabel color="gray.200" fontSize="sm">
-                    Relevant Experience (Optional)
+                  <FormLabel color="var(--commons-ink)" fontSize="sm">
+                    Relevant experience (optional)
                   </FormLabel>
                   <Textarea
                     placeholder="Describe any relevant experience or skills..."
                     value={experience}
                     onChange={(e) => setExperience(e.target.value)}
                     rows={3}
-                    {...inputStyles}
                   />
                 </FormControl>
               </VStack>
@@ -225,23 +164,20 @@ const TaskApplicationModal = ({ isOpen, onClose, onApply, task }) => {
           </VStack>
         </ModalBody>
 
-        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" pt={4}>
-          <HStack spacing={3} w="100%" justify="flex-end">
+        <ModalFooter>
+          <HStack flexWrap="wrap" spacing={3} w="100%" justify="flex-end">
             <Button
-              variant="ghost"
-              onClick={handleClose}
-              color="gray.400"
-              _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
+              {...taskSecondaryProps} onClick={handleClose}
             >
               Cancel
             </Button>
             <Button
-              colorScheme="purple"
+              {...commonsPrimaryProps}
               onClick={handleSubmit}
               isLoading={loading}
               loadingText="Submitting..."
             >
-              Submit Application
+              Send application
             </Button>
           </HStack>
         </ModalFooter>

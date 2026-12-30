@@ -4,7 +4,7 @@
  * Reuses useDeployerUsername for validation and availability checking.
  */
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   Modal,
   ModalOverlay,
@@ -24,82 +24,77 @@ import {
   VStack,
   Text,
   Icon,
-  useToast,
-  useColorModeValue,
 } from '@chakra-ui/react';
+import { commonsDialogProps, commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import { CheckIcon, WarningIcon } from '@chakra-ui/icons';
 import PulseLoader from "@/components/shared/PulseLoader";
-import { useWeb3 } from '@/hooks/useWeb3Services';
+import { useAuth } from '@/context/authState';
+import { useAccount } from '@/context/WalletContext';
+import { useWeb3Services } from '@/hooks/useWeb3Services';
 import { useDeployerUsername } from '@/features/deployer/hooks/useDeployerUsername';
 
-const SignupModal = ({ isOpen, onClose }) => {
-  const { user: userService, executeWithNotification } = useWeb3();
-  const toast = useToast();
+// Closed join dialogs must not trigger another account or username lookup.
+export default function SignupModal({ isOpen, onClose, executeWithNotification }) {
+  return isOpen ? <SignupForAccount executeWithNotification={executeWithNotification} onClose={onClose} /> : null;
+}
+
+function SignupForAccount({ onClose, executeWithNotification }) {
+  const { accountAddress, isAuthHydrated } = useAuth();
+  const { address } = useAccount();
+  const account = accountAddress || address;
+  if (isAuthHydrated === false || !account) {
+    return (
+      <Modal isOpen onClose={onClose} isCentered>
+        <ModalOverlay bg="rgba(15,21,40,.42)" />
+        <ModalContent {...commonsDialogProps}>
+          <ModalHeader pr={14}>Create your Poa account</ModalHeader>
+          <ModalCloseButton />
+          <ModalBody role="status" pb={5}>
+            {isAuthHydrated === false ? 'Checking your account…' : 'Please reconnect to create your account.'}
+          </ModalBody>
+        </ModalContent>
+      </Modal>
+    );
+  }
+  return <Registration executeWithNotification={executeWithNotification} key={account.toLowerCase()} onClose={onClose} />;
+}
+
+function Registration({ onClose, executeWithNotification }) {
+  const { user: userService } = useWeb3Services();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Use the existing deployer username hook for validation
   const {
     existingUsername,
     isLoading: isLoadingExisting,
+    existingError,
+    retry,
     inputUsername,
     setInputUsername,
     validationState,
+    availabilityFailed,
     isReady,
     finalUsername,
   } = useDeployerUsername();
 
-  // Colors
-  const bgColor = useColorModeValue('white', 'gray.800');
-  const borderColor = useColorModeValue('gray.200', 'gray.600');
-
-  // Reset input when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setInputUsername('');
-    }
-  }, [isOpen, setInputUsername]);
-
-  // Handle form submission
-  const handleSubmit = useCallback(async () => {
-    if (!userService || !isReady || !finalUsername) return;
-
-    // If user already has an account, just close
-    if (existingUsername) {
-      toast({
-        title: 'Already Registered',
-        description: `You already have an account with username: ${existingUsername}`,
-        status: 'info',
-        duration: 5000,
-        isClosable: true,
-      });
-      onClose();
-      return;
-    }
-
+  const handleSubmit = useCallback(async event => {
+    event.preventDefault();
+    if (existingUsername || !userService || !isReady || !finalUsername || isSubmitting) return;
     setIsSubmitting(true);
-
-    const result = await executeWithNotification(
-      () => userService.createNewUser(finalUsername),
-      {
-        pendingMessage: 'Creating your account...',
-        successMessage: `Account created! Welcome, ${finalUsername}!`,
-        refreshEvent: 'user:created',
-      }
-    );
-
-    setIsSubmitting(false);
-
-    if (result.success) {
-      onClose();
+    try {
+      const result = await executeWithNotification(
+        () => userService.createNewUser(finalUsername),
+        {
+          pendingMessage: 'Creating your account…',
+          successMessage: `Welcome to Poa, ${finalUsername}!`,
+          refreshEvent: 'user:created',
+        }
+      );
+      if (result.success) onClose();
+    } finally {
+      setIsSubmitting(false);
     }
-  }, [userService, executeWithNotification, isReady, finalUsername, existingUsername, toast, onClose]);
-
-  // Handle enter key
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && isReady && !isSubmitting) {
-      handleSubmit();
-    }
-  };
+  }, [userService, executeWithNotification, isReady, isSubmitting, finalUsername, existingUsername, onClose]);
 
   // Determine input state for styling
   const getInputState = () => {
@@ -112,111 +107,74 @@ const SignupModal = ({ isOpen, onClose }) => {
 
   const inputState = getInputState();
 
-  // Get border color based on state
-  const getInputBorderColor = () => {
-    switch (inputState) {
-      case 'valid':
-        return 'green.400';
-      case 'error':
-        return 'red.400';
-      case 'checking':
-        return 'blue.400';
-      default:
-        return borderColor;
-    }
-  };
-
   return (
-    <Modal isOpen={isOpen} onClose={onClose} isCentered>
-      <ModalOverlay />
-      <ModalContent bg={bgColor} borderRadius="xl" mx={4}>
-        <ModalHeader>Create Your Account</ModalHeader>
-        <ModalCloseButton />
-        <ModalBody>
+    <Modal isOpen onClose={onClose} isCentered scrollBehavior="inside"
+      closeOnEsc={!isSubmitting} closeOnOverlayClick={!isSubmitting}>
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
+      <ModalContent {...commonsDialogProps} as="form" onSubmit={handleSubmit} overflow="hidden">
+        <ModalHeader bg="#f1edff" pr={14}>
+          {existingUsername ? 'Your Poa account' : 'Create your Poa account'}
+        </ModalHeader>
+        <ModalCloseButton isDisabled={isSubmitting} />
+        <ModalBody py={5}>
           {isLoadingExisting ? (
-            <VStack py={8}>
-              <PulseLoader size="lg" color="teal.400" />
-              <Text color="gray.500">Checking account status...</Text>
+            <VStack py={4} role="status">
+              <PulseLoader size="lg" color="var(--commons-violet)" label="" />
+              <Text color="var(--commons-muted)">Checking your account…</Text>
             </VStack>
+          ) : existingError ? (
+            <Text role="alert" color="red.700">{existingError}</Text>
           ) : existingUsername ? (
-            <VStack py={4} spacing={4}>
-              <Icon as={CheckIcon} boxSize={12} color="green.400" />
-              <Text fontSize="lg" fontWeight="medium">
-                You already have an account!
-              </Text>
-              <Text color="gray.500">
-                Username: <strong>{existingUsername}</strong>
-              </Text>
-            </VStack>
+            <Text>You already have an account as <strong>{existingUsername}</strong>.</Text>
           ) : (
-            <VStack spacing={4} align="stretch">
-              <Text color="gray.600" fontSize="sm">
-                Choose a username for your account. This will be your identity across all organizations.
+            <FormControl isInvalid={inputState === 'error'}>
+              <FormLabel>Username</FormLabel>
+              <Text color="var(--commons-muted)" fontSize="sm" mb={3}>
+                This name appears in all your Poa organizations.
               </Text>
-
-              <FormControl isInvalid={inputState === 'error'}>
-                <FormLabel>Username</FormLabel>
-                <InputGroup>
-                  <Input
-                    placeholder="Enter username"
-                    value={inputUsername}
-                    onChange={(e) => setInputUsername(e.target.value)}
-                    onKeyPress={handleKeyPress}
-                    borderColor={getInputBorderColor()}
-                    _focus={{
-                      borderColor: getInputBorderColor(),
-                      boxShadow: `0 0 0 1px ${getInputBorderColor()}`,
-                    }}
-                    isDisabled={isSubmitting}
-                  />
-                  <InputRightElement>
-                    {inputState === 'checking' && (
-                      <PulseLoader size="sm" color="blue.400" />
-                    )}
-                    {inputState === 'valid' && (
-                      <Icon as={CheckIcon} color="green.400" />
-                    )}
-                    {inputState === 'error' && (
-                      <Icon as={WarningIcon} color="red.400" />
-                    )}
-                  </InputRightElement>
-                </InputGroup>
-                {validationState.error ? (
-                  <FormErrorMessage>{validationState.error}</FormErrorMessage>
-                ) : (
-                  <FormHelperText>
-                    3-32 characters, letters, numbers, and underscores only
-                  </FormHelperText>
-                )}
-              </FormControl>
-            </VStack>
+              <InputGroup>
+                <Input
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={inputUsername}
+                  onChange={e => setInputUsername(e.target.value)}
+                  isDisabled={isSubmitting}
+                />
+                <InputRightElement pointerEvents="none">
+                  {inputState === 'checking' && <PulseLoader size="sm" color="var(--commons-link)" label="Checking availability" />}
+                  {inputState === 'valid' && <Icon as={CheckIcon} color="green.700" />}
+                  {inputState === 'error' && <Icon as={WarningIcon} color="red.700" />}
+                </InputRightElement>
+              </InputGroup>
+              {inputState === 'error' ? (
+                <FormErrorMessage>{validationState.error}</FormErrorMessage>
+              ) : (
+                <FormHelperText aria-live="polite" color="var(--commons-muted)">
+                  {inputState === 'valid' ? `${finalUsername} is available.` : 'Use 3–32 letters, numbers or underscores.'}
+                </FormHelperText>
+              )}
+            </FormControl>
           )}
         </ModalBody>
-
-        <ModalFooter>
-          <Button variant="ghost" mr={3} onClick={onClose} isDisabled={isSubmitting}>
-            Cancel
-          </Button>
-          {!existingUsername && (
-            <Button
-              colorScheme="teal"
-              onClick={handleSubmit}
-              isLoading={isSubmitting}
-              loadingText="Creating..."
-              isDisabled={!isReady || isSubmitting}
-            >
-              Create Account
-            </Button>
-          )}
-          {existingUsername && (
-            <Button colorScheme="teal" onClick={onClose}>
-              Got it
-            </Button>
+        <ModalFooter gap={3} borderTop="1px solid var(--commons-line)">
+          {existingUsername ? (
+            <Button {...commonsPrimaryProps} type="button" onClick={onClose}>Done</Button>
+          ) : (
+            <>
+              <Button variant="ghost" type="button" onClick={onClose} isDisabled={isSubmitting}>Cancel</Button>
+              {existingError || availabilityFailed ? (
+                <Button {...commonsPrimaryProps} type="button" onClick={retry}>Try again</Button>
+              ) : (
+                <Button {...commonsPrimaryProps} type="submit" isLoading={isSubmitting}
+                  loadingText="Creating…" isDisabled={!isReady || !userService || isSubmitting}>
+                  Create account
+                </Button>
+              )}
+            </>
           )}
         </ModalFooter>
       </ModalContent>
     </Modal>
   );
-};
-
-export default SignupModal;
+}

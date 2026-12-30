@@ -1,3 +1,5 @@
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { taskDialogProps, taskSecondaryProps } from '@/components/TaskManager/taskDialogStyles';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Button,
@@ -49,7 +51,7 @@ import { getBountyTokenOptions } from '../../util/tokens';
 import { usePOContext } from '../../context/POContext';
 import { useProjectContext } from '../../context/ProjectContext';
 import { createPublicClientForChain } from '@/services/web3/utils/publicChainClient';
-import { formatTokenAmount } from '@/util/formatToken';
+import { formatExactAmount } from '@/util/formatToken';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 
 /**
@@ -115,29 +117,35 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
   const [bountyBudgets, setBountyBudgets] = useState([]);
   const availableTokens = useMemo(() => getBountyTokenOptions(orgChainId), [orgChainId]);
 
+  // Changing a cap doesn't change the balances we need. Re-read only when the
+  // selected addresses change, including a replacement with the same count.
+  const budgetTokenKey = bountyBudgets.map(b => b.token).join(',');
   // TaskManager token balances for bounty budget warnings
   const [taskManagerBalances, setTaskManagerBalances] = useState({}); // { tokenAddress: balanceString }
   useEffect(() => {
-    if (!taskManagerContractAddress || !orgChainId || bountyBudgets.length === 0) return;
+    if (!isOpen || !taskManagerContractAddress || !orgChainId || !budgetTokenKey) return;
     let cancelled = false;
+    setTaskManagerBalances({});
     const fetchBalances = async () => {
       const client = createPublicClientForChain(orgChainId);
-      if (!client) return;
-      const enabledTokens = bountyBudgets.map(b => b.token);
+      const enabledTokens = budgetTokenKey.split(',');
       const results = {};
       await Promise.all(enabledTokens.map(async (addr) => {
+        if (!client) { results[addr] = null; return; }
         try {
           const bal = await client.readContract({
             address: addr, abi: BALANCE_ABI, functionName: 'balanceOf', args: [taskManagerContractAddress],
           });
           results[addr] = bal.toString();
-        } catch { results[addr] = '0'; }
+        } catch { results[addr] = null; }
       }));
       if (!cancelled) setTaskManagerBalances(results);
     };
-    fetchBalances();
+    fetchBalances().catch(() => {
+      if (!cancelled) setTaskManagerBalances(Object.fromEntries(budgetTokenKey.split(',').map(addr => [addr, null])));
+    });
     return () => { cancelled = true; };
-  }, [bountyBudgets.length, taskManagerContractAddress, orgChainId]);
+  }, [isOpen, budgetTokenKey, taskManagerContractAddress, orgChainId]);
 
   // Additional managers - stores { address, displayName } objects
   const [managers, setManagers] = useState([]);
@@ -341,9 +349,9 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
 
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} size="lg" scrollBehavior="inside">
-      <ModalOverlay />
-      <ModalContent>
+    <Modal isOpen={isOpen} onClose={handleClose} size="lg" isCentered scrollBehavior="inside">
+      <ModalOverlay bg="blackAlpha.600" />
+      <ModalContent {...taskDialogProps}>
         <ModalHeader>Create Project</ModalHeader>
         <ModalCloseButton />
         <ModalBody>
@@ -390,7 +398,7 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
             {hasCap && (
               <Box w="100%" p={3} bg="gray.50" borderRadius="md">
                 <FormControl>
-                  <FormLabel fontSize="sm">Maximum Share Budget</FormLabel>
+                  <FormLabel fontSize="sm">Maximum budget ({tokenLabel})</FormLabel>
                   <NumberInput
                     value={cap}
                     onChange={(value) => setCap(value)}
@@ -402,7 +410,7 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
                       <NumberDecrementStepper />
                     </NumberInputStepper>
                   </NumberInput>
-                  <Text fontSize="xs" color="gray.500" mt={1}>
+                  <Text fontSize="xs" color="var(--commons-muted)" mt={1}>
                     Total {tokenLabel} that can be allocated to tasks in this project
                   </Text>
                 </FormControl>
@@ -411,18 +419,18 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
 
             <Divider />
 
-            {/* Bounty Token Budgets */}
+            {/* Extra reward budgets */}
             {availableTokens.length > 0 && (
               <>
                 <FormControl>
                   <HStack spacing={1} mb={2}>
-                    <FormLabel mb={0}>Bounty Token Budgets</FormLabel>
-                    <Tooltip label="Enable ERC-20 tokens for bounty payments on tasks in this project. Each token needs a spending cap." placement="top">
+                    <FormLabel mb={0}>Extra reward budgets</FormLabel>
+                    <Tooltip label="Set a spending limit for each currency or choose Unlimited." placement="top">
                       <InfoIcon color="gray.400" boxSize={3} />
                     </Tooltip>
                   </HStack>
-                  <Text fontSize="xs" color="gray.500" mb={3}>
-                    Tasks can only use bounty tokens that are enabled here.
+                  <Text fontSize="xs" color="var(--commons-muted)" mb={3}>
+                    Choose which currencies tasks can offer as extra rewards.
                   </Text>
 
                   <VStack spacing={2} align="stretch">
@@ -438,9 +446,10 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
                                 <Image src={token.logo} alt={token.symbol} boxSize="20px" borderRadius="full" fallback={<></>} />
                               )}
                               <Text fontSize="sm" fontWeight="600">{token.symbol}</Text>
-                              <Text fontSize="xs" color="gray.500">{token.name}</Text>
+                              <Text fontSize="xs" color="var(--commons-muted)">{token.name}</Text>
                             </HStack>
                             <Switch
+                              aria-label={`Enable ${token.symbol} rewards`}
                               isChecked={isEnabled}
                               onChange={(e) => {
                                 if (e.target.checked) {
@@ -459,6 +468,7 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
                               <HStack spacing={3}>
                                 <Checkbox
                                   size="sm"
+                                  aria-label={`Unlimited ${token.symbol} budget`}
                                   isChecked={budget.isUnlimited}
                                   onChange={(e) => {
                                     setBountyBudgets(prev => prev.map(b =>
@@ -481,14 +491,19 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
                                     min={0}
                                     flex={1}
                                   >
-                                    <NumberInputField placeholder={`Max ${token.symbol}`} />
+                                    <NumberInputField aria-label={`${token.symbol} spending limit`} placeholder={`Max ${token.symbol}`} />
                                   </NumberInput>
                                 )}
                               </HStack>
                               {/* Show TaskManager balance and warn if insufficient */}
                               {(() => {
-                                const tmBalance = taskManagerBalances[token.address] || '0';
-                                const formatted = formatTokenAmount(tmBalance, token.decimals, 4);
+                                const tmBalance = taskManagerBalances[token.address];
+                                if (tmBalance == null) return (
+                                  <Text fontSize="xs" color="var(--commons-muted)">
+                                    {tmBalance === null ? `${token.symbol} balance unavailable` : `Checking ${token.symbol} balance…`}
+                                  </Text>
+                                );
+                                const formatted = formatExactAmount(tmBalance, token.decimals);
                                 let insufficient = false;
                                 if (!budget.isUnlimited && budget.cap && Number(budget.cap) > 0) {
                                   try {
@@ -498,11 +513,11 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
                                 }
                                 return (
                                   <>
-                                    <Text fontSize="xs" color="gray.500">
+                                    <Text fontSize="xs" color="var(--commons-muted)">
                                       Available in bounty fund: {formatted} {token.symbol}
                                     </Text>
                                     {insufficient && (
-                                      <Text fontSize="xs" color="orange.400">
+                                      <Text fontSize="xs" color="orange.800">
                                         ⚠ Insufficient — deposit more {token.symbol} via Treasury → Fund Bounties
                                       </Text>
                                     )}
@@ -590,7 +605,7 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
                         type="button"
                         onClick={() => setShowGlobalDefaults((v) => !v)}
                         spacing={1.5}
-                        color="gray.500"
+                        color="var(--commons-muted)"
                         _hover={{ color: 'gray.700' }}
                         aria-expanded={showGlobalDefaults}
                       >
@@ -624,7 +639,7 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
                               ))}
                             </VStack>
                           ) : (
-                            <Text fontSize="xs" color="gray.500">
+                            <Text fontSize="xs" color="var(--commons-muted)">
                               No organization-wide task permissions are configured. Project managers can manage tasks; a proposal can grant roles additional permissions.
                             </Text>
                           )}
@@ -642,11 +657,11 @@ const CreateProjectModal = ({ isOpen, onClose, onCreateProject, roleHatIds = [],
           {creatorKnown ? 'Your account does not have permission to create projects.' : 'Checking project creation permissions…'}
         </Text>}
         <ModalFooter>
-          <Button variant="ghost" mr={3} onClick={handleClose}>
+          <Button {...taskSecondaryProps} onClick={handleClose}>
             Cancel
           </Button>
           <Button
-            colorScheme="purple"
+            {...commonsPrimaryProps}
             onClick={handleSubmit}
             isLoading={loading}
             isDisabled={!canCreateProject}

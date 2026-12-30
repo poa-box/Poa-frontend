@@ -44,15 +44,7 @@ describe('PollDetail renders the activation gate', () => {
     expect(canVote).toContain('!activation.blocked');
   });
 
-  it('and the withheld ballot says WHY — the copy is rendered, not just computed', () => {
-    expect(pollDetail).toMatch(/\?\s*activation\.message/);
-    // The copy must outrank "You're eligible ✓", which is the sentence it contradicts.
-    const blockedAt = pollDetail.search(/activation\.blocked\s*\n\s*\?\s*activation\.message/);
-    // lastIndexOf: the phrase also appears in a comment near the top of the file.
-    const eligibleAt = pollDetail.lastIndexOf("You're eligible ✓");
-    expect(blockedAt).toBeGreaterThan(-1);
-    expect(blockedAt).toBeLessThan(eligibleAt);
-  });
+  // PollDetail.lifecycle.test.jsx renders the blocked message and checks its priority.
 });
 
 describe('the Executor.CallFailed decode reaches both failure surfaces', () => {

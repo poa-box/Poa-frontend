@@ -12,7 +12,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   AlertIcon,
-  Badge,
   Box,
   Button,
   Checkbox,
@@ -23,12 +22,11 @@ import {
   Select,
   Spinner,
   Text,
-  Tooltip,
   VStack,
 } from '@chakra-ui/react';
 import { removalBlockers } from '@/lib/accessV2/rules';
+import { commonsChoiceGroupStyles } from '@/components/shared/commonsDialog';
 import UserIdentity from '@/components/common/UserIdentity';
-import { inputStyles } from '@/components/shared/glassStyles';
 import { useAuthorityMemberships, useAuthoritySubjects } from '@/hooks/accessV2';
 import { applyAutoCopy } from '@/components/voting/create/autoCopy';
 import {
@@ -244,14 +242,14 @@ export default function RoleRemovalConfigurator({ proposal, onChange, planning }
   }, [refetchMemberships, refetchSubjects]);
 
   const banCount = (config.members || []).filter((member) => member.ban).length;
-  const loading = subjectsLoading || membershipsLoading || planning?.loading;
+  const loading = subjectsLoading || membershipsLoading || (selectedRole && planning?.loading);
   const error = subjectsError || membershipsError || planning?.error;
 
   if (!enabled && !subjectsLoading) {
     return (
-      <Alert status="info" borderRadius="md" bg="rgba(66, 153, 225, 0.15)">
-        <AlertIcon color="blue.300" />
-        <Text fontSize="sm" color="gray.200">
+      <Alert status="info" borderRadius="md" bg="blue.50">
+        <AlertIcon color="var(--commons-link)" />
+        <Text fontSize="sm" color="var(--commons-ink)">
           {ROLE_REMOVAL_UNAVAILABLE_MESSAGE}
         </Text>
       </Alert>
@@ -260,24 +258,20 @@ export default function RoleRemovalConfigurator({ proposal, onChange, planning }
 
   return (
     <VStack spacing={4} align="stretch">
-      <Alert status="info" borderRadius="md" bg="rgba(66, 153, 225, 0.15)">
-        <AlertIcon color="blue.300" />
-        <Text fontSize="sm" color="gray.200">
-          Pick one role, then up to {MAX_ROLE_REMOVALS} people. If the vote passes, every removal
-          runs together in one atomic batch — either all selected memberships change or none do.
-        </Text>
-      </Alert>
+      <Text fontSize="sm" color="var(--commons-muted)">
+        Choose up to {MAX_ROLE_REMOVALS} people from one role. If the vote passes, everyone selected
+        leaves that role together. If any removal fails, everyone keeps the role.
+      </Text>
 
       <FormControl>
-        <FormLabel color="gray.200" fontSize="sm">Role</FormLabel>
+        <FormLabel color="var(--commons-ink)" fontSize="sm">Role</FormLabel>
         <Select
           value={config.subjectId || ''}
           onChange={handleRoleChange}
           placeholder="Select a role"
-          {...inputStyles}
         >
           {(roles || []).map((role) => (
-            <option key={role.subjectId} value={role.subjectId} style={{ background: '#1a1a2e' }}>
+            <option key={role.subjectId} value={role.subjectId}>
               {role.name || `Role ${role.subjectId}`} ({role.memberCount || 0})
             </option>
           ))}
@@ -285,17 +279,17 @@ export default function RoleRemovalConfigurator({ proposal, onChange, planning }
       </FormControl>
 
       {loading && (
-        <HStack justify="center" py={6} color="gray.300">
+        <HStack role="status" justify="center" py={6} color="var(--commons-ink)">
           <Spinner size="sm" />
           <Text fontSize="sm">Loading current role holders…</Text>
         </HStack>
       )}
 
       {error && !loading && (
-        <Alert status="error" borderRadius="md" bg="rgba(229, 62, 62, 0.14)">
+        <Alert status="error" borderRadius="md" bg="red.50">
           <AlertIcon />
           <HStack justify="space-between" w="100%" spacing={3}>
-            <Text fontSize="sm" color="gray.200">Could not load the current role holders.</Text>
+            <Text fontSize="sm" color="var(--commons-ink)">Could not load the current role holders.</Text>
             <Button
               size="xs"
               variant="outline"
@@ -312,35 +306,34 @@ export default function RoleRemovalConfigurator({ proposal, onChange, planning }
 
       {selectedRole && !loading && !error && (
         <Box>
-          <HStack justify="space-between" align="flex-end" mb={3} gap={3}>
-            <FormControl flex="1">
-              <FormLabel color="gray.200" fontSize="sm">People</FormLabel>
+          <HStack justify="space-between" align="flex-end" mb={3} flexWrap="wrap" spacing={2}>
+            <FormControl flex="1 1 190px">
+              <FormLabel color="var(--commons-ink)" fontSize="sm">People</FormLabel>
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search by name or address"
-                {...inputStyles}
               />
             </FormControl>
             <Button
               size="sm"
               variant="ghost"
-              color="purple.200"
+              color="var(--commons-link)"
               onClick={toggleVisible}
               isDisabled={filteredMembers.length === 0}
-              mb="1px"
+              minH="40px"
             >
               {allVisibleSelected ? 'Clear shown' : 'Select shown'}
             </Button>
           </HStack>
 
           <HStack justify="space-between" mb={2}>
-            <Text fontSize="xs" color="gray.400">
+            <Text fontSize="xs" color="var(--commons-muted)">
               {filteredMembers.length} current {filteredMembers.length === 1 ? 'member' : 'members'}
             </Text>
             <Text
               fontSize="xs"
-              color={(config.members || []).length >= MAX_ROLE_REMOVALS ? 'orange.300' : 'gray.400'}
+              color={(config.members || []).length >= MAX_ROLE_REMOVALS ? 'orange.800' : 'var(--commons-muted)'}
             >
               {(config.members || []).length} / {MAX_ROLE_REMOVALS} selected
             </Text>
@@ -350,59 +343,45 @@ export default function RoleRemovalConfigurator({ proposal, onChange, planning }
             align="stretch"
             spacing={2}
             maxH="300px"
+            sx={commonsChoiceGroupStyles}
             overflowY="auto"
-            pr={1}
+            p={1}
           >
             {filteredMembers.map((member) => {
               const key = addressKey(member.user);
               const checked = selectedKeys.has(key);
               const reasons = removalBanReasons(member);
-              const needsBan = reasons.length > 0;
-              const disabled = !checked && (config.members || []).length >= MAX_ROLE_REMOVALS;
+              const needsBan = member.removalPreflight
+                ? member.removalPreflight.reason === ACTION_REASON.RemovalIneffective
+                : reasons.length > 0;
+              const disabled = !checked && (!member.removalPreflight || selectedKeys.size >= MAX_ROLE_REMOVALS);
               return (
-                <Box
+                <Checkbox
                   key={key}
-                  border="1px solid"
-                  borderColor={checked ? 'purple.400' : 'whiteAlpha.200'}
-                  bg={checked ? 'rgba(148, 115, 220, 0.13)' : 'whiteAlpha.50'}
-                  borderRadius="md"
-                  px={3}
-                  py={2.5}
+                  spacing={3} colorScheme="purple"
+                  flexShrink={0}
+                  isChecked={checked}
+                  isDisabled={disabled}
+                  onChange={() => toggleMember(member)}
                 >
-                  <Checkbox
-                    isChecked={checked}
-                    isDisabled={disabled}
-                    onChange={() => toggleMember(member)}
-                    colorScheme="purple"
-                    w="100%"
-                  >
-                    <HStack justify="space-between" w="100%" minW={0} spacing={3}>
-                      <VStack align="start" spacing={0} minW={0}>
-                        <UserIdentity
-                          address={member.user}
-                          usernameHint={member.username}
-                          link={false}
-                          size="xs"
-                          nameColor="white"
-                          nameFontSize="sm"
-                        />
-                        <Text fontSize="2xs" color="gray.500" fontFamily="mono">
-                          {shortAddress(member.user)}
-                        </Text>
-                      </VStack>
-                      {needsBan ? (
-                        <Tooltip
-                          hasArrow
-                          label={`A normal removal would not work because of ${reasons.join(', ')}. The vote must block this role until another vote reverses it.`}
-                        >
-                          <Badge colorScheme="orange" flexShrink={0}>Block required</Badge>
-                        </Tooltip>
-                      ) : (
-                        <Badge colorScheme="gray" flexShrink={0}>Remove</Badge>
-                      )}
-                    </HStack>
-                  </Checkbox>
-                </Box>
+                  <HStack spacing={2} flexWrap="wrap">
+                    <UserIdentity
+                      address={member.user}
+                      usernameHint={member.username}
+                      link={false}
+                      size="xs"
+                      nameColor="var(--commons-ink)"
+                      nameFontSize="sm"
+                    />
+                    <Text fontSize="xs" color="var(--commons-muted)" fontFamily="mono">{shortAddress(member.user)}</Text>
+                  </HStack>
+                  {needsBan && (
+                    <Text fontSize="13px" color="orange.800" mt={1}>
+                      <strong>Block required.</strong>{' '}
+                      {reasons.length ? 'This member still qualifies through ' + reasons.join(', ') + '.' : 'This member could reclaim the role.'}
+                    </Text>
+                  )}
+                </Checkbox>
               );
             })}
           </VStack>
@@ -410,12 +389,12 @@ export default function RoleRemovalConfigurator({ proposal, onChange, planning }
           {filteredMembers.length === 0 && (
             <Box
               border="1px dashed"
-              borderColor="whiteAlpha.300"
+              borderColor="var(--commons-line)"
               borderRadius="md"
               p={5}
               textAlign="center"
             >
-              <Text fontSize="sm" color="gray.400">
+              <Text fontSize="sm" color="var(--commons-muted)">
                 {roleMembers.length === 0 ? 'This role has no current members.' : 'No members match that search.'}
               </Text>
             </Box>
@@ -424,21 +403,20 @@ export default function RoleRemovalConfigurator({ proposal, onChange, planning }
       )}
 
       {banCount > 0 && (
-        <Alert status="warning" borderRadius="md" bg="rgba(221, 107, 32, 0.14)">
-          <AlertIcon color="orange.300" />
+        <Alert status="warning" borderRadius="md" bg="orange.50">
+          <AlertIcon color="orange.800" />
           <VStack align="stretch" spacing={2}>
-            <Text fontSize="sm" color="gray.200">
-              {banCount} selected {banCount === 1 ? 'person still qualifies' : 'people still qualify'}
-              {' '}through this role’s rules. Removing {banCount === 1 ? 'them' : 'those people'} also
-              blocks them from reclaiming it; another vote can unblock them later.
+            <Text fontSize="sm" color="var(--commons-ink)">
+              Removing {banCount} selected {banCount === 1 ? 'person' : 'people'} also blocks them
+              from reclaiming this role. Another vote can restore access.
             </Text>
             <Checkbox
               isChecked={Boolean(config.confirmBans)}
               onChange={(event) => updateConfig({ ...config, confirmBans: event.target.checked })}
               colorScheme="orange"
             >
-              <Text fontSize="sm" fontWeight="600" color="orange.100">
-                I understand this adds a governance block.
+              <Text fontSize="sm" fontWeight="600" color="orange.900">
+                I understand this will block access to this role.
               </Text>
             </Checkbox>
           </VStack>

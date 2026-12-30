@@ -21,6 +21,7 @@ import {
   Textarea,
   VStack,
 } from '@chakra-ui/react';
+import { commonsDialogProps, commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import { useAuth } from '@/context/authState';
 import { useWeb3Services } from '@/hooks/useWeb3Services';
 import { useTransactionWithNotification } from '@/hooks/useTransactionWithNotification';
@@ -29,12 +30,11 @@ import { usePOContext } from '@/context/POContext';
 import { useIPFScontext } from '@/context/ipfsContext';
 import { RefreshEvent } from '@/context/RefreshContext';
 import EstTimePicker from '@/components/TaskManager/EstTimePicker';
-import { inputStyles } from '@/components/shared/glassStyles';
 import { formatEstTime } from '@/util/taskUtils';
 import { buildContributionReason, getContributionQuote, MAX_REASON_LENGTH } from '@/lib/profile/contributionRequest';
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 21 });
-const fieldStyles = { ...inputStyles, borderRadius: 'lg', minH: 11 };
+const fieldStyles = { borderRadius: 'lg', minH: 11 };
 
 // Unmount the draft on close, organization change, or account change. Time and
 // amounts from one organization's rules must not follow someone into another.
@@ -122,19 +122,19 @@ function ContributionRequestForm({ onClose, executeWithNotification }) {
 
   return (
     <Modal isOpen onClose={handleClose} size="lg" isCentered scrollBehavior="inside" initialFocusRef={descriptionRef} closeOnEsc={!loading} closeOnOverlayClick={!loading}>
-      <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent as="form" onSubmit={handleSubmit} bg="gray.900" color="white" borderRadius="2xl" border="1px solid" borderColor="whiteAlpha.200" boxShadow="2xl" mx={4} my={6} maxH="calc(100dvh - 48px)">
-        <ModalHeader px={{ base: 5, md: 6 }} pt={6} pb={4} pr={14}>
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
+      <ModalContent {...commonsDialogProps} as="form" onSubmit={handleSubmit} overflow="hidden">
+        <ModalHeader px={{ base: 5, md: 6 }} bg="#f1edff" py={4} pr={14}>
           <Text as="h2" fontSize="xl" fontWeight="600" letterSpacing="-0.025em">Record a contribution</Text>
-          <Text fontSize="sm" color="gray.400" fontWeight="normal" lineHeight="tall" mt={2}>
+          <Text fontSize="sm" color="var(--commons-muted)" fontWeight="normal" fontFamily="body" letterSpacing="normal" mt={1}>
             For work not already covered by tasks or lessons.
           </Text>
         </ModalHeader>
-        <ModalCloseButton top={5} right={4} isDisabled={loading} color="gray.400" _hover={{ bg: 'whiteAlpha.100', color: 'white' }} />
-        <ModalBody px={{ base: 5, md: 6 }} pb={5}>
+        <ModalCloseButton top={5} right={4} isDisabled={loading} color="var(--commons-muted)" />
+        <ModalBody px={{ base: 5, md: 6 }} py={5}>
           <VStack spacing={5} align="stretch">
             <FormControl isRequired isDisabled={loading}>
-              <FormLabel fontSize="sm" color="gray.200">What did you contribute?</FormLabel>
+              <FormLabel fontSize="sm" color="var(--commons-ink)">What did you contribute?</FormLabel>
               <Textarea
                 ref={descriptionRef}
                 value={reason}
@@ -147,57 +147,57 @@ function ContributionRequestForm({ onClose, executeWithNotification }) {
                 {...fieldStyles}
               />
               <HStack justify="space-between" align="baseline" spacing={2} mt={2}>
-                <FormHelperText m={0} color="gray.400" fontSize="xs">Add links if helpful.</FormHelperText>
-                <Text color="gray.400" fontSize="xs" flexShrink={0}>{reason.length}/{MAX_REASON_LENGTH}</Text>
+                <FormHelperText m={0} color="var(--commons-muted)" fontSize="xs">Add links if helpful.</FormHelperText>
+                <Text color="var(--commons-muted)" fontSize="xs" flexShrink={0}>{reason.length}/{MAX_REASON_LENGTH}</Text>
               </HStack>
             </FormControl>
 
             {hoursOnly ? (
               <FormControl as="fieldset" isRequired isDisabled={loading} isInvalid={showQuoteError}>
-                <FormLabel as="legend" fontSize="sm" color="gray.200">Time contributed</FormLabel>
+                <FormLabel as="legend" fontSize="sm" color="var(--commons-ink)">Time contributed</FormLabel>
                 <EstTimePicker
                   value={hours}
                   onChange={setHours}
-                  inputStyles={{ ...fieldStyles, 'aria-label': 'Hours contributed', isDisabled: loading }}
-                  selectStyles={{ ...fieldStyles, 'aria-label': 'Minutes contributed', isDisabled: loading, sx: { option: { bg: 'gray.900', color: 'white' } } }}
+                  inputStyles={{ ...fieldStyles, id: 'contribution-hours', 'aria-label': 'Hours contributed', isDisabled: loading }}
+                  selectStyles={{ ...fieldStyles, id: 'contribution-minutes', 'aria-label': 'Minutes contributed', isDisabled: loading }}
                 />
                 <FormErrorMessage fontSize="xs">{errors[quote.error]}</FormErrorMessage>
               </FormControl>
             ) : (
               <FormControl isRequired isDisabled={loading} isInvalid={showQuoteError}>
-                <FormLabel fontSize="sm" color="gray.200">Amount to request</FormLabel>
+                <FormLabel fontSize="sm" color="var(--commons-ink)">Amount to request</FormLabel>
                 <InputGroup>
                   <Input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="numeric" placeholder="e.g. 20" {...fieldStyles} borderRightRadius={0} />
-                  <InputRightAddon minH={11} maxW="45%" height="auto" bg="whiteAlpha.100" borderColor="whiteAlpha.300" color="gray.300" fontSize="sm" borderRightRadius="lg" overflowWrap="anywhere">{tokenLabel}</InputRightAddon>
+                  <InputRightAddon minH={11} maxW="45%" height="auto" bg="#f3f5fa" borderColor="#798398" color="var(--commons-muted)" fontSize="sm" borderRightRadius="lg" overflowWrap="anywhere">{tokenLabel}</InputRightAddon>
                 </InputGroup>
                 <FormErrorMessage fontSize="xs">{errors[quote.error]}</FormErrorMessage>
               </FormControl>
             )}
 
             {hoursOnly && (
-              <Box p={4} borderRadius="xl" bg="whiteAlpha.50" border="1px solid" borderColor="whiteAlpha.200" aria-live="polite" aria-atomic="true">
+              <Box p={4} borderRadius="xl" bg="#e6f8f3" aria-live="polite" aria-atomic="true">
                 <HStack justify="space-between" align="baseline" spacing={3} flexWrap="wrap">
-                  <Text color="gray.300" fontSize="sm">Request amount</Text>
+                  <Text color="var(--commons-muted)" fontSize="sm">Request amount</Text>
                   <HStack spacing={2} align="baseline" flexWrap="wrap">
                     <Text fontSize="2xl" lineHeight="short" fontWeight="600" letterSpacing="-0.03em" data-testid="contribution-request-amount">{quote.amount ? numberFormat.format(Number(quote.amount)) : '—'}</Text>
-                    <Text fontSize="sm" color="purple.200" overflowWrap="anywhere">{tokenLabel}</Text>
+                    <Text fontSize="sm" color="var(--commons-violet)" overflowWrap="anywhere">{tokenLabel}</Text>
                   </HStack>
                 </HStack>
-                <Text fontSize="xs" color="gray.400" mt={2}>
+                <Text fontSize="xs" color="var(--commons-muted)" mt={2}>
                   {quote.amount ? `${formatEstTime(quote.hours)} at ` : 'Organization rate: '}{numberFormat.format(quote.hourlyRate)} {tokenLabel} per hour
                 </Text>
-                {quote.rounded && !quote.error && <Text fontSize="xs" color="gray.400" mt={1}>Rounded to whole {tokenLabel}, just like task rewards.</Text>}
+                {quote.rounded && !quote.error && <Text fontSize="xs" color="var(--commons-muted)" mt={1}>Rounded to whole {tokenLabel}, just like task rewards.</Text>}
               </Box>
             )}
-            {!participationTokenAddress && <Text role="status" color="gray.300" fontSize="sm">Contribution requests aren’t available for this organization yet.</Text>}
+            {!participationTokenAddress && <Text role="status" color="var(--commons-muted)" fontSize="sm">Contribution requests aren’t available for this organization yet.</Text>}
           </VStack>
         </ModalBody>
-        <ModalFooter px={{ base: 5, md: 6 }} py={5} borderTop="1px solid" borderColor="whiteAlpha.100">
+        <ModalFooter px={{ base: 5, md: 6 }} py={5} borderTop="1px solid" borderColor="var(--commons-line)">
           <VStack w="100%" align="stretch" spacing={4}>
-            <Text color="gray.400" fontSize="xs">{!isReady || !tokenRequest ? 'Preparing your account…' : 'Added to your balance after your organization approves.'}</Text>
+            <Text color="var(--commons-muted)" fontSize="xs">{!isReady || !tokenRequest ? 'Preparing your account…' : 'Added to your balance after your organization approves.'}</Text>
             <HStack justify="flex-end" spacing={3}>
-              <Button type="button" variant="ghost" color="gray.300" minH={11} onClick={handleClose} isDisabled={loading} _hover={{ bg: 'whiteAlpha.100', color: 'white' }}>Cancel</Button>
-              <Button type="submit" colorScheme="purple" minH={11} isLoading={loading} loadingText="Sending…" isDisabled={!ready || loading}>Send for review</Button>
+              <Button type="button" variant="ghost" color="var(--commons-muted)" minH={11} onClick={handleClose} isDisabled={loading}>Cancel</Button>
+              <Button type="submit" {...commonsPrimaryProps} minH={11} isLoading={loading} loadingText="Sending…" isDisabled={!ready || loading}>Send for review</Button>
             </HStack>
           </VStack>
         </ModalFooter>

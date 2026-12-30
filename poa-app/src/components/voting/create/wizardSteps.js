@@ -1,7 +1,7 @@
 /**
  * wizardSteps — the Create-a-Vote wizard's step machine.
  *
- * Pure: no React, no Chakra, no ethers. `CreateVoteModal` owns the `step` state
+ * Pure: no React, no Chakra, no ethers. `VotingPage` owns the `step` state
  * itself; this module owns (a) which steps exist for a given proposal type and
  * (b) where a proposal should re-enter the flow — fresh open, deep link, or
  * restored draft, all through one mechanism.
@@ -15,6 +15,17 @@ export const STEP_INTENT = 'intent';
 export const STEP_CONFIG = 'config';
 export const STEP_DETAILS = 'details';
 export const STEP_REVIEW = 'review';
+
+// A closed wizard retains its last intent. Never use that intent alone to
+// enable a query, including after returning to the gallery.
+export function proposalReads({ isOpen, type, authorityEnabled, step }) {
+  const active = isOpen && [STEP_CONFIG, STEP_DETAILS, STEP_REVIEW].includes(step);
+  return {
+    roleCreation: !!(active && authorityEnabled && type === 'createRole'),
+    pots: !!(active && type === 'transferFunds'),
+    governance: !!(active && authorityEnabled && (type === 'election' || type === 'removeRoleMembers')),
+  };
+}
 
 /**
  * Types that get their own configuration screen before the details screen.

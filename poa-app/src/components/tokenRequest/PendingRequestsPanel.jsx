@@ -153,14 +153,14 @@ const PendingRequestsPanel = ({ executeWithNotification, review, setReview }) =>
   };
 
   if (!organizationReady) {
-    return <Text color="gray.300">Requests are unavailable until the organization is ready.</Text>;
+    return <Text color="var(--commons-muted)">Requests are unavailable until the organization is ready.</Text>;
   }
 
   if (loading && !pendingRequests.length) {
     return (
       <Box p={4} textAlign="center">
         <PulseLoader size="md" />
-        <Text mt={2} color="gray.300">Loading requests…</Text>
+        <Text mt={2} color="var(--commons-muted)">Loading requests…</Text>
       </Box>
     );
   }
@@ -176,7 +176,7 @@ const PendingRequestsPanel = ({ executeWithNotification, review, setReview }) =>
 
   if (pendingRequests.length === 0) {
     return (
-      <Box py={2} color="gray.300" fontSize="sm" role="status">
+      <Box py={2} color="var(--commons-muted)" fontSize="sm" role="status">
         <Text>No pending {tokenLabel} requests to review.</Text>
       </Box>
     );
@@ -198,18 +198,18 @@ const PendingRequestsPanel = ({ executeWithNotification, review, setReview }) =>
           const disabled = !!active || !canReview || request.status !== 'Pending';
 
           return (
-            <AccordionItem key={request.id} border="1px" borderColor="whiteAlpha.300" borderRadius="md" mb={2}>
+            <AccordionItem key={request.id} border="1px" borderColor="var(--commons-line)" borderRadius="md" mb={2}>
               <AccordionButton>
                 <Box flex="1" minW={0} textAlign="left">
                   <HStack flexWrap="wrap" spacing={3} rowGap={0}>
                     <Text fontWeight="medium">
                       {amount ? `${amount} ${tokenLabel}` : 'Amount unavailable'}
                     </Text>
-                    <Text fontSize="sm" color="gray.300">
+                    <Text fontSize="sm" color="var(--commons-muted)">
                       from {formatAddress(request.requester)}
                     </Text>
                   </HStack>
-                  <Text fontSize="xs" color="gray.400">
+                  <Text fontSize="xs" color="var(--commons-muted)">
                     {formatDate(request.createdAt)}
                   </Text>
                 </Box>
@@ -218,7 +218,7 @@ const PendingRequestsPanel = ({ executeWithNotification, review, setReview }) =>
               <AccordionPanel pb={4}>
                 <VStack align="stretch" spacing={3}>
                   <Box>
-                    <Text fontSize="sm" fontWeight="medium" color="gray.300">
+                    <Text fontSize="sm" fontWeight="medium" color="var(--commons-muted)">
                       Reason
                     </Text>
                     <Text fontSize="sm" whiteSpace="pre-line">
@@ -228,16 +228,16 @@ const PendingRequestsPanel = ({ executeWithNotification, review, setReview }) =>
 
                   <Divider />
 
-                  <HStack justify="flex-end" spacing={2}>
+                  <HStack justify="flex-end" spacing={2} flexWrap="wrap">
                     {!isAuthHydrated ? (
-                      <Text fontSize="sm" color="gray.300">Checking your account before reviewing requests...</Text>
+                      <Text fontSize="sm" color="var(--commons-muted)">Checking your account…</Text>
                     ) : !isAuthenticated || !isValidAddress(accountAddress) ? (
-                      <Text fontSize="sm" color="gray.300">Sign in to review requests.</Text>
+                      <Text fontSize="sm" color="var(--commons-muted)">Sign in to review requests.</Text>
                     ) : !requesterKnown ? (
-                      <Text fontSize="sm" color="gray.300">The member for this request is unavailable.</Text>
+                      <Text fontSize="sm" color="var(--commons-muted)">The member for this request is unavailable.</Text>
                     ) : ownRequest ? (
                       <>
-                        <Text fontSize="sm" color="gray.300" fontStyle="italic">
+                        <Text fontSize="sm" color="var(--commons-muted)" fontStyle="italic">
                           You cannot approve your own request. Another approver can review it.
                         </Text>
                         <Button
@@ -255,6 +255,7 @@ const PendingRequestsPanel = ({ executeWithNotification, review, setReview }) =>
                         <Button
                           size="sm"
                           colorScheme="red"
+                          color="red.700"
                           variant="outline"
                           onClick={() => handleReview(request, false)}
                           isLoading={isLoading && !active.approve}
@@ -264,7 +265,9 @@ const PendingRequestsPanel = ({ executeWithNotification, review, setReview }) =>
                         </Button>
                         <Button
                           size="sm"
-                          colorScheme="green"
+                          bg="green.700"
+                          color="white"
+                          _hover={{ bg: 'green.800' }}
                           onClick={() => handleReview(request, true)}
                           isLoading={isLoading && active.approve}
                           isDisabled={disabled || !amount}

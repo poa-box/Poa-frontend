@@ -4,7 +4,7 @@
  * Used in governance proposals to adjust hybrid voting class slicePct values.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect } from 'react';
 import {
   VStack,
   HStack,
@@ -14,112 +14,62 @@ import {
   SliderTrack,
   SliderFilledTrack,
   SliderThumb,
-  Badge,
   Alert,
   AlertIcon,
 } from '@chakra-ui/react';
 
-const STRATEGY_LABELS = {
-  DIRECT: 'Democracy',
-  ERC20_BAL: 'Participation',
-  0: 'Democracy',
-  1: 'Participation',
-};
+import { usePOContext } from '@/context/POContext';
+import { classByIndex, isDirectClass } from '@/lib/voting/votingClasses';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 
-const STRATEGY_COLORS = {
-  DIRECT: 'purple',
-  ERC20_BAL: 'blue',
-  0: 'purple',
-  1: 'blue',
-};
+function groupInfo(cls, index, asset, tokenLabel) {
+  if (isDirectClass(cls)) return { name: 'Membership', detail: 'One vote each', color: 'var(--commons-violet)' };
+  if (cls.strategy === 'ERC20_BAL' || cls.strategy === 'PARTICIPATION' || Number(cls.strategy) === 1) {
+    const own = !cls.asset || !asset || String(cls.asset).toLowerCase() === String(asset).toLowerCase();
+    const balance = own ? tokenLabel : 'balance';
+    return {
+      name: own ? 'Contributions' : 'Balance',
+      detail: cls.quadratic ? 'Weighted by the square root of ' + balance : 'Weighted by ' + balance,
+      color: 'var(--commons-link)',
+    };
+  }
+  return { name: 'Voting group ' + (index + 1), detail: cls.quadratic ? 'Quadratic' : '', color: 'var(--commons-muted)' };
+}
 
-/**
- * Stacked color bar showing the weight distribution
- */
-const WeightBar = ({ classes }) => {
-  return (
-    <HStack spacing={0} h="8px" borderRadius="full" overflow="hidden" w="100%">
-      {classes.map((cls) => {
-        const color = STRATEGY_COLORS[cls.strategy] || 'gray';
-        return (
-          <Box
-            key={cls.classIndex ?? cls.strategy}
-            h="100%"
-            w={`${cls.slicePct}%`}
-            bg={`${color}.400`}
-            transition="width 0.2s"
-          />
-        );
-      })}
-    </HStack>
-  );
-};
-
-/**
- * Single class row with strategy label and weight slider
- */
-const ClassRow = ({ cls, index, onWeightChange, totalClasses }) => {
-  const label = STRATEGY_LABELS[cls.strategy] || `Class ${index + 1}`;
-  const color = STRATEGY_COLORS[cls.strategy] || 'gray';
-
-  return (
-    <Box
-      p={3}
-      bg="whiteAlpha.50"
-      borderRadius="md"
-      border="1px solid rgba(148, 115, 220, 0.2)"
-    >
-      <HStack justify="space-between" mb={2}>
-        <HStack spacing={2}>
-          <Badge colorScheme={color} variant="subtle" fontSize="xs">
-            {label}
-          </Badge>
-          {cls.quadratic && (
-            <Badge colorScheme="teal" variant="subtle" fontSize="xs">
-              Quadratic
-            </Badge>
-          )}
-        </HStack>
-        <Text fontSize="lg" fontWeight="bold" color={`${color}.300`}>
-          {cls.slicePct}%
-        </Text>
-      </HStack>
-      <Slider
-        value={cls.slicePct}
-        onChange={(val) => onWeightChange(index, val)}
-        min={1}
-        max={totalClasses > 1 ? 99 : 100}
-        step={1}
-        focusThumbOnChange={false}
-      >
-        <SliderTrack bg="whiteAlpha.200">
-          <SliderFilledTrack bg={`${color}.400`} />
-        </SliderTrack>
-        <SliderThumb boxSize={5}>
-          <Text fontSize="2xs" fontWeight="bold" color="gray.700">
-            {cls.slicePct}
-          </Text>
-        </SliderThumb>
-      </Slider>
-    </Box>
-  );
-};
+// Keep at least one point in every group, then round toward the proportional
+// targets. Taking all rounding error from a single group can make it negative.
+export function redistributeWeights(classes, changed, requested) {
+  const weight = Math.min(101 - classes.length, Math.max(1, Math.round(requested)));
+  const others = classes.map((cls, i) => i === changed ? 0 : Math.max(0, Number(cls.slicePct) || 0));
+  const total = others.reduce((sum, pct) => sum + pct, 0);
+  const targets = others.map((pct, i) => i === changed ? weight
+    : (100 - weight) * (total ? pct / total : 1 / (classes.length - 1)));
+  const result = targets.map(pct => Math.max(1, Math.floor(pct)));
+  let delta = 100 - result.reduce((sum, pct) => sum + pct, 0);
+  while (delta) {
+    const direction = Math.sign(delta);
+    let best = -1, priority = -Infinity;
+    result.forEach((pct, i) => {
+      if (i === changed || pct + direction < 1) return;
+      const score = direction * (targets[i] - pct);
+      if (score > priority) { best = i; priority = score; }
+    });
+    if (best < 0) break;
+    result[best] += direction;
+    delta -= direction;
+  }
+  return classes.map((cls, i) => ({ ...cls, slicePct: result[i] }));
+}
 
 const VotingClassWeightsInput = ({ currentClasses = [], value, onChange }) => {
-  // Initialize local state from value (if set) or currentClasses
-  const [classes, setClasses] = useState(() => {
-    if (Array.isArray(value) && value.length > 0) return value;
-    if (Array.isArray(currentClasses) && currentClasses.length > 0) {
-      return currentClasses.map(cls => ({ ...cls }));
-    }
-    return [];
-  });
+  const { tokenLabel = DEFAULT_TOKEN_LABEL, participationTokenAddress } = usePOContext();
+  const classes = Array.isArray(value) && value.length ? value : currentClasses;
+  const groups = classes.map((cls, i) => groupInfo(cls, i, participationTokenAddress, tokenLabel));
 
   // Sync when currentClasses changes and value is empty
   useEffect(() => {
     if ((!value || value.length === 0) && currentClasses.length > 0) {
       const initial = currentClasses.map(cls => ({ ...cls }));
-      setClasses(initial);
       onChange(initial);
     }
   }, [currentClasses]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -127,97 +77,12 @@ const VotingClassWeightsInput = ({ currentClasses = [], value, onChange }) => {
   const totalSlice = classes.reduce((sum, c) => sum + Number(c.slicePct), 0);
   const isValid = totalSlice === 100;
 
-  /**
-   * Handle weight change with proportional redistribution.
-   * Ported from VotingStep.jsx lines 144-200.
-   */
-  const handleWeightChange = useCallback((changedIndex, newWeight) => {
-    setClasses(prev => {
-      const updated = prev.map(c => ({ ...c }));
-
-      if (updated.length === 1) {
-        updated[0] = { ...updated[0], slicePct: 100 };
-        onChange(updated);
-        return updated;
-      }
-
-      // For 2 classes: simple complementary
-      if (updated.length === 2) {
-        const otherIndex = changedIndex === 0 ? 1 : 0;
-        updated[changedIndex] = { ...updated[changedIndex], slicePct: newWeight };
-        updated[otherIndex] = { ...updated[otherIndex], slicePct: 100 - newWeight };
-        onChange(updated);
-        return updated;
-      }
-
-      // For N classes: proportional redistribution
-      const oldWeight = updated[changedIndex].slicePct;
-      const delta = newWeight - oldWeight;
-      if (delta === 0) return prev;
-
-      const otherTotal = updated.reduce((sum, cls, idx) => {
-        return idx === changedIndex ? sum : sum + cls.slicePct;
-      }, 0);
-
-      if (otherTotal === 0) {
-        // Edge case: distribute evenly
-        const otherCount = updated.length - 1;
-        const remaining = 100 - newWeight;
-        const perClass = Math.floor(remaining / otherCount);
-        let leftover = remaining - (perClass * otherCount);
-
-        updated.forEach((cls, idx) => {
-          if (idx === changedIndex) {
-            updated[idx] = { ...cls, slicePct: newWeight };
-          } else {
-            const extra = leftover > 0 ? 1 : 0;
-            leftover -= extra;
-            updated[idx] = { ...cls, slicePct: perClass + extra };
-          }
-        });
-        onChange(updated);
-        return updated;
-      }
-
-      // Proportional redistribution
-      const remaining = 100 - newWeight;
-      const scaleFactor = remaining / otherTotal;
-
-      const newWeights = updated.map((cls, idx) => {
-        if (idx === changedIndex) return newWeight;
-        return Math.max(1, Math.round(cls.slicePct * scaleFactor));
-      });
-
-      // Fix rounding
-      let sum = newWeights.reduce((a, b) => a + b, 0);
-      let diff = 100 - sum;
-      if (diff !== 0) {
-        let maxIdx = -1;
-        let maxVal = 0;
-        newWeights.forEach((w, idx) => {
-          if (idx !== changedIndex && w > maxVal) {
-            maxVal = w;
-            maxIdx = idx;
-          }
-        });
-        if (maxIdx >= 0) newWeights[maxIdx] += diff;
-      }
-
-      newWeights.forEach((weight, idx) => {
-        updated[idx] = { ...updated[idx], slicePct: weight };
-      });
-
-      onChange(updated);
-      return updated;
-    });
-  }, [onChange]);
-
   if (classes.length === 0) {
     return (
-      <Alert status="warning" borderRadius="md" bg="rgba(236, 201, 75, 0.15)">
-        <AlertIcon color="yellow.300" />
-        <Text fontSize="sm" color="yellow.200">
-          No voting classes found. This organization may not have hybrid voting configured.
+      <Alert status="warning" borderRadius="md" bg="orange.50">
+        <AlertIcon color="orange.800" />
+        <Text fontSize="sm" color="orange.900">
+          The voting groups are unavailable. Choose another rule or try again later.
         </Text>
       </Alert>
     );
@@ -225,53 +90,52 @@ const VotingClassWeightsInput = ({ currentClasses = [], value, onChange }) => {
 
   return (
     <VStack spacing={3} align="stretch">
-      <Text fontSize="xs" color="gray.400">
-        Current voting power split — drag sliders to adjust
-      </Text>
-
-      <WeightBar classes={classes} />
-
-      <HStack justify="center" spacing={4} py={1}>
-        {classes.map((cls, i) => {
-          const label = STRATEGY_LABELS[cls.strategy] || `Class ${(cls.classIndex ?? i) + 1}`;
-          const color = STRATEGY_COLORS[cls.strategy] || 'gray';
-          return (
-            <HStack key={cls.classIndex ?? cls.strategy} spacing={1}>
-              <Box w="8px" h="8px" borderRadius="full" bg={`${color}.400`} />
-              <Text fontSize="xs" color="gray.400">
-                {label}: {cls.slicePct}%
+      {isValid && (
+        <HStack spacing="2px" h={2} borderRadius="md" overflow="hidden" aria-hidden>
+          {classes.map((cls, i) => (
+            <Box key={cls.classIndex ?? i} h="100%" flex={Number(cls.slicePct)} bg={groups[i].color} />
+          ))}
+        </HStack>
+      )}
+      {classes.map((cls, i) => {
+        const { detail, name, color } = groups[i];
+        const before = classByIndex(currentClasses, cls.classIndex ?? i)?.slicePct;
+        const changed = before != null && Number(before) !== Number(cls.slicePct);
+        const repeated = groups.filter(group => group.name === name).length > 1;
+        const label = repeated ? name + ' ' + (i + 1) : name;
+        return (
+          <Box key={cls.classIndex ?? i}>
+            <HStack justify="space-between">
+              <Box>
+                <Text fontSize="sm" fontWeight="600" color={color}>{label}</Text>
+                {detail && <Text fontSize="13px" color="var(--commons-muted)">{detail}</Text>}
+              </Box>
+              <Text fontSize="lg" fontWeight="600" color={color} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {changed && (
+                  <Text as="span" fontSize="sm" fontWeight="400" color="var(--commons-muted)" mr={2}>
+                    {before}% →
+                  </Text>
+                )}
+                {cls.slicePct}%
               </Text>
             </HStack>
-          );
-        })}
-      </HStack>
-
-      {classes.map((cls, i) => (
-        <ClassRow
-          key={cls.classIndex ?? cls.strategy}
-          cls={cls}
-          index={i}
-          onWeightChange={handleWeightChange}
-          totalClasses={classes.length}
-        />
-      ))}
-
-      <Box
-        p={2}
-        borderRadius="md"
-        bg={isValid ? 'rgba(72, 187, 120, 0.1)' : 'rgba(245, 101, 101, 0.1)'}
-        border="1px solid"
-        borderColor={isValid ? 'rgba(72, 187, 120, 0.3)' : 'rgba(245, 101, 101, 0.3)'}
-      >
-        <Text
-          fontSize="xs"
-          fontWeight="medium"
-          color={isValid ? 'green.300' : 'red.300'}
-          textAlign="center"
-        >
-          Total: {totalSlice}% {isValid ? '' : '(must equal 100%)'}
-        </Text>
-      </Box>
+            {classes.length > 1 && (
+              <Slider
+                aria-label={label} aria-valuetext={cls.slicePct + '%'}
+                focusThumbOnChange={false}
+                value={Number(cls.slicePct)} min={1} max={101 - classes.length} step={1} minH="36px"
+                onChange={val => onChange(redistributeWeights(classes, i, val))}
+              >
+                <SliderTrack bg="var(--commons-line)"><SliderFilledTrack bg={color} /></SliderTrack>
+                <SliderThumb boxSize={5} bg="white" border="2px solid" borderColor={color}
+                  _focusVisible={{ outline: '2px solid', outlineColor: color, outlineOffset: '3px' }} />
+              </Slider>
+            )}
+          </Box>
+        );
+      })}
+      {!isValid && <Text role="alert" fontSize="sm" color="red.700">The split totals {totalSlice}%. It must add up to 100%.</Text>}
+      {classes.length === 1 && <Text fontSize="sm">A single voting group has all the voting power.</Text>}
     </VStack>
   );
 };
