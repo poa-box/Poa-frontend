@@ -1,6 +1,6 @@
 // Worker results can come from IndexedDB or verified HTTP blocks. The
 // worker bridge does not expose which one, so count only known sources.
-const counters = { worker: 0, graph: 0, gateway: 0, sessionCache: 0, failure: 0 };
+const counters = { worker: 0, graph: 0, gateway: 0, sessionCache: 0, fileCache: 0, failure: 0 };
 
 let totalFetches = 0;
 let visibilityListenerAttached = false;

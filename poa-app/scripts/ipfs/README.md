@@ -19,9 +19,53 @@ For selected public files replace `--email` with 1–160 explicitly reviewed CID
 node scripts/ipfs/mirror.mjs --local QmU4MJG8rAsfXrGb2sdFCBwcBCosDoVTPKUE5bXowe7Gx4 QmPcrRPKkVg8rN7AfvGSDDjEgrXDvnGoUD7Eq5z14d4eUc
 ```
 
-Only legacy UnixFS files are supported. Limits are 64 KiB per circuit manifest, 8 MiB per part and 64 MiB per WASM or explicit file. Missing files are requested from The Graph then Pinata's public gateway. Requests and logs disclose CIDs. Never pipe visitor input, private records or arbitrary metadata into this command.
+Only legacy UnixFS files are supported. Limits are 64 KiB per circuit manifest, 8 MiB per part and 64 MiB per WASM or explicit file. In replication modes, missing files are requested from The Graph then Pinata's public gateway. Requests and logs disclose CIDs. Never pipe visitor input, private records or arbitrary metadata into this command.
 
 Kubo runs offline with explicit legacy import settings. New files must reproduce their CID before import, then pass recursive pin and full byte checks. To serve retained data, run the repository under your own Kubo service after import. Keep RPC private and restrict gateway access to local content. Maintain independent backups.
+
+## Offline static gateway
+
+Use `--export DIR` with a stopped, trusted Kubo repository that already holds recursive pins. Each example creates a separate release. Choose an existing, trusted, single-writer parent outside the repository and web root. Use physical paths without symlinks and a fresh destination name each time.
+
+```sh
+release="$HOME/poa-email-release"
+node scripts/ipfs/mirror.mjs --export "$release" --email
+node scripts/ipfs/mirror.mjs --export "$HOME/poa-selected-release" QmU4MJG8rAsfXrGb2sdFCBwcBCosDoVTPKUE5bXowe7Gx4 QmPcrRPKkVg8rN7AfvGSDDjEgrXDvnGoUD7Eq5z14d4eUc
+```
+
+Only export material approved for unrestricted public distribution. Explicit lists accept 1–160 canonical CIDv0 file roots and collapse duplicates. The fixed email set includes the two verified manifests. Export never enumerates the pinset, contacts a gateway, imports content or changes pins. It uses offline recursive pin checks, bounded reads and Kubo's legacy `add --only-hash` for every file. The same size limits and exact part lengths apply.
+
+Any missing pin, invalid file or write failure stops the export. A single rename exposes the complete `DIR/ipfs/` tree after verification. An interruption can leave a private staging directory. Publish only after a successful exit. Inspect interrupted releases offline and retry with a new name.
+
+### Hosting and verification
+
+Serve the finished release as the document root of a dedicated independent HTTPS static host. The release and its inner directory are owner-only by default. Grant the serving account read and directory traversal access to the finished tree only. Deploy the entire release atomically, keeping the previous release live until the switch. Keep the Kubo repository and RPC private. No running IPFS node or pinning service is needed to serve the files.
+
+For a static release, set `NEXT_PUBLIC_IPFS_FILE_MIRROR=https://files.example.org` at frontend build time. Use a bare HTTPS origin. After local cache checks and the worker head start, this host is the first whole-file source for legacy CIDv0 reads. It can see the requested CIDs, including misses. A missing or corrupt file falls through to other verified sources. Leave this setting unset to retain the default order. Reserve `NEXT_PUBLIC_IPFS_GATEWAY` for a full gateway that supports raw blocks. For a circuit-only mirror, use `NEXT_PUBLIC_ZKEMAIL_GATEWAY=https://files.example.org/ipfs` to limit requests to the prover.
+
+Serve anonymous GET and HEAD requests at exactly `/ipfs/<CIDv0>` with case-sensitive names, HTTP 200 and the original bytes. Return 404 for unknown paths without long-lived caching. Disable directory listings, redirects, content transformations, application fallbacks, cookies and authentication. Use these headers for successful files and allow CORS on errors too. Omit `Access-Control-Allow-Credentials`.
+
+```http
+Access-Control-Allow-Origin: *
+Content-Type: application/octet-stream
+X-Content-Type-Options: nosniff
+Cache-Control: public, max-age=31536000, immutable
+```
+
+Check the status and headers with your actual host and app origin. Compare the downloaded bytes against the verified release. For a complete audit repeat the comparison for each exported filename.
+
+```sh
+origin=https://files.example.org
+cid=QmU4MJG8rAsfXrGb2sdFCBwcBCosDoVTPKUE5bXowe7Gx4
+curl -fsSI -H 'Origin: https://app.example.org' "$origin/ipfs/$cid"
+(
+  set -eu
+  copy=$(mktemp)
+  trap 'rm -f "$copy"' EXIT
+  curl -fsS "$origin/ipfs/$cid" -o "$copy"
+  cmp "$release/ipfs/$cid" "$copy"
+)
+```
 
 ## Optional Pinata copy
 
