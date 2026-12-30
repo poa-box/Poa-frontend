@@ -1,3 +1,5 @@
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { taskDialogProps, taskSecondaryProps } from '@/components/TaskManager/taskDialogStyles';
 import React, { useMemo, useState } from 'react';
 import {
   Box,
@@ -17,18 +19,7 @@ import {
 } from '@chakra-ui/react';
 import { useTaskBoard } from '@/context/TaskBoardContext';
 import { useDataBaseContext } from '@/context/dataBaseContext';
-import DraftRow from './DraftRow';
-
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(15, 10, 25, 0.97)',
-  boxShadow: 'inset 0 0 15px rgba(148, 115, 220, 0.15)',
-  border: '1px solid rgba(148, 115, 220, 0.3)',
-};
+import DraftRow from '@/components/TaskManager/DraftRow';
 
 const DraftsReviewModal = ({
   isOpen,
@@ -85,29 +76,27 @@ const DraftsReviewModal = ({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="xl" isCentered scrollBehavior="inside">
-      <ModalOverlay bg="blackAlpha.800" />
-      <ModalContent bg="transparent" borderRadius="xl" position="relative" boxShadow="dark-lg" mx={4}>
-        <Box style={glassLayerStyle} />
+      <ModalOverlay bg="blackAlpha.600" />
+      <ModalContent {...taskDialogProps}>
 
-        <ModalHeader color="white" fontSize="xl" fontWeight="bold" pb={2}>
-          Task Drafts
+        <ModalHeader>
+          Task drafts
         </ModalHeader>
-        <ModalCloseButton color="white" />
+        <ModalCloseButton />
 
-        <ModalBody pb={6}>
+        <ModalBody>
           {drafts.length === 0 ? (
-            <Text color="gray.400" fontSize="sm">
-              No drafts yet. In any project&apos;s task board, click &quot;+&quot; and switch to &quot;Save as draft&quot;
-              mode to stage tasks for batch submission.
+            <Text color="var(--commons-muted)" fontSize="sm">
+              No drafts yet. Choose “New task” and then “Save as draft” to prepare tasks to submit together.
             </Text>
           ) : (
             <VStack align="stretch" spacing={6}>
               {groups.map((group, idx) => (
                 <Box key={group.projectId}>
-                  {idx > 0 && <Divider borderColor="whiteAlpha.200" mb={4} />}
+                  {idx > 0 && <Divider borderColor="var(--commons-line)" mb={4} />}
                   <HStack justify="space-between" mb={3}>
-                    <HStack spacing={2}>
-                      <Text color="white" fontSize="sm" fontWeight="bold">
+                    <HStack spacing={2} flexWrap="wrap">
+                      <Text color="var(--commons-ink)" fontSize="sm" fontWeight="bold">
                         {group.projectName}
                       </Text>
                       <Badge colorScheme={group.isActive ? 'purple' : 'gray'} variant="subtle">
@@ -134,7 +123,7 @@ const DraftsReviewModal = ({
                   <HStack justify="flex-end" mt={3}>
                     {group.isActive ? (
                       <Button
-                        colorScheme="purple"
+                        {...commonsPrimaryProps}
                         size="sm"
                         onClick={() => handleSubmitGroup(group.projectId, group.drafts)}
                         isLoading={submittingProjectId === group.projectId}
@@ -145,14 +134,14 @@ const DraftsReviewModal = ({
                     ) : group.projectExists ? (
                       <Button
                         size="sm"
-                        variant="outline"
-                        colorScheme="purple"
+                        {...taskSecondaryProps}
+                        whiteSpace="normal" h="auto" minH="44px"
                         onClick={() => handleSwitchProject(group.projectId)}
                       >
                         Open {group.projectName} drafts
                       </Button>
                     ) : (
-                      <Text fontSize="xs" color="gray.500">
+                      <Text fontSize="xs" color="var(--commons-muted)">
                         Project no longer in this org &mdash; remove drafts manually.
                       </Text>
                     )}
@@ -163,8 +152,8 @@ const DraftsReviewModal = ({
           )}
         </ModalBody>
 
-        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" pt={4}>
-          <Button variant="ghost" onClick={onClose} color="gray.400" _hover={{ bg: 'whiteAlpha.100', color: 'white' }}>
+        <ModalFooter>
+          <Button {...taskSecondaryProps} onClick={onClose}>
             Close
           </Button>
         </ModalFooter>

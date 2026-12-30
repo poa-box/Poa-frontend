@@ -12,7 +12,7 @@ export default function DepositStatus({ auth, services, funds, error, chainMisma
       </HStack>
     );
   }
-  if (error) return <Text role="alert" fontSize="sm" color="red.300">{error}</Text>;
+  if (error) return <Text role="alert" fontSize="sm" color="red.700">{error}</Text>;
   if (!services.isReady) return <Text role="status" fontSize="sm">{services.getNotReadyMessage()}</Text>;
   return null;
 }

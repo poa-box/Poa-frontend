@@ -1,60 +1,62 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePOContext } from '@/context/POContext';
+import { useAuth } from '@/context/authState';
 
-/**
- * useVoteDraft
- *
- * Debounced localStorage autosave for the Create-a-Vote form, keyed per org
- * (`poa:voteDraft:<orgId>`). Mirrors the useTaskDrafts persistence pattern but
- * for a single in-progress proposal object.
- *
- * The hook is deliberately dumb about the proposal's shape: it stores whatever
- * object it's given and hands the same object back on restore. CreateVoteModal
- * owns applying a restored draft back into form state (via the form's
- * general-purpose merge setter), so this hook never needs the granular field
- * handlers.
- *
- * Lifecycle:
- *   - restore-on-open is a one-shot: `pendingDraft` holds the draft that existed
- *     when the modal opened, so the UI can offer "Restored your unsaved draft —
- *     start fresh?" without a save/restore feedback loop re-triggering it.
- *   - autosave is debounced (~500ms) and suppressed until the modal is open, so
- *     merely mounting the modal offscreen never writes a draft.
- *   - clear() wipes the key (used on successful submit and on explicit
- *     start-fresh).
- */
-
+// Older versions stored one draft per organization. Only an explicit restore
+// claims one of those drafts for the current member.
 const STORAGE_PREFIX = 'poa:voteDraft:';
 const DEBOUNCE_MS = 500;
 
-function getKey(orgId) {
-  return `${STORAGE_PREFIX}${orgId}`;
+// Keep the selections for review, never the approval to block a member.
+// Apply this to old drafts as well as new writes.
+export function resetVoteConfirmations(proposal) {
+  const clean = { ...proposal };
+  if (clean.electionConfirmBans) clean.electionConfirmBans = false;
+  if (clean.roleRemovalConfig?.confirmBans || clean.roleRemovalConfig?.liveReconciled) {
+    clean.roleRemovalConfig = { ...clean.roleRemovalConfig, confirmBans: false, liveReconciled: false };
+  }
+  return clean;
 }
 
-function loadDraft(orgId) {
-  if (!orgId || typeof window === 'undefined') return null;
+function loadDraft(key) {
+  if (!key || typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(getKey(orgId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    const parsed = JSON.parse(window.localStorage.getItem(key));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? resetVoteConfirmations(parsed) : null;
   } catch {
     return null;
   }
 }
 
-function writeDraft(orgId, draft) {
-  if (!orgId || typeof window === 'undefined') return;
+function writeDraft(key, draft) {
   try {
-    window.localStorage.setItem(getKey(orgId), JSON.stringify(draft));
+    window.localStorage.setItem(key, JSON.stringify(resetVoteConfirmations(draft)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function removeDraft(key) {
+  if (!key) return;
+  try {
+    window.localStorage.removeItem(key);
   } catch {}
 }
 
-function removeDraft(orgId) {
-  if (!orgId || typeof window === 'undefined') return;
+// The payment planner resolves its source asynchronously. A fresh balance
+// read or a reset of transient permissions is not an edit to a prefilled form.
+function editSignature(proposal) {
+  const clean = resetVoteConfirmations(proposal);
+  delete clean.transferSource;
+  delete clean.transferFinalizeIds;
+  delete clean.transferSourceLabel;
   try {
-    window.localStorage.removeItem(getKey(orgId));
-  } catch {}
+    return JSON.stringify(clean);
+  } catch {
+    // An unsupported prefill cannot be autosaved. Keep its existing draft.
+    return undefined;
+  }
 }
 
 /**
@@ -86,86 +88,80 @@ function isMeaningful(proposal) {
   return false;
 }
 
-export function useVoteDraft({ isOpen, proposal }) {
-  const { orgId } = usePOContext();
-
-  // Draft that existed at the moment the modal last opened. Drives the
-  // dismissible restore banner; null once dismissed/restored/none-existed.
-  const [pendingDraft, setPendingDraft] = useState(null);
-
-  const debounceRef = useRef(null);
-  // Suppress autosave for the render(s) immediately after we clear or after a
-  // restore, so those state churns don't re-persist.
+export function useVoteDraft({ isOpen, proposal, deepLinkedOpen = false }) {
+  const { orgId, orgChainId } = usePOContext();
+  const { accountAddress, isAuthHydrated } = useAuth();
+  const legacyKey = orgId ? `${STORAGE_PREFIX}${orgId}` : null;
+  const key = legacyKey && orgChainId && isAuthHydrated && accountAddress
+    ? `${legacyKey}:${orgChainId}:${accountAddress.toLowerCase()}` : null;
+  const [pending, setPending] = useState(null);
+  const offered = isOpen && key && pending?.key === key ? pending : null;
+  const queued = useRef(null);
+  const baseline = useRef(null);
   const suppressRef = useRef(false);
 
-  // On open: snapshot any existing draft exactly once.
-  const wasOpenRef = useRef(false);
-  useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
-      setPendingDraft(loadDraft(orgId));
-    }
-    if (!isOpen && wasOpenRef.current) {
-      // On close, flush any pending debounce immediately so a last edit isn't lost.
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-    }
-    wasOpenRef.current = isOpen;
-  }, [isOpen, orgId]);
+  const cancelSave = useCallback(() => {
+    if (!queued.current) return;
+    clearTimeout(queued.current.timer);
+    queued.current = null;
+  }, []);
+  const flushSave = useCallback(() => {
+    const save = queued.current;
+    if (!save) return;
+    cancelSave();
+    writeDraft(save.key, save.proposal);
+  }, [cancelSave]);
 
-  // Debounced autosave while the modal is open.
   useEffect(() => {
-    if (!isOpen || !orgId) return undefined;
+    if (!isOpen || !key) return;
+    const saved = loadDraft(key);
+    const draft = saved || loadDraft(legacyKey);
+    setPending(draft ? { key, draft, legacy: !saved } : null);
+    baseline.current = draft || deepLinkedOpen ? editSignature(proposal) : null;
+    suppressRef.current = false;
+    return flushSave;
+    // Snapshot the opening form once. Edits are handled by the debounce below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, key, legacyKey, flushSave]);
+
+  useEffect(() => {
+    cancelSave();
+    if (!isOpen || !key) return;
     if (suppressRef.current) {
       suppressRef.current = false;
-      return undefined;
+      return;
     }
-    if (!isMeaningful(proposal)) return undefined;
-
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      writeDraft(orgId, proposal);
-    }, DEBOUNCE_MS);
-
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [isOpen, orgId, proposal]);
+    if (!isMeaningful(proposal)) return;
+    if (baseline.current !== null) {
+      if (baseline.current === editSignature(proposal)) return;
+      baseline.current = null;
+      setPending(null);
+    }
+    queued.current = { key, proposal, timer: setTimeout(flushSave, DEBOUNCE_MS) };
+  }, [isOpen, key, proposal, cancelSave, flushSave]);
 
   const clear = useCallback(() => {
+    cancelSave();
+    baseline.current = null;
     suppressRef.current = true;
-    removeDraft(orgId);
-    setPendingDraft(null);
-  }, [orgId]);
+    removeDraft(key);
+    setPending(null);
+  }, [key, cancelSave]);
 
-  // Explicit "start fresh" — drop both the stored draft and the banner. The
-  // caller is responsible for resetting form state.
   const startFresh = useCallback(() => {
+    if (offered?.legacy) removeDraft(legacyKey);
     clear();
-  }, [clear]);
+  }, [clear, offered, legacyKey]);
 
-  // Dismiss the restore banner without discarding the draft (it keeps
-  // autosaving as the user edits).
-  const dismissRestorePrompt = useCallback(() => {
-    setPendingDraft(null);
-  }, []);
-
-  // Mark that the next proposal change came from a programmatic restore, so it
-  // doesn't immediately re-persist an identical copy.
   const markRestored = useCallback(() => {
+    cancelSave();
+    if (offered?.legacy && writeDraft(key, offered.draft)) removeDraft(legacyKey);
+    baseline.current = null;
     suppressRef.current = true;
-    setPendingDraft(null);
-  }, []);
+    setPending(null);
+  }, [key, legacyKey, offered, cancelSave]);
 
-  return {
-    orgId,
-    pendingDraft,
-    clear,
-    startFresh,
-    dismissRestorePrompt,
-    markRestored,
-  };
+  return { orgId, pendingDraft: offered?.draft || null, clear, startFresh, markRestored };
 }
 
 export default useVoteDraft;

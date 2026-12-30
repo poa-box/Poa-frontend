@@ -21,10 +21,11 @@ import {
   HStack,
   Badge,
 } from '@chakra-ui/react';
-import VotingClassWeightsInput from './VotingClassWeightsInput';
-import EmailInviteListField from './EmailInviteListField';
+import VotingClassWeightsInput from '@/components/voting/VotingClassWeightsInput';
+import EmailInviteListField from '@/components/voting/EmailInviteListField';
+import { usePOContext } from '@/context/POContext';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import PermissionPicker from '@/components/accessV2/PermissionPicker';
-import { inputStyles } from '@/components/shared/glassStyles';
 import { permsFromSubject } from '@/config/setterDefinitions';
 import { classLabel, contractClassIndex } from '@/lib/voting/votingClasses';
 
@@ -41,6 +42,7 @@ const ParameterInput = ({
   authoritySubjects = [],
   values = {},
 }) => {
+  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   const handleChange = (newValue) => {
     onChange(param.name, newValue);
   };
@@ -56,7 +58,7 @@ const ParameterInput = ({
       return (
         <Select
           placeholder={authoritySubjects.length ? 'Select a role or group' : 'Loading roles…'}
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => {
             const subject = authoritySubjects.find((s) => String(s.subjectId) === e.target.value);
             // The choice, the name for the ballot, and the seed for the permission editor land in
@@ -73,15 +75,14 @@ const ParameterInput = ({
               [param.currentField || 'permsCurrent']: seeded,
             });
           }}
-          {...inputStyles}
         >
           {roles.map((s) => (
-            <option key={s.subjectId} value={s.subjectId} style={{ background: '#1a1a2e' }}>
+            <option key={s.subjectId} value={s.subjectId}>
               {s.name || `Role ${s.subjectId}`}
             </option>
           ))}
           {groups.map((s) => (
-            <option key={s.subjectId} value={s.subjectId} style={{ background: '#1a1a2e' }}>
+            <option key={s.subjectId} value={s.subjectId}>
               {s.name || `Group ${s.subjectId}`} (group)
             </option>
           ))}
@@ -96,8 +97,8 @@ const ParameterInput = ({
       const subjectId = values[param.subjectField || 'subjectId'];
       if (!subjectId) {
         return (
-          <Box p={4} bg="whiteAlpha.50" borderRadius="md" border="1px solid rgba(148, 115, 220, 0.3)">
-            <Text fontSize="sm" color="gray.400">
+          <Box>
+            <Text fontSize="sm" color="var(--commons-muted)">
               Choose a role or group first.
             </Text>
           </Box>
@@ -111,18 +112,10 @@ const ParameterInput = ({
       );
       const current = values[param.currentField || 'permsCurrent'] || seeded;
       return (
-        <Box
-          p={4}
-          bg="whiteAlpha.50"
-          borderRadius="md"
-          border="1px solid rgba(148, 115, 220, 0.3)"
-        >
-          <PermissionPicker
-            value={typeof value === 'object' && value !== null ? value : current}
-            onChange={(next) => handleChange(next)}
-            variant="dark"
-          />
-        </Box>
+        <PermissionPicker
+          value={typeof value === 'object' && value !== null ? value : current}
+          onChange={handleChange}
+        />
       );
     }
     // Reads the saved invite list and shows the people it would let in, instead of
@@ -146,12 +139,11 @@ const ParameterInput = ({
       return (
         <Input
           type="number"
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => handleChange(e.target.value)}
           placeholder={param.placeholder || `Enter ${param.label}`}
           min={param.min}
           max={param.max}
-          {...inputStyles}
         />
       );
 
@@ -169,7 +161,7 @@ const ParameterInput = ({
       return (
         <Select
           placeholder={groupOptions.length > 0 ? 'Select a role or group' : 'Select role'}
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => {
             // OPT-IN, and only for a template that asked: also record the role's NAME. The
             // `roleNames` map the preview and the ballot summary fall back to comes from
@@ -185,10 +177,9 @@ const ParameterInput = ({
             }
             handleChange(e.target.value);
           }}
-          {...inputStyles}
         >
           {roleOptions.map((role) => (
-            <option key={role.hatId} value={role.hatId} style={{ background: '#1a1a2e' }}>
+            <option key={role.hatId} value={role.hatId}>
               {role.name}
             </option>
           ))}
@@ -200,12 +191,11 @@ const ParameterInput = ({
       return (
         <Select
           placeholder="Select project"
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => handleChange(e.target.value)}
-          {...inputStyles}
         >
           {allProjects?.map((project) => (
-            <option key={project.id} value={project.id} style={{ background: '#1a1a2e' }}>
+            <option key={project.id} value={project.id}>
               {project.name}
             </option>
           ))}
@@ -214,23 +204,23 @@ const ParameterInput = ({
 
     case 'toggle':
       return (
-        <HStack spacing={4}>
+        <HStack spacing={2} flexWrap="wrap" role="group" aria-label={param.label || param.name}>
           {param.options?.map((option) => (
             <Box
               key={option}
+              as="button" type="button" aria-pressed={value === option}
               px={4}
               py={2}
               borderRadius="md"
               cursor="pointer"
-              bg={value === option ? 'purple.600' : 'whiteAlpha.100'}
+              bg={value === option ? 'blue.50' : 'white'}
               border="1px solid"
-              borderColor={value === option ? 'purple.400' : 'rgba(148, 115, 220, 0.3)'}
-              color="white"
+              borderColor={value === option ? 'var(--commons-link)' : 'var(--commons-line)'}
+              color="var(--commons-ink)"
               onClick={() => handleChange(option)}
-              _hover={{ borderColor: 'purple.400' }}
-              transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
+              _hover={{ borderColor: 'var(--commons-link)' }}
             >
-              <Text fontSize="sm" fontWeight={value === option ? 'bold' : 'normal'}>
+              <Text as="span" fontSize="sm" fontWeight="600">
                 {option}
               </Text>
             </Box>
@@ -242,12 +232,11 @@ const ParameterInput = ({
       return (
         <Select
           placeholder="Select option"
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => handleChange(e.target.value)}
-          {...inputStyles}
         >
           {param.options?.map((option) => (
-            <option key={option.value} value={option.value} style={{ background: '#1a1a2e' }}>
+            <option key={option.value} value={option.value}>
               {option.label}
             </option>
           ))}
@@ -267,7 +256,7 @@ const ParameterInput = ({
                 value={String(option.value)}
                 colorScheme="purple"
               >
-                <Text fontSize="sm" color="white">{option.label}</Text>
+                <Text fontSize="sm" color="var(--commons-ink)">{option.label}</Text>
               </Checkbox>
             ))}
           </Stack>
@@ -293,8 +282,8 @@ const ParameterInput = ({
       if (classes.length === 0) {
         return (
           <>
-            <Select placeholder="Not loaded yet" isDisabled {...inputStyles} />
-            <Text fontSize="xs" color="gray.400" mt={2}>
+            <Select placeholder="Not loaded yet" isDisabled />
+            <Text fontSize="xs" color="var(--commons-muted)" mt={2}>
               This group’s binding votes haven’t loaded their voters yet. Give it a moment, or pick
               a different action.
             </Text>
@@ -316,13 +305,12 @@ const ParameterInput = ({
               [param.classesField || 'votingClasses']: classes,
             });
           }}
-          {...inputStyles}
         >
           {/* The value is the CONTRACT index (`classIndex`), the uint8 `addHatToClass` stores —
               not the array position, which a filtered or re-versioned class list shifts. */}
           {classes.map((cls, idx) => (
-            <option key={cls?.classIndex ?? idx} value={String(contractClassIndex(classes, idx))} style={{ background: '#1a1a2e' }}>
-              {classLabel(cls, idx)}
+            <option key={cls?.classIndex ?? idx} value={String(contractClassIndex(classes, idx))}>
+              {classLabel(cls, idx, { tokenLabel })}
             </option>
           ))}
         </Select>
@@ -337,8 +325,8 @@ const ParameterInput = ({
             onChange={(e) => handleChange(e.target.checked)}
             colorScheme="purple"
           />
-          <Text fontSize="sm" color="gray.300">
-            {value ? 'Yes' : 'No'}
+          <Text fontSize="sm" color="var(--commons-ink)">
+            {value === true || value === 'true' ? 'Yes' : 'No'}
           </Text>
         </HStack>
       );
@@ -346,10 +334,9 @@ const ParameterInput = ({
     case 'address':
       return (
         <Input
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => handleChange(e.target.value)}
           placeholder="0x..."
-          {...inputStyles}
         />
       );
 
@@ -359,12 +346,11 @@ const ParameterInput = ({
       // overflows the default size inside the create-vote modal.
       return (
         <Input
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => handleChange(e.target.value)}
           placeholder={param.placeholder || '0x...'}
           fontFamily="mono"
           size="sm"
-          {...inputStyles}
         />
       );
 
@@ -373,21 +359,19 @@ const ParameterInput = ({
       return (
         <Input
           type="number"
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => handleChange(e.target.value)}
           placeholder={`Enter ${param.label || param.name}`}
           min={0}
-          {...inputStyles}
         />
       );
 
     default:
       return (
         <Input
-          value={value || ''}
+          value={value ?? ''}
           onChange={(e) => handleChange(e.target.value)}
           placeholder={param.placeholder || `Enter ${param.label || param.name}`}
-          {...inputStyles}
         />
       );
   }
@@ -408,13 +392,8 @@ const SetterParamInputs = ({
 }) => {
   if (!inputs || inputs.length === 0) {
     return (
-      <Box
-        p={4}
-        bg="whiteAlpha.50"
-        borderRadius="md"
-        border="1px solid rgba(148, 115, 220, 0.3)"
-      >
-        <Text fontSize="sm" color="gray.400">
+      <Box>
+        <Text fontSize="sm" color="var(--commons-muted)">
           This action requires no additional configuration.
         </Text>
       </Box>
@@ -440,7 +419,7 @@ const SetterParamInputs = ({
 
         // A rich field renders its own heading and help — wrapping it in a FormLabel
         // would put a second, redundant title above it.
-        if (param.type === 'emailInviteList') {
+        if (param.type === 'emailInviteList' || param.type === 'votingClassWeights') {
           return (
             <Box key={param.name}>
               <ParameterInput
@@ -453,14 +432,20 @@ const SetterParamInputs = ({
                 authoritySubjects={authoritySubjects}
                 values={values}
               />
+              {param.type === 'votingClassWeights' && param.currentClasses?.length > 1 && (
+                <Text fontSize="13px" color="var(--commons-muted)">
+                  Adjust one group and the others update to keep the total at 100%.
+                  {param.v2HelpText && ' See Roles and permissions for who counts in each group.'}
+                </Text>
+              )}
             </Box>
           );
         }
 
         return (
           <FormControl key={param.name}>
-            <FormLabel color="gray.200" fontSize="sm">
-              {param.label || param.name}
+            <FormLabel color="var(--commons-ink)" fontSize="sm" fontWeight="600">
+              {param.name === 'tokenName' ? 'New name' : param.name === 'tokenSymbol' ? 'New symbol' : (param.label || param.name)}
               {param.type === 'permissionMask' && (
                 <Badge ml={2} colorScheme="purple" fontSize="xs">
                   Multi-select
@@ -478,7 +463,7 @@ const SetterParamInputs = ({
               values={values}
             />
             {param.helpText && (
-              <FormHelperText color="gray.400" fontSize="xs">
+              <FormHelperText color="var(--commons-muted)" fontSize="xs">
                 {param.helpText}
               </FormHelperText>
             )}

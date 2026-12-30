@@ -418,6 +418,23 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { root.unmount(); await flush(); }); expect(fetch).not.toHaveBeenCalled(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('mounted actual role/group staged lifecycle with real installed core and services', () => {
+  it('keeps submission blocked while checking settings and offers a retry only after a failure', async () => {
+    let reject;
+    const reviewRoleConfiguration = vi.fn(() => new Promise((_, fail) => { reject = fail; }));
+    const onStatus = vi.fn();
+    await render(<RoleForm value={initial} ctx={{ authority: contracts.membershipAuthority, reviewRoleConfiguration }} onStatus={onStatus} />);
+    expect(byId('role-form-checking')).toBeDefined();
+    expect(byId('role-form-review-retry')).toBeUndefined();
+    expect(onStatus).toHaveBeenLastCalledWith({ atReview: true, blocked: expect.stringContaining('Checking') });
+    await act(async () => { reject(new Error('Could not verify this role.')); await flush(); });
+    expect(byId('role-form-checking')).toBeUndefined();
+    expect(byId('role-form-blocked').textContent).toContain('Could not verify this role.');
+    expect(onStatus).toHaveBeenLastCalledWith({ atReview: true, blocked: 'Could not verify this role.' });
+    await press('role-form-review-retry');
+    expect(byId('role-form-checking')).toBeDefined();
+    expect(reviewRoleConfiguration).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['role', 'proposal'])('retains an uncertain %s publication through reload without another upload or send', async document => {
     if (document === 'role') initial.description = 'Exact requested metadata';
     live.ipfs.addToIpfs.mockRejectedValueOnce(new Error('Upload response lost'));

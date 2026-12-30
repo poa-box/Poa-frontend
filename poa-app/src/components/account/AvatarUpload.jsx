@@ -27,6 +27,7 @@ import {
   useDisclosure,
   useToast,
 } from '@chakra-ui/react';
+import { commonsDialogProps, commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import { EditIcon, CloseIcon } from '@chakra-ui/icons';
 import { FiCamera } from 'react-icons/fi';
 import Cropper from 'react-easy-crop';
@@ -232,10 +233,10 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
       {/* Crop Modal */}
       <Modal isOpen={isOpen} onClose={onClose} size="md" isCentered closeOnOverlayClick={!isUploading}
         closeOnEsc={!isUploading} scrollBehavior="inside">
-        <ModalOverlay bg="blackAlpha.800" />
-        <ModalContent bg="gray.900" borderRadius="2xl">
-          <ModalHeader color="white">Crop photo</ModalHeader>
-          {!isUploading && <ModalCloseButton color="white" />}
+        <ModalOverlay bg="rgba(15,21,40,.42)" />
+        <ModalContent {...commonsDialogProps}>
+          <ModalHeader>Crop photo</ModalHeader>
+          {!isUploading && <ModalCloseButton />}
 
           <ModalBody>
             <Box position="relative" height="300px" borderRadius="xl" overflow="hidden"
@@ -256,7 +257,7 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
             </Box>
 
             <VStack spacing={1} mt={4}>
-              <Text fontSize="xs" color="gray.400">Zoom</Text>
+              <Text fontSize="xs" color="var(--commons-muted)">Zoom</Text>
               <Slider
                 aria-label="Photo zoom"
                 min={1}
@@ -266,8 +267,8 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
                 onChange={setZoom}
                 isDisabled={isUploading}
               >
-                <SliderTrack bg="gray.700">
-                  <SliderFilledTrack bg="purple.400" />
+                <SliderTrack bg="#dce0e9">
+                  <SliderFilledTrack bg="var(--commons-violet)" />
                 </SliderTrack>
                 <SliderThumb boxSize={4} />
               </Slider>
@@ -275,11 +276,11 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
           </ModalBody>
 
           <ModalFooter>
-            <Button variant="ghost" color="gray.400" mr={3} onClick={onClose} isDisabled={isUploading}>
+            <Button variant="ghost" color="var(--commons-muted)" mr={3} onClick={onClose} isDisabled={isUploading}>
               Cancel
             </Button>
             <Button
-              colorScheme="purple"
+              {...commonsPrimaryProps}
               onClick={handleCropConfirm}
               isDisabled={isDisabled || !croppedAreaPixels}
               isLoading={isUploading}

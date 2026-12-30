@@ -12,13 +12,11 @@ import {
   Text,
   Button,
   Select,
-  SimpleGrid,
   Alert,
   AlertIcon,
   Badge,
   Divider,
   Icon,
-  Collapse,
 } from '@chakra-ui/react';
 import {
   FiCheckSquare,
@@ -30,7 +28,9 @@ import {
   FiChevronDown,
   FiTerminal,
 } from 'react-icons/fi';
-import SetterParamInputs from './SetterParamInputs';
+import SetterParamInputs from '@/components/voting/SetterParamInputs';
+import { usePOContext } from '@/context/POContext';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import {
   SETTER_CATEGORIES,
   SETTER_TEMPLATES,
@@ -39,6 +39,7 @@ import {
   isContractAvailable,
   SETTER_TITLE_FALLBACK,
   buildSetterCopy,
+  templateParamsReady,
 } from '@/config/setterDefinitions';
 import {
   availableTemplates as filterAvailableTemplates,
@@ -49,7 +50,6 @@ import {
 import { useOrgAuthority } from '@/hooks/accessV2/useOrgAuthority';
 import { useAuthoritySubjects } from '@/hooks/accessV2/useAuthoritySubjects';
 import { applyAutoCopy } from '@/components/voting/create/autoCopy';
-import { inputStyles } from '@/components/shared/glassStyles';
 
 const categoryIcons = {
   voting: FiCheckSquare,
@@ -59,91 +59,48 @@ const categoryIcons = {
   tokenSettings: FiTag,
 };
 
-/**
- * Category card for template selection
- */
-const CategoryCard = ({ category, categoryKey, isSelected, onClick }) => {
-  const IconComponent = categoryIcons[categoryKey] || FiCheckSquare;
-
+// Categories and the actions within them both replace the current list.
+function RuleChoice({ title, description, icon, critical, onClick }) {
   return (
-    <Box
-      p={4}
-      borderRadius="md"
-      cursor="pointer"
-      bg={isSelected ? `${category.color}.900` : 'whiteAlpha.50'}
-      border="1px solid"
-      borderColor={isSelected ? `${category.color}.500` : 'rgba(148, 115, 220, 0.2)'}
-      onClick={onClick}
-      _hover={{
-        borderColor: `${category.color}.400`,
-        bg: isSelected ? `${category.color}.900` : 'whiteAlpha.100',
-      }}
-      transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
+    <HStack
+      as="button" type="button" textAlign="left" onClick={onClick}
+      spacing={3} py={3} px={2} borderBottom="1px solid" borderColor="var(--commons-line)"
+      _hover={{ bg: 'blue.50' }}
     >
-      <HStack spacing={3}>
-        <Icon as={IconComponent} boxSize={5} color={`${category.color}.400`} />
-        <VStack align="start" spacing={0}>
-          <Text fontSize="sm" fontWeight="bold" color="white">
-            {category.name}
-          </Text>
-          <Text fontSize="xs" color="gray.400">
-            {category.description}
-          </Text>
-        </VStack>
-      </HStack>
-    </Box>
+      {icon && <Icon as={icon} color="var(--commons-violet)" boxSize={5} aria-hidden />}
+      <Box as="span" minW={0} flex={1}>
+        <Text as="span" fontSize="sm" color="var(--commons-ink)" fontWeight="600">
+          {title}
+          {critical && <Badge ml={2} colorScheme="red">Critical</Badge>}
+        </Text>
+        <Text as="span" display="block" fontSize="13px" color="var(--commons-muted)">
+          {description}
+        </Text>
+      </Box>
+      <Icon as={FiChevronRight} color="var(--commons-link)" aria-hidden />
+    </HStack>
   );
+}
+
+// Use the same terms members see in the voting guide. Keep the generated
+// proposal title and any member edits separate from these navigation labels.
+const ruleLabels = {
+  'change-threshold-hybrid': ['Support for binding votes', 'How much support a proposal needs to pass'],
+  'change-threshold-dd': ['Support for polls', 'How much support a poll option needs to win'],
+  'change-quorum-hybrid': ['Turnout for binding votes', 'Minimum voters for a decision to count'],
+  'change-quorum-dd': ['Turnout for polls', 'Minimum voters for a poll to count'],
+  'change-voting-split': ['Voting power split', 'How much each group counts in binding votes'],
+  'change-class-voters': ['Who can vote', 'Add or remove a role from a binding vote group'],
 };
 
 /**
- * Template card for action selection
- */
-const TemplateCard = ({ template, isSelected, onClick }) => {
-  return (
-    <Box
-      p={4}
-      borderRadius="md"
-      cursor="pointer"
-      bg={isSelected ? 'purple.900' : 'whiteAlpha.50'}
-      border="1px solid"
-      borderColor={isSelected ? 'purple.500' : 'rgba(148, 115, 220, 0.2)'}
-      onClick={onClick}
-      _hover={{
-        borderColor: 'purple.400',
-        bg: isSelected ? 'purple.900' : 'whiteAlpha.100',
-      }}
-      transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-    >
-      <HStack justify="space-between">
-        <VStack align="start" spacing={1}>
-          <HStack>
-            <Text fontSize="sm" fontWeight="bold" color="white">
-              {template.name}
-            </Text>
-            {template.dangerLevel === 'critical' && (
-              <Badge colorScheme="red" fontSize="xs">
-                Critical
-              </Badge>
-            )}
-          </HStack>
-          <Text fontSize="xs" color="gray.400">
-            {template.description}
-          </Text>
-        </VStack>
-        <Icon as={FiChevronRight} color="gray.400" />
-      </HStack>
-    </Box>
-  );
-};
-
-/**
- * Build a BEFORE → AFTER diff line for the five rule templates when the current
+ * Build a BEFORE → AFTER diff line for threshold and quorum templates when the current
  * on-chain value is known. Returns null for every other template (or when the
  * current value / new input is missing) so the preview renders unchanged.
  */
 function buildRuleDiff(template, values, currentValues) {
   if (!template || !currentValues) return null;
-  const { hybridThresholdPct, hybridQuorum, ddThresholdPct, ddQuorum, votingClasses } = currentValues;
+  const { hybridThresholdPct, hybridQuorum, ddThresholdPct, ddQuorum } = currentValues;
   const known = (v) => v !== null && v !== undefined && v !== '';
 
   switch (template.id) {
@@ -163,19 +120,6 @@ function buildRuleDiff(template, values, currentValues) {
       return known(ddQuorum) && known(values.quorum)
         ? `Quorum: ${ddQuorum} → ${values.quorum}`
         : null;
-    case 'change-voting-split': {
-      const cur = votingClasses || [];
-      const next = values.classWeights || [];
-      if (cur.length === 0 || next.length === 0) return null;
-      const parts = next.map((c, i) => {
-        const label = (c.strategy === 'DIRECT' || c.strategy === 0) ? 'Members' : 'Contributors';
-        const before = cur[i]?.slicePct;
-        return known(before)
-          ? `${label}: ${before}% → ${c.slicePct}%`
-          : `${label}: ${c.slicePct}%`;
-      });
-      return parts.join('  ·  ');
-    }
     default:
       return null;
   }
@@ -185,36 +129,16 @@ function buildRuleDiff(template, values, currentValues) {
  * Preview of what the setter action will do
  */
 const SetterPreview = ({ template, values, roleNames, projectNames, currentValues }) => {
-  if (!template) return null;
-
-  const previewText = template.preview
-    ? template.preview(values, roleNames, projectNames)
-    : `Execute ${template.name}`;
-
+  // The split shows current and proposed values by each slider.
+  if (template.id === 'change-voting-split' || !templateParamsReady(template, values)) return null;
+  if (template.id === 'email-invites' && !values.listReadable) return null;
   const diffLine = buildRuleDiff(template, values, currentValues);
-
+  const effect = diffLine || (template.preview ? template.preview(values, roleNames, projectNames) : template.name);
   return (
-    <Alert
-      status="info"
-      borderRadius="md"
-      bg="rgba(66, 153, 225, 0.15)"
-      border="1px solid rgba(66, 153, 225, 0.3)"
-    >
-      <AlertIcon color="blue.300" />
-      <VStack align="start" spacing={1}>
-        <Text fontSize="sm" fontWeight="medium" color="white">
-          If this vote passes:
-        </Text>
-        <Text fontSize="sm" color="gray.300">
-          {previewText}
-        </Text>
-        {diffLine && (
-          <Text fontSize="sm" fontWeight="600" color="blue.100" fontFamily="mono">
-            {diffLine}
-          </Text>
-        )}
-      </VStack>
-    </Alert>
+    <Box bg="blue.50" p={3} borderRadius="md" role="status">
+      <Text fontSize="sm" fontWeight="600">Proposed change</Text>
+      <Text fontSize="sm" mt={1} sx={{ fontVariantNumeric: 'tabular-nums' }}>{effect}</Text>
+    </Box>
   );
 };
 
@@ -292,6 +216,11 @@ const SetterActionSelector = ({
   // state: the wizard's Back/Next remounts this component, and a category (or a
   // restored `setterMode: 'advanced'`) held locally would desync from the state
   // the validators read.
+  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
+  const categoryTitle = key => key === 'tokenSettings' ? tokenLabel : SETTER_CATEGORIES[key]?.name;
+  const ruleTitle = template => template.id === 'change-token-metadata'
+    ? `Name and symbol for ${tokenLabel}`
+    : ruleLabels[template.id]?.[0] || template.name;
   const mode = proposal.setterMode === 'advanced' ? 'advanced' : 'template';
   const selectedCategory = proposal.setterCategory || null;
   // "Developer mode" disclosure — the raw-ABI path is a footgun for co-op
@@ -500,52 +429,48 @@ const SetterActionSelector = ({
         <>
           {/* Template Mode */}
           {!selectedCategory && !proposal.setterTemplate && (
-            <>
-              <Text fontSize="sm" color="gray.300" fontWeight="medium">
-                Select a category:
-              </Text>
-              <SimpleGrid columns={2} spacing={3}>
-                {availableCategories.map(([key, category]) => (
-                  <CategoryCard
-                    key={key}
-                    categoryKey={key}
-                    category={category}
-                    isSelected={selectedCategory === key}
-                    onClick={() => onChange({ setterCategory: key })}
-                  />
-                ))}
-              </SimpleGrid>
-            </>
+            <VStack spacing={0} align="stretch">
+              {availableCategories.map(([key, category]) => (
+                <RuleChoice
+                  key={key}
+                  title={categoryTitle(key)}
+                  description={key === 'tokenSettings' ? 'Change the name or symbol' : category.description}
+                  icon={categoryIcons[key] || FiCheckSquare}
+                  onClick={() => onChange({ setterCategory: key })}
+                />
+              ))}
+            </VStack>
           )}
 
           {selectedCategory && !proposal.setterTemplate && (
             <>
               <HStack justify="space-between">
-                <Text fontSize="sm" color="gray.300" fontWeight="medium">
-                  {SETTER_CATEGORIES[selectedCategory]?.name}
+                <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium">
+                  {categoryTitle(selectedCategory)}
                 </Text>
                 <Button
-                  size="xs"
-                  variant="link"
+                  size="sm"
+                  variant="link" flexShrink={0} minH="36px"
                   onClick={() => onChange({ setterCategory: '' })}
-                  color="gray.400"
+                  color="var(--commons-link)"
                   fontWeight="medium"
-                  _hover={{ color: 'white' }}
+                  _hover={{ color: 'var(--commons-link)' }}
                 >
                   Change category
                 </Button>
               </HStack>
-              <VStack spacing={2} align="stretch">
+              <VStack spacing={0} align="stretch">
                 {categoryTemplates.map((template) => (
-                  <TemplateCard
+                  <RuleChoice
                     key={template.id}
-                    template={template}
-                    isSelected={proposal.setterTemplate === template.id}
+                    title={ruleTitle(template)}
+                    description={ruleLabels[template.id]?.[1] || template.description}
+                    critical={template.dangerLevel === 'critical'}
                     onClick={() => handleTemplateSelect(template.id)}
                   />
                 ))}
                 {categoryTemplates.length === 0 && (
-                  <Text fontSize="sm" color="gray.500">
+                  <Text fontSize="sm" color="var(--commons-muted)">
                     No actions available in this category.
                   </Text>
                 )}
@@ -559,20 +484,20 @@ const SetterActionSelector = ({
               passes and changes nothing. */}
           {unavailableTemplate && (
             <>
-              <Alert status="info" borderRadius="md" bg="rgba(66, 153, 225, 0.15)">
-                <AlertIcon color="blue.300" />
-                <Text fontSize="sm" color="gray.200">
+              <Alert status="info" borderRadius="md" bg="blue.50">
+                <AlertIcon color="var(--commons-link)" />
+                <Text fontSize="sm" color="var(--commons-ink)">
                   {unavailableTemplate.reason}
                 </Text>
               </Alert>
               <Button
-                size="xs"
-                variant="link"
+                size="sm"
+                variant="link" flexShrink={0} minH="36px"
                 alignSelf="flex-start"
                 onClick={handleChangeTemplate}
-                color="gray.400"
+                color="var(--commons-muted)"
                 fontWeight="medium"
-                _hover={{ color: 'white' }}
+                _hover={{ color: 'var(--commons-link)' }}
               >
                 Choose another action
               </Button>
@@ -582,30 +507,30 @@ const SetterActionSelector = ({
           {selectedTemplate && (
             <>
               <HStack justify="space-between">
-                <HStack>
-                  <Text fontSize="sm" color="white" fontWeight="bold">
-                    {selectedTemplate.name}
+                <HStack flexWrap="wrap" minW={0}>
+                  <Text fontSize="sm" color="var(--commons-ink)" fontWeight="600">
+                    {ruleTitle(selectedTemplate)}
                   </Text>
                   {selectedTemplate.dangerLevel === 'critical' && (
                     <Badge colorScheme="red">Critical Action</Badge>
                   )}
                 </HStack>
                 <Button
-                  size="xs"
-                  variant="link"
+                  size="sm"
+                  variant="link" flexShrink={0} minH="36px"
                   onClick={handleChangeTemplate}
-                  color="gray.400"
+                  color="var(--commons-link)"
                   fontWeight="medium"
-                  _hover={{ color: 'white' }}
+                  _hover={{ color: 'var(--commons-link)' }}
                 >
                   Change action
                 </Button>
               </HStack>
 
               {selectedTemplate.warning && (
-                <Alert status="warning" borderRadius="md" bg="rgba(236, 201, 75, 0.15)">
-                  <AlertIcon color="yellow.300" />
-                  <Text fontSize="sm" color="yellow.200">
+                <Alert status="warning" borderRadius="md" bg="orange.50">
+                  <AlertIcon color="orange.700" />
+                  <Text fontSize="sm" color="orange.900">
                     {selectedTemplate.warning}
                   </Text>
                 </Alert>
@@ -649,9 +574,9 @@ const SetterActionSelector = ({
               {selectedTemplate.buildBatch
                 && selectedTemplate.contract === 'membershipAuthority'
                 && !authorityAddress && (
-                <Alert status="warning" borderRadius="md" bg="rgba(236, 201, 75, 0.15)">
-                  <AlertIcon color="yellow.300" />
-                  <Text fontSize="sm" color="yellow.200">
+                <Alert status="warning" borderRadius="md" bg="orange.50">
+                  <AlertIcon color="orange.700" />
+                  <Text fontSize="sm" color="orange.900">
                     Wait for roles and permissions to load before creating the vote.
                   </Text>
                 </Alert>
@@ -670,7 +595,7 @@ const SetterActionSelector = ({
       ) : null}
 
       {/* Developer mode — raw contract call, collapsed by default */}
-      <Box borderTop="1px solid" borderColor="whiteAlpha.100" pt={3}>
+      <Box borderTop={selectedTemplate || devModeOpen ? '1px solid var(--commons-line)' : undefined} pt={1}>
         <Button
           size="sm"
           variant="ghost"
@@ -679,41 +604,42 @@ const SetterActionSelector = ({
             <Icon
               as={FiChevronDown}
               transform={devModeOpen ? 'rotate(180deg)' : 'none'}
-              transition="transform 0.2s"
+              aria-hidden
             />
           }
-          color="gray.400"
-          _hover={{ color: 'white', bg: 'whiteAlpha.100' }}
+          color="var(--commons-muted)"
+          _hover={{ color: 'var(--commons-link)', bg: 'blue.50' }}
+          aria-expanded={devModeOpen}
           onClick={toggleDevMode}
           w="100%"
-          justifyContent="space-between"
+          justifyContent="flex-start"
+          sx={{ "& .chakra-button__icon:last-child": { marginLeft: "auto" } }}
         >
           Developer mode
         </Button>
       </Box>
 
-      <Collapse in={devModeOpen} animateOpacity>
+      {devModeOpen && (
         <VStack spacing={4} align="stretch">
           {/* Advanced Mode — raw contract call */}
-          <Alert status="warning" borderRadius="md" bg="rgba(236, 201, 75, 0.15)">
-            <AlertIcon color="yellow.300" />
-            <Text fontSize="sm" color="yellow.200">
+          <Alert status="warning" borderRadius="md" bg="orange.50">
+            <AlertIcon color="orange.700" />
+            <Text fontSize="sm" color="orange.900">
               Calls a contract function directly. Only use this if you know exactly what it does.
             </Text>
           </Alert>
 
           <Select
-            placeholder="Select contract"
+            aria-label="Contract" placeholder="Select contract"
             value={proposal.setterContract || ''}
             onChange={(e) => onChange({
               setterContract: e.target.value,
               setterFunction: '',
               setterParams: [],
             })}
-            {...inputStyles}
           >
             {availableContracts.map(([key, contract]) => (
-              <option key={key} value={key} style={{ background: '#1a1a2e' }}>
+              <option key={key} value={key}>
                 {contract.displayName}
               </option>
             ))}
@@ -721,16 +647,15 @@ const SetterActionSelector = ({
 
           {proposal.setterContract && (
             <Select
-              placeholder="Select function"
+              aria-label="Function" placeholder="Select function"
               value={proposal.setterFunction || ''}
               onChange={(e) => onChange({
                 setterFunction: e.target.value,
                 setterParams: [],
               })}
-              {...inputStyles}
             >
               {rawFunctions[proposal.setterContract]?.filter((fn) => !fn.templateOnly).map((fn) => (
-                <option key={fn.name} value={fn.name} style={{ background: '#1a1a2e' }}>
+                <option key={fn.name} value={fn.name}>
                   {fn.name} - {fn.description}
                 </option>
               ))}
@@ -739,8 +664,8 @@ const SetterActionSelector = ({
 
           {selectedRawFunction && (
             <>
-              <Divider borderColor="rgba(148, 115, 220, 0.2)" />
-              <Text fontSize="xs" color="gray.500" fontFamily="mono">
+              <Divider borderColor="var(--commons-line)" />
+              <Text fontSize="xs" color="var(--commons-muted)" fontFamily="mono">
                 {typeof selectedRawFunction.signature === 'string'
                   ? selectedRawFunction.signature
                   : `function ${selectedRawFunction.name}(...)`}
@@ -762,22 +687,12 @@ const SetterActionSelector = ({
             </>
           )}
         </VStack>
-      </Collapse>
+      )}
 
-      {/* Held back until an action is actually chosen. The first screen of this
-          step is deliberately just "pick a category" + Developer mode — a
-          trailing explainer about a Yes/No vote is noise before there is
-          anything to vote on. */}
       {(selectedTemplate || selectedRawFunction) && (
-        <>
-          <Divider borderColor="rgba(148, 115, 220, 0.2)" />
-          <Alert status="info" borderRadius="md" bg="rgba(66, 153, 225, 0.15)">
-            <AlertIcon color="blue.300" />
-            <Text fontSize="sm" color="gray.300">
-              A Yes/No vote. If "Yes" wins, settings update automatically.
-            </Text>
-          </Alert>
-        </>
+        <Text fontSize="sm" color="var(--commons-muted)">
+          Members vote Yes or No. If Yes wins, the change takes effect when the votes are counted.
+        </Text>
       )}
     </VStack>
   );

@@ -1,6 +1,8 @@
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { taskDialogProps, taskSecondaryProps, taskFieldToggle } from '@/components/TaskManager/taskDialogStyles';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import DeadlineFields from './DeadlineFields';
+import DeadlineFields from '@/components/TaskManager/DeadlineFields';
 import { localDateStrToEndOfDaySec, secToLocalDateStr } from '@/util/deadlineUtils';
 import {
   Button,
@@ -34,51 +36,25 @@ import {
   Link,
 } from '@chakra-ui/react';
 import { InfoIcon, CloseIcon, ExternalLinkIcon } from '@chakra-ui/icons';
-import { getBountyTokenOptions, BOUNTY_TOKENS } from '../../util/tokens';
-import { usePOContext } from '../../context/POContext';
+import { getBountyTokenOptions, BOUNTY_TOKENS } from '@/util/tokens';
+import { usePOContext } from '@/context/POContext';
 import { UserSearchInput } from '@/components/common';
 import UserIdentity from '@/components/common/UserIdentity';
 import { calculatePayout, DIFFICULTY_CONFIG, normalizeHourlyRate, formatEstTime } from '@/util/taskUtils';
-import { inputStyles } from '@/components/shared/glassStyles';
-import DraftRow from './DraftRow';
-import EstTimePicker from './EstTimePicker';
+import DraftRow from '@/components/TaskManager/DraftRow';
+import EstTimePicker from '@/components/TaskManager/EstTimePicker';
 import { useKeepFieldsPref } from '@/hooks/useTaskDrafts';
 
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(15, 10, 25, 0.97)',
-  boxShadow: 'inset 0 0 15px rgba(148, 115, 220, 0.15)',
-  border: '1px solid rgba(148, 115, 220, 0.3)',
-};
-
-const selectStyles = {
-  ...inputStyles,
-  sx: {
-    '& option': {
-      bg: 'gray.800',
-      color: 'white',
-    },
-  },
-};
-
 const ModeToggle = ({ mode, onChange }) => (
-  <ButtonGroup size="sm" isAttached variant="outline" alignSelf="center">
+  <ButtonGroup size="sm" isAttached variant="outline" alignSelf="flex-start">
     <Button
-      colorScheme="purple"
-      variant={mode === 'quick' ? 'solid' : 'outline'}
-      color={mode === 'quick' ? 'white' : 'purple.200'}
+      {...taskFieldToggle(mode === 'quick')}
       onClick={() => onChange('quick')}
     >
       Add immediately
     </Button>
     <Button
-      colorScheme="purple"
-      variant={mode === 'draft' ? 'solid' : 'outline'}
-      color={mode === 'draft' ? 'white' : 'purple.200'}
+      {...taskFieldToggle(mode === 'draft')}
       onClick={() => onChange('draft')}
     >
       Save as draft
@@ -112,16 +88,16 @@ const DraftsPanel = ({
       h="100%"
       p={4}
       borderRadius="lg"
-      bg="whiteAlpha.50"
+      bg="#f6f7fc"
       border="1px solid"
-      borderColor="whiteAlpha.100"
+      borderColor="var(--commons-line)"
     >
       <HStack justify="space-between" align="baseline">
-        <Text color="white" fontSize="sm" fontWeight="bold">
+        <Text color="var(--commons-ink)" fontSize="sm" fontWeight="bold">
           Drafts ({drafts.length})
         </Text>
         {drafts.length > 0 && (
-          <Text color="purple.200" fontSize="xs">
+          <Text color="var(--commons-link)" fontSize="xs">
             {totalPayout} {tokenLabel} total
           </Text>
         )}
@@ -129,7 +105,7 @@ const DraftsPanel = ({
 
       <Box flex="1" overflowY="auto" maxH="60vh" minH="120px">
         {drafts.length === 0 ? (
-          <Text color="gray.500" fontSize="xs" textAlign="center" mt={6} px={2}>
+          <Text color="var(--commons-muted)" fontSize="xs" textAlign="center" mt={6} px={2}>
             Drafts will appear here. Create them together when you&apos;re ready.
           </Text>
         ) : (
@@ -149,7 +125,7 @@ const DraftsPanel = ({
       </Box>
 
       <Button
-        colorScheme="purple"
+        {...commonsPrimaryProps}
         onClick={onSubmitDrafts}
         isDisabled={isSubmissionBlocked || drafts.length === 0 || isSubmittingDrafts}
         isLoading={isSubmittingDrafts}
@@ -409,21 +385,21 @@ const AddTaskModal = ({
   const invalidExtraReward = hasBounty && (!bountyToken || !bountyAmount || Number(bountyAmount) <= 0);
 
   const renderForm = () => (
-    <VStack spacing={6} align="stretch">
+    <VStack spacing={4} align="stretch">
       {isDraftMode && editingDraft && (
         <HStack
           justify="space-between"
           align="center"
           p={3}
           borderRadius="lg"
-          bg="purple.900"
+          bg="#f4f1fb"
           border="1px solid"
           borderColor="purple.500"
         >
-          <Text fontSize="sm" color="purple.100" noOfLines={1}>
+          <Text fontSize="sm" color="var(--commons-violet)" noOfLines={1}>
             Editing draft &mdash; {editingDraft.name || 'Untitled'}
           </Text>
-          <Link color="purple.200" fontSize="sm" onClick={handleCancelEdit}>
+          <Link as="button" color="var(--commons-link)" fontSize="sm" onClick={handleCancelEdit}>
             Cancel edit
           </Link>
         </HStack>
@@ -431,39 +407,26 @@ const AddTaskModal = ({
 
       {/* Task Details Section */}
       <Box>
-        <Text
-          fontSize="xs"
-          fontWeight="bold"
-          color="purple.300"
-          mb={3}
-          textTransform="uppercase"
-          letterSpacing="wide"
-        >
-          Task Details
-        </Text>
         <VStack spacing={4} align="stretch">
           <FormControl id="task-name">
-            <FormLabel color="gray.200" fontSize="sm">
-              Task Name
+            <FormLabel color="var(--commons-ink)" fontSize="sm">
+              Task name
             </FormLabel>
             <Input
               type="text"
+              placeholder="Enter task name..."
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Enter task name..."
-              {...inputStyles}
             />
           </FormControl>
           <FormControl id="task-description">
-            <FormLabel color="gray.200" fontSize="sm">
+            <FormLabel color="var(--commons-ink)" fontSize="sm">
               Description
             </FormLabel>
             <Textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe the task..."
               minH="100px"
-              {...inputStyles}
             />
           </FormControl>
         </VStack>
@@ -471,26 +434,14 @@ const AddTaskModal = ({
 
       {/* Effort & Payout Section */}
       <Box>
-        <Text
-          fontSize="xs"
-          fontWeight="bold"
-          color="purple.300"
-          mb={3}
-          textTransform="uppercase"
-          letterSpacing="wide"
-        >
-          Effort & Payout
-        </Text>
-
         <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4} mb={4}>
           <FormControl id="task-difficulty">
-            <FormLabel color="gray.200" fontSize="sm">
+            <FormLabel color="var(--commons-ink)" fontSize="sm">
               Difficulty
             </FormLabel>
             <Select
               value={difficulty}
               onChange={(e) => setDifficulty(e.target.value)}
-              {...selectStyles}
             >
               <option value="easy">Easy</option>
               <option value="medium">Medium</option>
@@ -500,15 +451,13 @@ const AddTaskModal = ({
           </FormControl>
 
           <FormControl id="task-estimated-hours">
-            <FormLabel color="gray.200" fontSize="sm">
-              {taskPayoutHoursOnly ? 'Estimated Time' : 'Estimated Hours'}
+            <FormLabel color="var(--commons-ink)" fontSize="sm">
+              {taskPayoutHoursOnly ? 'Estimated time' : 'Estimated hours'}
             </FormLabel>
             {taskPayoutHoursOnly ? (
               <EstTimePicker
                 value={estHours}
                 onChange={setEstHours}
-                inputStyles={inputStyles}
-                selectStyles={selectStyles}
               />
             ) : (
               <Input
@@ -524,81 +473,52 @@ const AddTaskModal = ({
                   const val = parseFloat(e.target.value);
                   setEstHours(val <= 0.5 ? 0.5 : Math.round(val * 2) / 2);
                 }}
-                {...inputStyles}
               />
             )}
           </FormControl>
         </SimpleGrid>
 
-        <Box
-          p={4}
-          bg="whiteAlpha.50"
-          borderRadius="lg"
-          border="1px solid rgba(148, 115, 220, 0.3)"
-        >
-          <HStack justify="space-between" align="center" minW={0}>
-            <VStack align="start" spacing={0}>
-              <Text fontSize="sm" color="gray.400">
-                Estimated Payout
-              </Text>
-              <HStack spacing={2} align="baseline">
-                <Text fontSize="2xl" fontWeight="bold" color="white">
-                  {estimatedPayout}
-                </Text>
-                <Text fontSize="md" color="purple.300">
-                  {tokenLabel}
-                </Text>
-              </HStack>
-            </VStack>
-            <Tooltip
-              label={taskPayoutHoursOnly
-                ? `${normalizeHourlyRate(taskPayoutHourlyRate)}/hr × ${formatEstTime(estHours)} (difficulty not counted)`
-                : `Base: ${DIFFICULTY_CONFIG[difficulty]?.base || 0} + (${DIFFICULTY_CONFIG[difficulty]?.multiplier || 0} × ${estHours} hrs)`}
-              placement="left"
-              bg="gray.800"
-              color="white"
-              borderRadius="md"
-            >
-              <InfoIcon color="gray.500" boxSize={4} cursor="help" />
-            </Tooltip>
+        <Box bg="#f6f4fe" borderRadius="lg" px={4} py={3}>
+          <HStack justify="space-between" flexWrap="wrap">
+            <Text fontSize="sm" fontWeight="semibold">Estimated reward</Text>
+            <Text fontSize="md" fontWeight="bold" color="var(--commons-violet)">
+              {estimatedPayout} {tokenLabel}
+            </Text>
           </HStack>
+          <Text fontSize="sm" color="var(--commons-muted)" mt={1}>
+            {taskPayoutHoursOnly
+              ? `${normalizeHourlyRate(taskPayoutHourlyRate)}/hr × ${formatEstTime(estHours)} · Based on time only`
+              : `${DIFFICULTY_CONFIG[difficulty]?.base || 0} base + ${DIFFICULTY_CONFIG[difficulty]?.multiplier || 0}/hr × ${estHours} hrs`}
+          </Text>
+          <Text fontSize="sm" color="var(--commons-muted)">Paid after the work is approved.</Text>
         </Box>
       </Box>
 
       {invalidExtraReward && <Box role="status">
-        <Text color="orange.200" fontSize="sm">Choose an extra reward currency and enter an amount greater than zero.</Text>
-        <Button size="sm" variant="link" color="purple.200" onClick={() => {
+        <Text color="orange.800" fontSize="sm">Choose an extra reward currency and enter an amount greater than zero.</Text>
+        <Button size="sm" variant="link" color="var(--commons-link)" onClick={() => {
           if (advancedRef.current) {
             advancedRef.current.open = true;
             advancedRef.current.querySelector(bountyToken ? '#bounty-amount' : '#bounty-token')?.focus();
           }
         }}>Review extra reward</Button>
       </Box>}
-      <Text fontSize="sm" color="gray.300">Completed work is submitted for review before rewards are paid.</Text>
-      <Text fontSize="xs" color="gray.300">
+      <Text fontSize="sm" color="var(--commons-muted)">
         {requiresApplication ? 'Applications required' : 'Open claiming'}
         {showAssign && selectedUser ? ` · Assigned to ${selectedUser.username || 'selected member'}` : ''}
         {hasBounty ? ' · Extra reward included' : ''}
         {hasDeadlines ? ' · Timing rules set' : ''}
       </Text>
       <Box as="details" ref={advancedRef}>
-        <Box as="summary" cursor="pointer" color="purple.200" py={2}>Assignment, extra rewards &amp; timing</Box>
+        <Box as="summary" cursor="pointer" color="var(--commons-link)" py={2}>Assignment, extra rewards &amp; timing</Box>
         <VStack align="stretch" spacing={6} pt={3}>
       {/* Extra reward section */}
       <Box>
         <FormControl>
           <HStack justify="space-between" mb={hasBounty ? 3 : 0}>
             <HStack>
-              <Text
-                fontSize="xs"
-                fontWeight="bold"
-                color="purple.300"
-                textTransform="uppercase"
-                letterSpacing="wide"
-              >
-                Extra reward
-              </Text>
-              <Text fontSize="xs" color="gray.500">
+              <FormLabel fontSize="sm" mb={0} mr={0}>Extra reward</FormLabel>
+              <Text fontSize="xs" color="var(--commons-muted)">
                 {tokenOptions.length === 0 ? '(No reward currencies configured)' : '(Optional)'}
               </Text>
             </HStack>
@@ -614,13 +534,12 @@ const AddTaskModal = ({
         {hasBounty && (
           <Box
             p={4}
-            bg="whiteAlpha.50"
+            bg="#f6f7fc"
             borderRadius="lg"
-            border="1px solid rgba(148, 115, 220, 0.2)"
           >
-            <SimpleGrid columns={2} spacing={3}>
+            <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={3}>
               <FormControl id="bounty-token">
-                <FormLabel color="gray.400" fontSize="xs">
+                <FormLabel color="var(--commons-muted)" fontSize="xs">
                   Currency
                 </FormLabel>
                 <HStack spacing={2}>
@@ -634,7 +553,6 @@ const AddTaskModal = ({
                     value={bountyToken}
                     onChange={(e) => setBountyToken(e.target.value)}
                     size="sm"
-                    {...selectStyles}
                     flex={1}
                   >
                     {tokenOptions.map((token) => (
@@ -652,12 +570,12 @@ const AddTaskModal = ({
                       href={selected.projectUrl}
                       isExternal
                       fontSize="xs"
-                      color="orange.400"
+                      color="var(--commons-link)"
                       mt={1}
                       display="inline-flex"
                       alignItems="center"
                       gap={1}
-                      _hover={{ color: 'orange.300', textDecoration: 'underline' }}
+                      _hover={{ color: 'var(--commons-link)', textDecoration: 'underline' }}
                     >
                       {new URL(selected.projectUrl).hostname}
                       <ExternalLinkIcon boxSize={3} />
@@ -666,7 +584,7 @@ const AddTaskModal = ({
                 })()}
               </FormControl>
               <FormControl id="bounty-amount">
-                <FormLabel color="gray.400" fontSize="xs">
+                <FormLabel color="var(--commons-muted)" fontSize="xs">
                   Amount
                 </FormLabel>
                 <InputGroup size="sm">
@@ -677,12 +595,11 @@ const AddTaskModal = ({
                     placeholder="0.00"
                     value={bountyAmount}
                     onChange={(e) => setBountyAmount(e.target.value)}
-                    {...inputStyles}
                   />
                   <InputRightAddon
-                    bg="whiteAlpha.100"
-                    borderColor="whiteAlpha.200"
-                    color="gray.400"
+                    bg="white"
+                    borderColor="var(--commons-line)"
+                    color="var(--commons-muted)"
                   >
                     {tokenOptions.find(
                       (t) => t.address === bountyToken
@@ -691,7 +608,7 @@ const AddTaskModal = ({
                 </InputGroup>
               </FormControl>
             </SimpleGrid>
-            <Text fontSize="xs" color="gray.500" mt={3}>
+            <Text fontSize="xs" color="var(--commons-muted)" mt={3}>
               This extra reward will be paid in addition to {tokenLabel}
             </Text>
           </Box>
@@ -716,16 +633,14 @@ const AddTaskModal = ({
         <Text
           fontSize="xs"
           fontWeight="bold"
-          color="purple.300"
+          color="var(--commons-violet)"
           mb={3}
-          textTransform="uppercase"
-          letterSpacing="wide"
         >
           Assignment
         </Text>
 
         {isDraftMode && canAssign && (
-          <Text fontSize="xs" color="gray.500" mb={3}>
+          <Text fontSize="xs" color="var(--commons-muted)" mb={3}>
             Assignment is kept for immediate creation and is not included in drafts. Use
             &quot;Add immediately&quot; if you need to assign a specific user.
           </Text>
@@ -735,17 +650,17 @@ const AddTaskModal = ({
           <FormControl>
             <HStack justify="space-between">
               <HStack spacing={1}>
-                <FormLabel mb={0} color="gray.300" fontSize="sm">
-                  Require Application
+                <FormLabel mb={0} color="var(--commons-muted)" fontSize="sm">
+                  Require an application
                 </FormLabel>
                 <Tooltip
                   label="Members must apply and be approved before claiming this task"
                   placement="top"
-                  bg="gray.800"
+                  bg="#263048"
                   color="white"
                   borderRadius="md"
                 >
-                  <InfoIcon color="gray.500" boxSize={3} />
+                  <InfoIcon color="var(--commons-muted)" boxSize={3} />
                 </Tooltip>
               </HStack>
               <Switch
@@ -759,25 +674,26 @@ const AddTaskModal = ({
           {showAssign && (
             <FormControl id="task-assign-to">
               <HStack spacing={1} mb={2}>
-                <FormLabel mb={0} color="gray.300" fontSize="sm">
-                  Assign To
+                <FormLabel mb={0} color="var(--commons-muted)" fontSize="sm">
+                  Assign to
                 </FormLabel>
-                <Text fontSize="xs" color="gray.500">
+                <Text fontSize="xs" color="var(--commons-muted)">
                   (Optional)
                 </Text>
                 <Tooltip
                   label="Directly assign this task to a specific user"
                   placement="top"
-                  bg="gray.800"
+                  bg="#263048"
                   color="white"
                   borderRadius="md"
                 >
-                  <InfoIcon color="gray.500" boxSize={3} />
+                  <InfoIcon color="var(--commons-muted)" boxSize={3} />
                 </Tooltip>
               </HStack>
 
               {!selectedUser && (
                 <UserSearchInput
+                  variant="light" resultsPlacement="inline"
                   onSelect={setSelectedUser}
                   placeholder="Search by username..."
                   disabled={loading}
@@ -787,7 +703,7 @@ const AddTaskModal = ({
               {selectedUser && (
                 <HStack
                   p={3}
-                  bg="purple.900"
+                  bg="#f4f1fb"
                   borderRadius="lg"
                   justify="space-between"
                   border="1px solid"
@@ -802,10 +718,10 @@ const AddTaskModal = ({
                       link={false}
                     />
                     <VStack align="start" spacing={0}>
-                      <Text color="white" fontSize="sm" fontWeight="medium">
+                      <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">
                         {selectedUser.username || 'No username'}
                       </Text>
-                      <Text color="gray.400" fontSize="xs" fontFamily="mono">
+                      <Text color="var(--commons-muted)" fontSize="xs" fontFamily="mono">
                         {truncateAddress(selectedUser.address)}
                       </Text>
                     </VStack>
@@ -814,15 +730,14 @@ const AddTaskModal = ({
                     icon={<CloseIcon />}
                     size="sm"
                     variant="ghost"
-                    colorScheme="whiteAlpha"
+                    {...taskSecondaryProps}
                     onClick={() => setSelectedUser(null)}
                     aria-label="Clear selection"
-                    _hover={{ bg: 'whiteAlpha.200' }}
                   />
                 </HStack>
               )}
 
-              <Text fontSize="xs" color="gray.500" mt={2}>
+              <Text fontSize="xs" color="var(--commons-muted)" mt={2}>
                 Leave empty for open claiming
               </Text>
             </FormControl>
@@ -838,27 +753,19 @@ const AddTaskModal = ({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      size={isDraftMode ? { base: 'full', md: '5xl' } : 'xl'}
-      isCentered={!isDraftMode}
+      size={isDraftMode ? '5xl' : 'xl'}
+      isCentered
       scrollBehavior="inside"
     >
-      <ModalOverlay bg="blackAlpha.800" />
-      <ModalContent
-        bg="transparent"
-        borderRadius="xl"
-        position="relative"
-        boxShadow="dark-lg"
-        mx={isDraftMode ? { base: 0, md: 4 } : 4}
-        my={isDraftMode ? { base: 0, md: 8 } : undefined}
-      >
-        <Box style={glassLayerStyle} />
+      <ModalOverlay bg="blackAlpha.600" />
+      <ModalContent {...taskDialogProps}>
 
-        <ModalHeader color="white" fontSize="xl" fontWeight="bold" pb={2}>
+        <ModalHeader>
           <VStack align="stretch" spacing={3}>
-            <Box pr={8}>
-              <Text>Create Task</Text>
+            <Box>
+              <Text>Create task</Text>
               {projectName && (
-                <Text fontSize="sm" fontWeight="medium" color="gray.300" noOfLines={2}
+                <Text fontSize="sm" fontWeight="medium" color="var(--commons-muted)" noOfLines={2}
                   overflowWrap="anywhere" title={projectName}>
                   {projectName}
                 </Text>
@@ -869,11 +776,11 @@ const AddTaskModal = ({
             )}
           </VStack>
         </ModalHeader>
-        <ModalCloseButton color="white" />
+        <ModalCloseButton />
 
-        <ModalBody pb={6}>
+        <ModalBody>
           {submissionBlockedMessage && (
-            <Text role="status" fontSize="sm" color="gray.300" mb={3}>{submissionBlockedMessage}</Text>
+            <Text role="status" fontSize="sm" color="var(--commons-muted)" mb={3}>{submissionBlockedMessage}</Text>
           )}
           {isDraftMode && onSaveDraft ? (
             <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6} alignItems="start">
@@ -896,32 +803,29 @@ const AddTaskModal = ({
           )}
         </ModalBody>
 
-        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" pt={4}>
-          <HStack spacing={3} w="100%">
+        <ModalFooter>
+          <HStack spacing={2} w="100%" flexWrap="wrap">
             <Button
-              variant="ghost"
-              onClick={handleClose}
-              color="gray.400"
-              _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
+              {...taskSecondaryProps} onClick={handleClose}
             >
               Cancel
             </Button>
             <Spacer />
             {isDraftMode && onSaveDraft && !editingDraftId && (
               <Tooltip
-                label="Keep difficulty, hours, bounty, and application settings filled when staging the next draft"
+                label="Reuse difficulty, hours, extra rewards and application settings for the next draft"
                 placement="top"
-                bg="gray.800"
+                bg="#263048"
                 color="white"
                 borderRadius="md"
               >
-                <Box>
+                <Box order={{ base: -1, md: 0 }} w={{ base: '100%', md: 'auto' }}>
                   <Checkbox
                     isChecked={keepFields}
                     onChange={(e) => setKeepFields(e.target.checked)}
                     colorScheme="purple"
                     size="sm"
-                    color="gray.300"
+                    color="var(--commons-muted)"
                   >
                     <Text fontSize="sm">Keep settings between drafts</Text>
                   </Checkbox>
@@ -930,7 +834,7 @@ const AddTaskModal = ({
             )}
             {isDraftMode && onSaveDraft ? (
               <Button
-                colorScheme="purple"
+                {...commonsPrimaryProps}
                 onClick={handleSaveDraft}
                 isDisabled={formInvalid}
               >
@@ -938,7 +842,7 @@ const AddTaskModal = ({
               </Button>
             ) : (
               <Button
-                colorScheme="purple"
+                {...commonsPrimaryProps}
                 onClick={handleSubmitQuick}
                 isLoading={loading}
                 loadingText="Creating..."

@@ -3,7 +3,7 @@ import React, { useState, useCallback, useRef } from 'react';
 import {
   Box,
   Button,
-  Flex,
+  Image,
   Modal,
   ModalOverlay,
   ModalContent,
@@ -18,23 +18,58 @@ import {
   useToast,
   useDisclosure
 } from '@chakra-ui/react';
+import { commonsDialogProps, commonsPrimaryProps, commonsChoiceGroupStyles } from '@/components/shared/commonsDialog';
 import { ArrowForwardIcon, CheckIcon } from '@chakra-ui/icons';
 
 import { usePOContext } from '@/context/POContext';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
-import { educationDialogStyle, learningActionStyle } from '@/components/eduHub/educationStyles';
+import { learningActionStyle } from '@/components/eduHub/educationStyles';
 import { useAuth } from '@/context/authState';
-import { useWeb3 } from '@/hooks/useWeb3Services';
+import { useWeb3Services } from '@/hooks/useWeb3Services';
 import { getNetworkByChainId } from '@/config/networks';
 import { assertTaskHostScope, taskHostScopeKey } from '@/lib/tasks/hostScope';
 import { moduleRewardLabel } from '@/lib/tasks/educationForm';
 
-const QuizModal = ({ module, isCompleted = false, primary = false }) => {
+const QuizModal = ({ executeWithNotification, module, isCompleted = false, primary = false }) => {
   const { isOpen, onOpen, onClose } = useDisclosure();
   const [selectedAnswerIndex, setSelectedAnswerIndex] = useState('');
+  return (
+    <>
+      <Button
+        size="sm"
+        h="40px"
+        px={2.5}
+        borderRadius="lg"
+        variant="ghost"
+        color={isCompleted ? 'green.700' : 'var(--commons-link)'}
+        rightIcon={isCompleted ? <CheckIcon boxSize={3} /> : <ArrowForwardIcon />}
+        onClick={onOpen}
+        isDisabled={isCompleted}
+        _hover={{ bg: 'blue.50' }}
+        _active={{ bg: 'blue.100' }}
+        {...(primary && learningActionStyle)}
+        _disabled={{ opacity: 1, cursor: 'default', borderColor: 'transparent' }}
+      >
+        {isCompleted ? 'Completed' : 'Take quiz'}
+      </Button>
+
+      {isOpen && (
+        <QuizDialog
+          executeWithNotification={executeWithNotification}
+          module={module}
+          onClose={onClose}
+          selectedAnswerIndex={selectedAnswerIndex}
+          setSelectedAnswerIndex={setSelectedAnswerIndex}
+        />
+      )}
+    </>
+  );
+};
+
+function QuizDialog({ executeWithNotification, module, onClose, selectedAnswerIndex, setSelectedAnswerIndex }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { educationHubAddress, orgId, subgraphUrl, orgChainId, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
-  const { education, executeWithNotification, runtimeError, retryRuntime } = useWeb3();
+  const { education, runtimeError, retryRuntime } = useWeb3Services();
   const { isPasskeyUser, accountAddress, isAuthHydrated } = useAuth();
   const scope = { contract: educationHubAddress, orgId, endpoint: subgraphUrl, chainId: orgChainId,
     account: accountAddress, hydrated: isAuthHydrated, projectId: module.id };
@@ -111,164 +146,74 @@ const QuizModal = ({ module, isCompleted = false, primary = false }) => {
     }
 
     setIsSubmitting(false);
-    if (taskHostScopeKey(scopeRef.current) === taskHostScopeKey(captured)) onClose();
+    if (result.success && taskHostScopeKey(scopeRef.current) === taskHostScopeKey(captured)) onClose();
   }, [selectedAnswerIndex, education, executeWithNotification, educationHubAddress, module.id, toast, onClose, isPasskeyUser, orgChainId, connectedChain, switchChainAsync, isAuthHydrated, accountAddress]);
 
   return (
-    <>
-      <Button
-        size="sm"
-        h="40px"
-        px={2.5}
-        borderRadius="lg"
-        variant="ghost"
-        color={isCompleted ? 'green.700' : 'var(--commons-link)'}
-        rightIcon={isCompleted ? <CheckIcon boxSize={3} /> : <ArrowForwardIcon />}
-        onClick={onOpen}
-        isDisabled={isCompleted}
-        _hover={{ bg: 'blue.50' }}
-        _active={{ bg: 'blue.100' }}
-        {...(primary && learningActionStyle)}
-        _disabled={{ opacity: 1, cursor: 'default', borderColor: 'transparent' }}
-      >
-        {isCompleted ? 'Completed' : 'Take quiz'}
-      </Button>
-
-      <Modal
-        isOpen={isOpen}
-        onClose={onClose}
-        size="lg"
-        scrollBehavior="inside"
-        isCentered
-        closeOnOverlayClick={!isSubmitting}
-        closeOnEsc={!isSubmitting}
-      >
-        <ModalOverlay bg="blackAlpha.800" />
-        <ModalContent
-          {...educationDialogStyle}
-          mx={4}
-          my={{ base: 4, md: 8 }}
-          maxH="calc(100dvh - 32px)"
-          overflow="hidden"
-        >
-          <ModalHeader px={{ base: 6, md: 8 }} pt={8} pb={6} pr={14}>
-            <Text fontSize="xl" fontWeight="bold">
-              Take a quiz
+    <Modal
+      isOpen
+      onClose={onClose}
+      size="lg"
+      scrollBehavior="inside"
+      isCentered
+      closeOnOverlayClick={!isSubmitting}
+      closeOnEsc={!isSubmitting}
+    >
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
+      <ModalContent {...commonsDialogProps} overflow="hidden">
+        <ModalHeader position="relative" bg="#f1edff" px={5} pr="115px" py={4} minH="70px">
+          <Text>Take a quiz</Text>
+          <Image src="/images/poa-graduate.webp" alt="" position="absolute" bottom={0} right="50px" width="68px" />
+        </ModalHeader>
+        <ModalCloseButton isDisabled={isSubmitting} />
+        <ModalBody px={{ base: 4, md: 6 }} py={5}>
+          <Text fontSize="sm" color="var(--commons-muted)">{module.name}</Text>
+          <Text fontSize="sm" color="var(--commons-violet)" fontWeight="600" mb={5}>
+            Completion reward · {moduleRewardLabel(module)} {tokenLabel}
+          </Text>
+          <Box as="fieldset" minW={0} border="0" p={0} m={0}>
+            <Text as="legend" fontSize="lg" fontWeight="600" lineHeight="1.5" mb={2} overflowWrap="anywhere">
+              {module.question}
             </Text>
-            <Text fontSize="sm" fontWeight="400" color="gray.300" mt={3} lineHeight="1.6" overflowWrap="anywhere">
-              {module.name}
+            <Text fontSize="sm" color="var(--commons-muted)" mb={5}>Choose one answer.</Text>
+            <RadioGroup sx={commonsChoiceGroupStyles} aria-label="Choose one answer" onChange={setSelectedAnswerIndex} value={selectedAnswerIndex} isDisabled={isSubmitting}>
+              <Stack direction="column" spacing={2}>
+                {module.answers?.map((answerObj) => (
+                  <Radio key={answerObj.index} spacing={3} value={String(answerObj.index)}>
+                    <Text as="span" fontSize="sm" lineHeight="1.5">{answerObj.answer}</Text>
+                  </Radio>
+                ))}
+              </Stack>
+            </RadioGroup>
+          </Box>
+          {submitHint && (
+            <Text role="status" fontSize="sm" color="var(--commons-ink)" mt={4}>
+              {submitHint}
+              {accountAddress && isAuthHydrated && runtimeError && retryRuntime && (
+                <Button variant="link" ml={2} color="var(--commons-violet)" onClick={retryRuntime}>Try again</Button>
+              )}
             </Text>
-          </ModalHeader>
-          <ModalCloseButton
-            top={5}
-            right={5}
-            borderRadius="lg"
-            color="gray.300"
-            isDisabled={isSubmitting}
-            _hover={{ bg: 'whiteAlpha.200', color: 'white' }}
-          />
-          <ModalBody px={{ base: 6, md: 8 }} pb={8}>
-            <Flex
-              align="center"
-              justify="space-between"
-              gap={4}
-              py={4}
-              mb={7}
-              borderY="1px solid"
-              borderColor="whiteAlpha.200"
-            >
-              <Text fontSize="sm" color="gray.300">Completion reward</Text>
-              <Text fontSize="sm" color="purple.200" fontWeight="600">
-                {moduleRewardLabel(module)} {tokenLabel}
-              </Text>
-            </Flex>
-            <Box as="fieldset" minW={0} border="0" p={0} m={0}>
-              <Text as="legend" fontSize="lg" fontWeight="600" lineHeight="1.5" mb={2} overflowWrap="anywhere">
-                {module.question}
-              </Text>
-              <Text fontSize="sm" color="gray.300" mb={5}>Choose one answer.</Text>
-              <RadioGroup onChange={setSelectedAnswerIndex} value={selectedAnswerIndex} isDisabled={isSubmitting}>
-                <Stack direction="column" spacing={3}>
-                  {module.answers?.map((answerObj) => {
-                    const isSelected = selectedAnswerIndex === `${answerObj.index}`;
-                    return (
-                      <Box
-                        key={answerObj.index}
-                        border="1px solid"
-                        borderColor={isSelected ? 'purple.400' : 'whiteAlpha.200'}
-                        borderRadius="xl"
-                        bg={isSelected ? 'rgba(148, 115, 220, 0.16)' : 'whiteAlpha.50'}
-                        transition="background 0.15s ease, border-color 0.15s ease"
-                        _hover={{ borderColor: isSelected ? 'purple.400' : 'whiteAlpha.400' }}
-                        _focusWithin={{ boxShadow: '0 0 0 3px rgba(148, 115, 220, 0.25)' }}
-                        sx={{ '.chakra-radio__label': { fontSize: 'sm', lineHeight: '1.6', overflowWrap: 'anywhere' } }}
-                      >
-                        <Radio
-                          value={`${answerObj.index}`}
-                          w="full"
-                          px={4}
-                          py={4}
-                          minH="56px"
-                          spacing={3}
-                          borderColor="whiteAlpha.500"
-                          colorScheme="purple"
-                        >
-                          {answerObj.answer}
-                        </Radio>
-                      </Box>
-                    );
-                  })}
-                </Stack>
-              </RadioGroup>
-            </Box>
-            {submitHint && (
-              <Text role="status" fontSize="sm" color="gray.200" mt={4}>
-                {submitHint}
-                {accountAddress && isAuthHydrated && runtimeError && retryRuntime && (
-                  <Button variant="link" ml={2} color="purple.200" onClick={retryRuntime}>Try again</Button>
-                )}
-              </Text>
-            )}
-          </ModalBody>
+          )}
+        </ModalBody>
 
-          <ModalFooter
-            px={{ base: 6, md: 8 }}
-            py={5}
-            borderTop="1px solid"
-            borderColor="whiteAlpha.200"
-            bg="whiteAlpha.50"
-            gap={3}
-            justifyContent="space-between"
-            flexDirection={{ base: 'column-reverse', sm: 'row' }}
+        <ModalFooter px={{ base: 4, md: 6 }} py={4} borderTop="1px solid var(--commons-line)" gap={2} flexWrap="wrap">
+          <Button variant="ghost" fontSize="sm" px={2} onClick={onClose} isDisabled={isSubmitting}>
+            Back to learning
+          </Button>
+          <Button
+            {...commonsPrimaryProps}
+            fontSize="sm"
+            onClick={handleSubmit}
+            isLoading={isSubmitting}
+            loadingText="Submitting"
+            isDisabled={!!submitHint || selectedAnswerIndex === ''}
           >
-            <Button
-              variant="ghost"
-              color="gray.300"
-              borderRadius="lg"
-              w={{ base: 'full', sm: 'auto' }}
-              onClick={onClose}
-              isDisabled={isSubmitting}
-              _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
-            >
-              Back to learning
-            </Button>
-            <Button
-              colorScheme="purple"
-              borderRadius="lg"
-              w={{ base: 'full', sm: 'auto' }}
-              px={6}
-              onClick={handleSubmit}
-              isLoading={isSubmitting}
-              loadingText="Submitting"
-              isDisabled={!!submitHint || selectedAnswerIndex === ''}
-            >
-              Submit answer
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
-    </>
+            Submit answer
+          </Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
   );
-};
+}
 
 export default QuizModal;

@@ -1,3 +1,4 @@
+import { useTransactionWithNotification } from '@/hooks/useTransactionWithNotification';
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useDisclosure } from '@chakra-ui/react';
@@ -22,6 +23,8 @@ export default function LandingAccountBridge() {
   const { openConnectModal, preloadRuntime } = useWalletUI();
   const { hasAccount, isUnavailable, isLoading: isAccountLoading, refetchAccount } = useGlobalAccount();
   const { isPasskeyUser, isAuthenticated, hasStoredPasskey, isAuthHydrated } = useAuth();
+  // Indexed refresh runs after the dialog closes, so its owner stays mounted.
+  const { executeWithNotification } = useTransactionWithNotification();
   const [isSignupOpen, setIsSignupOpen] = useState(false);
   const { isOpen: isOnboardingOpen, onOpen: onOnboardingOpen, onClose: onOnboardingClose } = useDisclosure();
   const { data: solidarityData } = useQuery(FETCH_SOLIDARITY_FUND_STATUS);
@@ -65,7 +68,7 @@ export default function LandingAccountBridge() {
 
   return (
     <>
-      {isSignupOpen && <SignupModal isOpen onClose={() => setIsSignupOpen(false)} />}
+      {isSignupOpen && <SignupModal executeWithNotification={executeWithNotification} isOpen onClose={() => setIsSignupOpen(false)} />}
       {isOnboardingOpen && (
         <SolidarityOnboardingModal
           isOpen

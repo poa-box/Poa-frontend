@@ -8,9 +8,7 @@ import {
   WrapItem,
   Button,
   Text,
-  Box,
 } from '@chakra-ui/react';
-import { inputStyles } from '@/components/shared/glassStyles';
 import { minVoteHours, MIN_VOTE_HOURS_E2E } from '@/lib/voting/durationLimits';
 
 const PRESETS = [
@@ -72,66 +70,48 @@ const DurationField = ({ value, onChange, isInvalid, errorMessage }) => {
   };
 
   return (
-    <FormControl isInvalid={isInvalid}>
-      <FormLabel color="gray.200" fontSize="sm">
-        How long is voting open?
-      </FormLabel>
-      <Wrap spacing={2} mb={customOpen ? 3 : 2}>
-        {PRESETS.map((preset) => {
-          const active = !customOpen && Number(value) === preset.hours;
+    <FormControl as="fieldset" isInvalid={isInvalid}>
+      <FormLabel as="legend" fontSize="sm">Voting period</FormLabel>
+      <Wrap spacing={1.5}>
+        {[...PRESETS, { label: 'Custom' }].map(({ label, hours: presetHours }) => {
+          const custom = presetHours == null;
+          const active = custom ? customOpen : !customOpen && hours === presetHours;
           return (
-            <WrapItem key={preset.hours}>
+            <WrapItem key={label}>
               <Button
                 size="sm"
-                variant={active ? 'solid' : 'outline'}
-                colorScheme="purple"
-                bg={active ? 'purple.600' : 'transparent'}
-                borderColor="purple.500"
-                color="white"
-                _hover={{ bg: active ? 'purple.700' : 'whiteAlpha.200' }}
-                onClick={() => selectPreset(preset.hours)}
+                variant="outline"
+                minH="38px"
+                px={{ base: 2, md: 3 }}
+                fontSize={{ base: '13px', md: 'sm' }}
+                aria-pressed={active}
+                color={active ? 'var(--commons-violet)' : 'var(--commons-ink)'}
+                bg={active ? '#f3efff' : 'transparent'}
+                borderColor={active ? 'var(--commons-violet)' : 'var(--commons-line)'}
+                _hover={{ bg: '#f3efff' }}
+                onClick={() => custom ? setCustomOpen(true) : selectPreset(presetHours)}
               >
-                {preset.label}
+                {label}
               </Button>
             </WrapItem>
           );
         })}
-        <WrapItem>
-          <Button
-            size="sm"
-            variant={customOpen ? 'solid' : 'outline'}
-            colorScheme="purple"
-            bg={customOpen ? 'purple.600' : 'transparent'}
-            borderColor="purple.500"
-            color="white"
-            _hover={{ bg: customOpen ? 'purple.700' : 'whiteAlpha.200' }}
-            onClick={() => setCustomOpen(true)}
-          >
-            Custom
-          </Button>
-        </WrapItem>
       </Wrap>
-
       {customOpen && (
         <Input
+          aria-label="Voting period in hours"
           placeholder="Hours"
+          mt={2}
           type="number"
           step={minVoteHours() < 1 ? 'any' : '1'}
           min={minVoteHours()}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          {...inputStyles}
         />
       )}
-
-      {endsLabel ? (
-        <Text fontSize="xs" color="purple.200" mt={2}>
-          {endsLabel}
-        </Text>
-      ) : (
-        <Box mt={2} />
+      {endsLabel && (
+        <Text fontSize="13px" color="var(--commons-muted)" mt={2}>{endsLabel}</Text>
       )}
-
       {isInvalid && errorMessage && (
         <FormErrorMessage>{errorMessage}</FormErrorMessage>
       )}

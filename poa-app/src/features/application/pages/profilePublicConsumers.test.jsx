@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({ mode: 'account', cursor: 0, slots: [], effects: [], auth: {}, account: {}, memberships: {}, profile: {}, balanceRead: {},
   connected: true, nav: null, balancesProps: null, transferProps: null, cashOutProps: null, push: vi.fn(), refetch: vi.fn(), toast: vi.fn() }));
+vi.mock('@/hooks/useTransactionWithNotification', () => ({ useTransactionWithNotification: () => ({ executeWithNotification: vi.fn() }) }));
 vi.mock('react', async original => ({ ...await original(), useState: initial => {
   const index = fixture.cursor++; fixture.slots[index] ||= { value: fixture.mode === 'account' && index === 0 ? false : initial };
   return [fixture.slots[index].value, value => { fixture.slots[index].value = value; }];

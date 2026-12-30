@@ -277,7 +277,7 @@ export function outcomeProblem(p = {}) {
 
 /** Shown in the ballot zone before casting — votes are public on-chain. */
 export const BALLOT_PUBLIC_NOTE =
-  'Your vote is public to your co-op — members can see who voted and how.';
+  'Votes are public. Anyone can see how you voted.';
 /** One-liner bridging the two voting systems wherever the type badge appears. */
 export const TYPE_EXPLAINER =
   "Each eligible member has one vote in a poll. Binding votes follow your group’s voting rules.";

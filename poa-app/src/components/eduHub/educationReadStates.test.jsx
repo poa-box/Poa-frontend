@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({ po: {}, user: {}, actions: [] }));
+vi.mock('@/hooks/useTransactionWithNotification', () => ({ useTransactionWithNotification: () => ({ executeWithNotification: vi.fn() }) }));
 vi.mock('@chakra-ui/react', async () => {
   const chakra = (await import('@/test/mockChakra')).mockChakra(fixture.actions);
   chakra.Heading = React.forwardRef(function Heading({ children, tabIndex }, ref) {

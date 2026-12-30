@@ -8,6 +8,7 @@ import {
   FormHelperText,
   FormLabel,
   Grid,
+  Image,
   Input,
   InputGroup,
   InputRightAddon,
@@ -26,27 +27,39 @@ import {
   VisuallyHidden,
   useToast,
 } from '@chakra-ui/react';
+import { commonsDialogProps, commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import { useAuth } from '@/context/authState';
 import { usePOContext } from '@/context/POContext';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
-import { educationDialogStyle, educationFieldStyle } from '@/components/eduHub/educationStyles';
-import { useWeb3 } from '@/hooks/useWeb3Services';
+import { useWeb3Services } from '@/hooks/useWeb3Services';
 import { getNetworkByChainId } from '@/config/networks';
 import { hasValidModuleReward, moduleResourceHref, prepareModuleForm } from '@/lib/tasks/educationForm';
 import { assertTaskHostScope } from '@/lib/tasks/hostScope';
 
-const fieldStyle = educationFieldStyle;
-
 const labelStyle = {
   fontSize: 'sm',
   fontWeight: '500',
-  color: 'gray.200',
+  color: 'var(--commons-ink)',
   mb: 2,
 };
 
-export default function CreateModuleModal({ isOpen, onClose }) {
+export default function CreateModuleModal({ isOpen, onClose, executeWithNotification }) {
+  // Keep a cancelled draft, without loading signing services while browsing lessons.
+  const draft = {
+    moduleTitle: useState(''),
+    moduleDescription: useState(''),
+    moduleLink: useState(''),
+    moduleQuestion: useState(''),
+    payout: useState(''),
+    answers: useState(['', '', '', '']),
+    correctAnswerIndex: useState(null),
+  };
+  return isOpen ? <CreateModuleForm executeWithNotification={executeWithNotification} draft={draft} onClose={onClose} /> : null;
+}
+
+function CreateModuleForm({ draft, onClose, executeWithNotification }) {
   const { educationHubAddress, orgId, subgraphUrl, orgChainId, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
-  const { education, executeWithNotification } = useWeb3();
+  const { education, runtimeError, retryRuntime } = useWeb3Services();
   const { isPasskeyUser, accountAddress, isAuthHydrated } = useAuth();
   const scope = { contract: educationHubAddress, orgId, endpoint: subgraphUrl, chainId: orgChainId,
     account: accountAddress, hydrated: isAuthHydrated };
@@ -57,13 +70,13 @@ export default function CreateModuleModal({ isOpen, onClose }) {
   const toast = useToast();
   const titleRef = useRef(null);
   const submittingRef = useRef(false);
-  const [moduleTitle, setModuleTitle] = useState('');
-  const [moduleDescription, setModuleDescription] = useState('');
-  const [moduleLink, setModuleLink] = useState('');
-  const [moduleQuestion, setModuleQuestion] = useState('');
-  const [payout, setPayout] = useState('');
-  const [answers, setAnswers] = useState(['', '', '', '']);
-  const [correctAnswerIndex, setCorrectAnswerIndex] = useState(null);
+  const [moduleTitle, setModuleTitle] = draft.moduleTitle;
+  const [moduleDescription, setModuleDescription] = draft.moduleDescription;
+  const [moduleLink, setModuleLink] = draft.moduleLink;
+  const [moduleQuestion, setModuleQuestion] = draft.moduleQuestion;
+  const [payout, setPayout] = draft.payout;
+  const [answers, setAnswers] = draft.answers;
+  const [correctAnswerIndex, setCorrectAnswerIndex] = draft.correctAnswerIndex;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
 
@@ -171,7 +184,7 @@ export default function CreateModuleModal({ isOpen, onClose }) {
 
   return (
     <Modal
-      isOpen={isOpen}
+      isOpen
       onClose={closeModal}
       initialFocusRef={titleRef}
       scrollBehavior="inside"
@@ -179,77 +192,70 @@ export default function CreateModuleModal({ isOpen, onClose }) {
       closeOnEsc={!isSubmitting}
       isCentered
     >
-      <ModalOverlay bg="blackAlpha.800" />
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
       <ModalContent
         as="form"
         onSubmit={handleCreate}
         noValidate
         maxW="760px"
-        maxH="calc(100dvh - 2rem)"
-        mx={4}
-        my={4}
-        {...educationDialogStyle}
+        {...commonsDialogProps}
         overflow="hidden"
       >
-        <ModalHeader px={{ base: 5, md: 8 }} pt={{ base: 6, md: 7 }} pb={6} flexShrink={0}>
-          <Text as="span" display="block" fontSize="xl" fontWeight="bold" pr={5}>
-            Create a module
-          </Text>
-          <Text mt={2} fontSize="sm" fontWeight="400" lineHeight="1.6" color="gray.300">
-            Add a resource, one question, and a reward for your community.
-          </Text>
+        <ModalHeader bg="#f1edff" position="relative" pr="120px" py={5} flexShrink={0}>
+          Create a module
+          <Image src="/images/poa-graduate.webp" alt="" position="absolute" bottom={0} right="52px" width="64px" />
         </ModalHeader>
-        <ModalCloseButton top={4} right={4} color="gray.300" isDisabled={isSubmitting} />
+        <ModalCloseButton top={3} right={3} isDisabled={isSubmitting} />
 
         <ModalBody px={{ base: 5, md: 8 }} py={0} minH={0}>
           <Grid
             templateColumns={{ base: '1fr', md: '1fr 1fr' }}
             gap={{ base: 7, md: 8 }}
             borderTop="1px solid"
-            borderColor="whiteAlpha.200"
+            borderColor="var(--commons-line)"
             pt={6}
             pb={7}
           >
             <Stack spacing={4}>
-              <Text fontSize="xs" fontWeight="600" color="gray.300" mb={1}>Module details</Text>
+              <Text as="h3" fontFamily="var(--commons-heading)" fontWeight="650" fontSize="lg">Module details</Text>
               <FormControl isRequired isInvalid={showErrors && errors.title} isDisabled={isSubmitting}>
                 <FormLabel {...labelStyle}>Title</FormLabel>
-                <Input ref={titleRef} name="module-title" {...fieldStyle} placeholder="Give your module a clear title" value={moduleTitle} onChange={(event) => setModuleTitle(event.target.value)} />
+                <Input ref={titleRef} name="module-title" placeholder="Give your module a clear title" value={moduleTitle} onChange={(event) => setModuleTitle(event.target.value)} />
                 <FormErrorMessage>Add a title.</FormErrorMessage>
               </FormControl>
               <FormControl isRequired isInvalid={showErrors && errors.description} isDisabled={isSubmitting}>
                 <FormLabel {...labelStyle}>Description</FormLabel>
-                <Textarea name="module-description" {...fieldStyle} rows={3} resize="vertical" minH="96px" placeholder="What will people learn?" value={moduleDescription} onChange={(event) => setModuleDescription(event.target.value)} />
+                <Textarea name="module-description" rows={3} resize="vertical" minH="96px" placeholder="What will people learn?" value={moduleDescription} onChange={(event) => setModuleDescription(event.target.value)} />
                 <FormErrorMessage>Add a short description.</FormErrorMessage>
               </FormControl>
               <FormControl isInvalid={showErrors && errors.link} isDisabled={isSubmitting}>
-                <FormLabel {...labelStyle}>Resource link <Text as="span" fontWeight="400" color="gray.400">(optional)</Text></FormLabel>
-                <Input name="module-link" {...fieldStyle} type="url" placeholder="https://" value={moduleLink} onChange={(event) => setModuleLink(event.target.value)} />
+                <FormLabel {...labelStyle}>Resource link <Text as="span" fontWeight="400" color="var(--commons-muted)">(optional)</Text></FormLabel>
+                <Input name="module-link" type="url" placeholder="https://" value={moduleLink} onChange={(event) => setModuleLink(event.target.value)} />
                 <FormErrorMessage>Use a full http:// or https:// link.</FormErrorMessage>
               </FormControl>
               <FormControl isRequired isInvalid={showErrors && errors.payout} isDisabled={isSubmitting}>
                 <FormLabel {...labelStyle}>Completion reward</FormLabel>
                 <InputGroup>
-                  <Input name="module-payout" {...fieldStyle} type="number" inputMode="decimal" min="0" step="any" minW={0} h="auto" minH={10} placeholder="0" value={payout} onChange={(event) => setPayout(event.target.value)} />
-                  <InputRightAddon maxW="45%" h="auto" minH={10} py={2} px={3} bg="whiteAlpha.100" borderColor="whiteAlpha.200" fontSize="xs" color="gray.300">
+                  <Input name="module-payout" type="number" inputMode="decimal" min="0" step="any" minW={0} h="auto" minH={10} placeholder="0" value={payout} onChange={(event) => setPayout(event.target.value)} />
+                  <InputRightAddon maxW="45%" h="auto" minH={10} py={2} px={3} bg="#f3f5fa" borderColor="#798398" fontSize="sm" color="var(--commons-muted)">
                     <Text noOfLines={2} whiteSpace="normal" overflowWrap="anywhere" title={tokenLabel}>{tokenLabel}</Text>
                   </InputRightAddon>
                 </InputGroup>
                 <FormErrorMessage>Enter a reward greater than zero.</FormErrorMessage>
-                <FormHelperText fontSize="xs" color="gray.300">Earned when someone answers correctly.</FormHelperText>
+                <FormHelperText fontSize="xs" color="var(--commons-muted)">Earned when someone answers correctly.</FormHelperText>
               </FormControl>
             </Stack>
 
-            <Stack spacing={4} borderLeftWidth={{ base: 0, md: '1px' }} borderColor="whiteAlpha.200" pl={{ md: 8 }}>
-              <Text fontSize="xs" fontWeight="600" color="gray.300" mb={1}>Knowledge check</Text>
+            <Stack spacing={4} borderLeftWidth={{ base: 0, md: '1px' }} borderColor="var(--commons-line)" pl={{ md: 8 }}>
+              <Text as="h3" fontFamily="var(--commons-heading)" fontWeight="650" fontSize="lg">Knowledge check</Text>
               <FormControl isRequired isInvalid={showErrors && errors.question} isDisabled={isSubmitting}>
                 <FormLabel {...labelStyle}>Question</FormLabel>
-                <Textarea name="module-question" {...fieldStyle} rows={3} resize="vertical" minH="96px" placeholder="Ask one question about the resource" value={moduleQuestion} onChange={(event) => setModuleQuestion(event.target.value)} />
+                <Textarea name="module-question" rows={3} resize="vertical" minH="96px" placeholder="Ask one question about the resource" value={moduleQuestion} onChange={(event) => setModuleQuestion(event.target.value)} />
                 <FormErrorMessage>Add a question.</FormErrorMessage>
               </FormControl>
               <FormControl as="fieldset" isRequired isInvalid={showErrors && (errors.answers || errors.correctAnswer)} isDisabled={isSubmitting}>
                 <FormLabel as="legend" {...labelStyle}>Answers</FormLabel>
-                <Text id="module-answer-help" fontSize="xs" color="gray.300" mb={3}>
+                <Text id="module-answer-help" fontSize="xs" color="var(--commons-muted)" mb={3}>
                   Add four options. Select the correct answer.
                 </Text>
                 <RadioGroup
@@ -271,14 +277,14 @@ export default function CreateModuleModal({ isOpen, onClose }) {
                           px={3}
                           minH="46px"
                           border="1px solid"
-                          borderColor={isSelected ? 'purple.400' : 'whiteAlpha.200'}
-                          bg={isSelected ? 'rgba(148, 115, 220, 0.16)' : 'whiteAlpha.50'}
+                          borderColor={isSelected ? 'var(--commons-violet)' : '#798398'}
+                          bg={isSelected ? '#f4f0ff' : 'white'}
                           borderRadius="lg"
-                          transition="background-color 150ms, border-color 150ms"
+                          sx={{ '& .chakra-input': { bg: 'transparent', _focusVisible: { boxShadow: 'none' } } }}
                           _focusWithin={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
                         >
-                          <Radio id={`module-correct-answer-${index}`} value={String(index)} colorScheme="purple" borderColor="whiteAlpha.500" isDisabled={isSubmitting}>
-                            <Text as="span" aria-hidden="true" fontSize="xs" color={isSelected ? 'purple.200' : 'gray.300'}>{letter}</Text>
+                          <Radio id={`module-correct-answer-${index}`} value={String(index)} colorScheme="purple" borderColor="#798398" isDisabled={isSubmitting}>
+                            <Text as="span" aria-hidden="true" fontSize="xs" color={isSelected ? 'var(--commons-violet)' : 'var(--commons-muted)'}>{letter}</Text>
                             <VisuallyHidden>Mark answer {letter} as correct</VisuallyHidden>
                           </Radio>
                           <Input
@@ -289,7 +295,7 @@ export default function CreateModuleModal({ isOpen, onClose }) {
                             minW={0}
                             py={3}
                             placeholder={`Answer ${letter}`}
-                            _placeholder={{ color: 'gray.400' }}
+                            _placeholder={{ color: 'var(--commons-muted)' }}
                             aria-label={`Answer ${letter}`}
                             aria-invalid={showErrors && !answer.trim()}
                             value={answer}
@@ -307,18 +313,26 @@ export default function CreateModuleModal({ isOpen, onClose }) {
               </FormControl>
             </Stack>
           </Grid>
+          {!education && isAuthHydrated && accountAddress && (
+            <Text role="status" fontSize="sm" mt={3}>
+              {runtimeError ? 'Couldn’t load the module controls.' : 'Preparing your module…'}
+              {runtimeError && retryRuntime && (
+                <Button variant="link" ml={2} color="var(--commons-violet)" onClick={retryRuntime}>Try again</Button>
+              )}
+            </Text>
+          )}
         </ModalBody>
 
-        <ModalFooter gap={3} px={{ base: 5, md: 8 }} py={5} bg="whiteAlpha.50" borderTop="1px solid" borderColor="whiteAlpha.200" flexShrink={0}>
-          <Button variant="ghost" _hover={{ bg: 'whiteAlpha.100' }} color="gray.300" onClick={closeModal} isDisabled={isSubmitting} fontSize="sm">Cancel</Button>
+        <ModalFooter gap={3} px={{ base: 5, md: 8 }} py={5} bg="#f6f7fb" borderTop="1px solid" borderColor="var(--commons-line)" flexShrink={0}>
+          <Button variant="ghost" color="var(--commons-muted)" onClick={closeModal} isDisabled={isSubmitting} fontSize="sm">Cancel</Button>
           <Button
             type="submit"
-            colorScheme="purple"
+            {...commonsPrimaryProps}
             px={5}
             fontSize="sm"
             isLoading={isSubmitting}
             loadingText="Creating module"
-            isDisabled={!education || !educationHubAddress}
+            isDisabled={!education || !educationHubAddress || !isAuthHydrated || !accountAddress}
           >
             Create module
           </Button>

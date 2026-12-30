@@ -1,3 +1,5 @@
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { taskDialogProps, taskSecondaryProps } from '@/components/TaskManager/taskDialogStyles';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import React, { useState, useMemo, useRef } from 'react';
 import {
@@ -26,44 +28,11 @@ import {
   Link,
 } from '@chakra-ui/react';
 import { ExternalLinkIcon } from '@chakra-ui/icons';
-import { getBountyTokenOptions, BOUNTY_TOKENS, hasBounty as checkHasBounty } from '../../util/tokens';
-import { usePOContext } from '../../context/POContext';
-import EstTimePicker from './EstTimePicker';
-import DeadlineFields from './DeadlineFields';
+import { getBountyTokenOptions, BOUNTY_TOKENS, hasBounty as checkHasBounty } from '@/util/tokens';
+import { usePOContext } from '@/context/POContext';
+import EstTimePicker from '@/components/TaskManager/EstTimePicker';
+import DeadlineFields from '@/components/TaskManager/DeadlineFields';
 import { localDateStrToEndOfDaySec, secToLocalDateStr, toSec } from '@/util/deadlineUtils';
-
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(25, 25, 30, 0.97)',
-  border: '1px solid rgba(255, 255, 255, 0.08)',
-};
-
-const inputStyles = {
-  bg: 'whiteAlpha.100',
-  border: '1px solid',
-  borderColor: 'whiteAlpha.200',
-  color: 'white',
-  _placeholder: { color: 'gray.500' },
-  _hover: { borderColor: 'whiteAlpha.300' },
-  _focus: {
-    borderColor: 'gray.400',
-    boxShadow: '0 0 0 1px var(--chakra-colors-gray-400)',
-  },
-};
-
-const selectStyles = {
-  ...inputStyles,
-  sx: {
-    '& option': {
-      bg: 'gray.800',
-      color: 'white',
-    },
-  },
-};
 
 // `allowDelete` defaults to true to preserve the pre-claim path. For post-claim editing
 // (TaskManager v5 EDIT_FULL) the parent should pass `false` because `cancelTask` reverts
@@ -134,54 +103,33 @@ const EditTaskModal = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="xl" isCentered>
-      <ModalOverlay bg="blackAlpha.800" />
-      <ModalContent
-        bg="transparent"
-        borderRadius="xl"
-        position="relative"
-        boxShadow="dark-lg"
-        mx={4}
-      >
-        <Box style={glassLayerStyle} />
+    <Modal isOpen={isOpen} onClose={onClose} size="xl" isCentered scrollBehavior="inside">
+      <ModalOverlay bg="blackAlpha.600" />
+      <ModalContent {...taskDialogProps}>
 
-        <ModalHeader color="white" fontSize="xl" fontWeight="bold" pb={2}>
-          Edit Task
+        <ModalHeader>
+          Edit task
         </ModalHeader>
-        <ModalCloseButton color="white" />
+        <ModalCloseButton />
 
-        <ModalBody pb={6}>
+        <ModalBody>
           <VStack spacing={6} align="stretch">
             {/* Task Details Section */}
             <Box>
-              <Text
-                fontSize="xs"
-                fontWeight="bold"
-                color="gray.400"
-                mb={3}
-                textTransform="uppercase"
-                letterSpacing="wide"
-              >
-                Task Details
-              </Text>
               <VStack spacing={4} align="stretch">
                 <FormControl>
-                  <FormLabel color="gray.200" fontSize="sm">Task Name</FormLabel>
+                  <FormLabel color="var(--commons-ink)" fontSize="sm">Task name</FormLabel>
                   <Input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter task name..."
-                    {...inputStyles}
                   />
                 </FormControl>
                 <FormControl>
-                  <FormLabel color="gray.200" fontSize="sm">Description</FormLabel>
+                  <FormLabel color="var(--commons-ink)" fontSize="sm">Description</FormLabel>
                   <Textarea
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Describe the task..."
                     minH="100px"
-                    {...inputStyles}
                   />
                 </FormControl>
               </VStack>
@@ -189,23 +137,12 @@ const EditTaskModal = ({
 
             {/* Effort Section */}
             <Box>
-              <Text
-                fontSize="xs"
-                fontWeight="bold"
-                color="gray.400"
-                mb={3}
-                textTransform="uppercase"
-                letterSpacing="wide"
-              >
-                Effort
-              </Text>
-              <SimpleGrid columns={2} spacing={4}>
+              <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4}>
                 <FormControl>
-                  <FormLabel color="gray.200" fontSize="sm">Difficulty</FormLabel>
+                  <FormLabel color="var(--commons-ink)" fontSize="sm">Difficulty</FormLabel>
                   <Select
                     value={difficulty}
                     onChange={(e) => setDifficulty(e.target.value)}
-                    {...selectStyles}
                   >
                     <option value="easy">Easy</option>
                     <option value="medium">Medium</option>
@@ -214,15 +151,13 @@ const EditTaskModal = ({
                   </Select>
                 </FormControl>
                 <FormControl>
-                  <FormLabel color="gray.200" fontSize="sm">
-                    {taskPayoutHoursOnly ? 'Estimated Time' : 'Estimated Hours'}
+                  <FormLabel color="var(--commons-ink)" fontSize="sm">
+                    {taskPayoutHoursOnly ? 'Estimated time' : 'Estimated hours'}
                   </FormLabel>
                   {taskPayoutHoursOnly ? (
                     <EstTimePicker
                       value={estHours}
                       onChange={setEstimatedHours}
-                      inputStyles={inputStyles}
-                      selectStyles={selectStyles}
                     />
                   ) : (
                     <Input
@@ -246,37 +181,28 @@ const EditTaskModal = ({
                           setEstimatedHours(Math.round(val * 2) / 2);
                         }
                       }}
-                      {...inputStyles}
                     />
                   )}
                 </FormControl>
               </SimpleGrid>
             </Box>
 
-            {/* Token Bounty Section — hidden entirely in metadata-only mode so the editor
+            {/* Extra reward Section — hidden entirely in metadata-only mode so the editor
                 isn't confused into thinking they can change a payout they can't write. */}
             {!metadataOnly && (
             <Box>
               <FormControl>
                 <HStack justify="space-between" mb={hasBounty ? 3 : 0}>
                   <HStack>
-                    <Text
-                      fontSize="xs"
-                      fontWeight="bold"
-                      color="gray.400"
-                      textTransform="uppercase"
-                      letterSpacing="wide"
-                    >
-                      Token Bounty
-                    </Text>
-                    <Text fontSize="xs" color="gray.500">
-                      {tokenOptions.length === 0 ? '(No tokens configured)' : '(Optional)'}
+                    <FormLabel fontSize="sm" mb={0} mr={0}>Extra reward</FormLabel>
+                    <Text fontSize="xs" color="var(--commons-muted)">
+                      {tokenOptions.length === 0 ? '(No reward currencies configured)' : '(Optional)'}
                     </Text>
                   </HStack>
                   <Switch
                     isChecked={hasBounty}
                     onChange={(e) => setHasBounty(e.target.checked)}
-                    colorScheme="teal"
+                    colorScheme="purple"
                     isDisabled={tokenOptions.length === 0}
                   />
                 </HStack>
@@ -285,14 +211,14 @@ const EditTaskModal = ({
               {hasBounty && (
                 <Box
                   p={4}
-                  bg="whiteAlpha.50"
+                  bg="#f6f7fc"
                   borderRadius="lg"
                   border="1px solid"
-                  borderColor="whiteAlpha.100"
+                  borderColor="var(--commons-line)"
                 >
-                  <SimpleGrid columns={2} spacing={3}>
+                  <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={3}>
                     <FormControl>
-                      <FormLabel color="gray.400" fontSize="xs">Token</FormLabel>
+                      <FormLabel color="var(--commons-muted)" fontSize="xs">Currency</FormLabel>
                       <HStack spacing={2}>
                         {(() => {
                           const selected = tokenOptions.find(t => t.address === bountyToken);
@@ -304,7 +230,6 @@ const EditTaskModal = ({
                           value={bountyToken}
                           onChange={(e) => setBountyToken(e.target.value)}
                           size="sm"
-                          {...selectStyles}
                           flex={1}
                         >
                           {tokenOptions.map((token) => (
@@ -322,12 +247,12 @@ const EditTaskModal = ({
                             href={selected.projectUrl}
                             isExternal
                             fontSize="xs"
-                            color="orange.400"
+                            color="var(--commons-link)"
                             mt={1}
                             display="inline-flex"
                             alignItems="center"
                             gap={1}
-                            _hover={{ color: 'orange.300', textDecoration: 'underline' }}
+                            _hover={{ color: 'var(--commons-link)', textDecoration: 'underline' }}
                           >
                             {new URL(selected.projectUrl).hostname}
                             <ExternalLinkIcon boxSize={3} />
@@ -336,7 +261,7 @@ const EditTaskModal = ({
                       })()}
                     </FormControl>
                     <FormControl>
-                      <FormLabel color="gray.400" fontSize="xs">Amount</FormLabel>
+                      <FormLabel color="var(--commons-muted)" fontSize="xs">Amount</FormLabel>
                       <InputGroup size="sm">
                         <Input
                           type="number"
@@ -345,20 +270,19 @@ const EditTaskModal = ({
                           placeholder="0.00"
                           value={bountyAmount}
                           onChange={(e) => setBountyAmount(e.target.value)}
-                          {...inputStyles}
                         />
                         <InputRightAddon
-                          bg="whiteAlpha.100"
-                          borderColor="whiteAlpha.200"
-                          color="gray.400"
+                          bg="white"
+                          borderColor="var(--commons-line)"
+                          color="var(--commons-muted)"
                         >
-                          {tokenOptions.find(t => t.address === bountyToken)?.symbol || 'TOKEN'}
+                          {tokenOptions.find(t => t.address === bountyToken)?.symbol || 'Currency'}
                         </InputRightAddon>
                       </InputGroup>
                     </FormControl>
                   </SimpleGrid>
-                  <Text fontSize="xs" color="gray.500" mt={3}>
-                    This bounty will be paid in addition to {tokenLabel}
+                  <Text fontSize="xs" color="var(--commons-muted)" mt={3}>
+                    This extra reward is paid in addition to {tokenLabel}
                   </Text>
                 </Box>
               )}
@@ -382,23 +306,22 @@ const EditTaskModal = ({
               <Box
                 px={4}
                 py={3}
-                bg="whiteAlpha.50"
+                bg="#f6f7fc"
                 borderRadius="lg"
                 border="1px dashed"
-                borderColor="whiteAlpha.200"
+                borderColor="var(--commons-line)"
               >
-                <Text fontSize="xs" color="gray.400">
-                  Editing metadata only. The display due date can be changed; payout, bounty
-                  and on-chain deadlines are locked — this hat has EDIT_META permission but
-                  not EDIT_FULL.
+                <Text fontSize="xs" color="var(--commons-muted)">
+                  Your role lets you edit the task details and displayed due date.
+                  Rewards and enforced deadlines are locked.
                 </Text>
               </Box>
             )}
           </VStack>
         </ModalBody>
 
-        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" pt={4}>
-          <HStack spacing={3} w="100%" justify={allowDelete ? 'space-between' : 'flex-end'}>
+        <ModalFooter>
+          <HStack spacing={3} w="100%" flexWrap="wrap" justify={allowDelete ? 'space-between' : 'flex-end'}>
             {allowDelete && (
               <Button
                 colorScheme="red"
@@ -406,24 +329,21 @@ const EditTaskModal = ({
                 size="sm"
                 onClick={() => onDeleteTask(task.id)}
               >
-                Delete Task
+                Delete task
               </Button>
             )}
-            <HStack spacing={3}>
+            <HStack spacing={2} ms="auto" flexWrap="wrap">
               <Button
-                variant="ghost"
-                onClick={onClose}
-                color="gray.400"
-                _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
+                {...taskSecondaryProps} onClick={onClose}
               >
                 Cancel
               </Button>
               <Button
-                colorScheme="teal"
+                {...commonsPrimaryProps}
                 onClick={handleEditTask}
                 isDisabled={taskPayoutHoursOnly && !(Number(estHours) > 0)}
               >
-                Save Changes
+                Save changes
               </Button>
             </HStack>
           </HStack>

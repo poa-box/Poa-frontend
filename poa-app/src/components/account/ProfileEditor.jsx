@@ -3,6 +3,7 @@ import {
   VStack, HStack, SimpleGrid, FormControl, FormLabel, FormErrorMessage,
   Input, Textarea, Button, Text, Alert, AlertIcon, useToast,
 } from '@chakra-ui/react';
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import { requireValidUsername } from '@poa-box/core/validation';
 import { useProfileUpdate } from '@/hooks/useProfileUpdate';
 import { useWeb3 } from '@/hooks/useWeb3Services';
@@ -169,7 +170,7 @@ function ProfileForm({ auth, account, onUsernameChange, isOpen, onClose }) {
       <FormControl>
         <HStack justify="space-between" mb={2}>
           <FormLabel fontSize="sm" mb={0}>Bio</FormLabel>
-          <Text fontSize="xs" color="var(--profile-muted, var(--chakra-colors-gray-400))">{value('bio').length}/280</Text>
+          <Text fontSize="xs" color="var(--commons-muted, #565e6f)">{value('bio').length}/280</Text>
         </HStack>
         <Textarea {...field('bio')} placeholder="Tell us about yourself…" maxLength={280} rows={3} />
       </FormControl>
@@ -205,7 +206,7 @@ function ProfileForm({ auth, account, onUsernameChange, isOpen, onClose }) {
       <HStack justify="flex-end">
         {onClose && <Button variant="ghost" isDisabled={saving} onClick={close}>Cancel</Button>}
         <Button
-          colorScheme="purple"
+          {...commonsPrimaryProps}
           onClick={handleSubmit}
           isLoading={saving}
           loadingText={STEP_LABELS[step] || 'Saving…'}

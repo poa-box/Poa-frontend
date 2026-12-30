@@ -42,5 +42,6 @@ export function useAuthorityEvidence({ block } = {}) {
   ], () => { store.refresh().catch(() => {}); }, [store]);
   return { ...state, scope, authority, enabled: authority.enabled,
     loading: authority.loading || (authority.enabled && !state.snapshot && !state.error) || state.loading,
-    complete: state.snapshot?.coverage.status === 'complete', refetch: store.refresh };
+    complete: state.snapshot?.coverage.status === 'complete', refetch: store.refresh,
+    getObservation: store.getSnapshot };
 }

@@ -1,3 +1,6 @@
+import TaskEffort from '@/components/TaskManager/TaskEffort';
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { taskDialogProps, taskSecondaryProps } from '@/components/TaskManager/taskDialogStyles';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Button,
@@ -40,10 +43,10 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
 } from '@chakra-ui/icons';
-import { hasBounty as checkHasBounty, getTokenByAddress } from '../../util/tokens';
-import EditTaskModal from './EditTaskModal';
-import TaskApplicationModal from './TaskApplicationModal';
-import { useTaskBoard } from '../../context/TaskBoardContext';
+import { hasBounty as checkHasBounty, getTokenByAddress } from '@/util/tokens';
+import EditTaskModal from '@/components/TaskManager/EditTaskModal';
+import TaskApplicationModal from '@/components/TaskManager/TaskApplicationModal';
+import { useTaskBoard } from '@/context/TaskBoardContext';
 import {
   dueDateSec,
   effectiveDeadlineSec,
@@ -70,7 +73,7 @@ import { UserSearchInput } from '@/components/common';
 import UserIdentity from '@/components/common/UserIdentity';
 import {
   PERMISSION_MESSAGES,
-} from '../../util/permissions';
+} from '@/util/permissions';
 import { useOrgName } from '@/hooks/useOrgName';
 import UsernameLink from '@/components/common/UsernameLink';
 import { usePOContext } from '@/context/POContext';
@@ -78,36 +81,11 @@ import { formatEstTime } from '@/util/taskUtils';
 import { useShareLink } from '@/hooks/useShareLink';
 
 
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(25, 25, 30, 0.97)',
-  border: '1px solid rgba(255, 255, 255, 0.08)',
-};
-
-const inputStyles = {
-  bg: 'whiteAlpha.100',
-  border: '1px solid',
-  borderColor: 'whiteAlpha.200',
-  color: 'white',
-  _placeholder: { color: 'gray.500' },
-  _hover: { borderColor: 'whiteAlpha.300' },
-  _focus: {
-    borderColor: 'gray.400',
-    boxShadow: '0 0 0 1px var(--chakra-colors-gray-400)',
-  },
-};
-
 const SectionHeader = ({ children }) => (
   <Text
-    fontSize="xs"
-    fontWeight="bold"
-    color="gray.400"
-    textTransform="uppercase"
-    letterSpacing="wide"
+    fontSize="sm"
+    fontWeight="semibold"
+    color="var(--commons-ink)"
     mb={2}
   >
     {children}
@@ -124,7 +102,7 @@ const LinkedSubmissionText = ({ text }) => (
           key={`${part}-${index}`}
           href={part}
           isExternal
-          color="teal.200"
+          color="var(--commons-link)"
           textDecoration="underline"
           textUnderlineOffset="2px"
           overflowWrap="anywhere"
@@ -142,7 +120,7 @@ const LinkedSubmissionText = ({ text }) => (
 /** Keep long text visible enough to scan without letting it take over the modal. */
 const ExpandableText = ({
   text,
-  color = 'gray.200',
+  color = 'var(--commons-ink)',
   collapsedLines = 3,
   expandLabel = 'Show more',
   collapseLabel = 'Show less',
@@ -188,7 +166,7 @@ const ExpandableText = ({
           variant="link"
           size="xs"
           mt={1.5}
-          color="teal.200"
+          color="var(--commons-link)"
           rightIcon={expanded ? <ChevronUpIcon /> : <ChevronDownIcon />}
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
@@ -938,43 +916,29 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
     });
   };
 
-  const difficultyColorScheme = {
-    easy: 'green',
-    medium: 'yellow',
-    hard: 'orange',
-    veryhard: 'red'
-  };
-
   return task ? (
     <>
       <Modal
         isOpen={isOpen}
         onClose={handleCloseModal}
-        size={{ base: 'full', md: '2xl' }}
+        size="2xl"
+        scrollBehavior="inside"
         isCentered
       >
-        <ModalOverlay bg="blackAlpha.800" />
-        <ModalContent
-          bg="transparent"
-          borderRadius="xl"
-          position="relative"
-          boxShadow="dark-lg"
-          mx={4}
-          color="white"
-        >
-          <Box style={glassLayerStyle} />
-          <ModalHeader color="white" fontSize="xl" fontWeight="bold" pb={2}>
+        <ModalOverlay bg="blackAlpha.600" />
+        <ModalContent {...taskDialogProps}>
+          <ModalHeader>
             {task.isIndexing ? 'Almost ready' : task.name}
           </ModalHeader>
-          <ModalCloseButton color="white" />
-          <ModalBody pb={6}>
+          <ModalCloseButton />
+          <ModalBody>
             <VStack spacing={5} align="stretch">
               {task.isIndexing ? (
-                <Box w="100%" p={4} bg="whiteAlpha.50" borderRadius="lg" border="1px solid" borderColor="whiteAlpha.100">
-                  <Text color="gray.300" fontWeight="bold">
+                <Box w="100%" p={4} bg="#f6f7fc" borderRadius="lg" border="1px solid" borderColor="var(--commons-line)">
+                  <Text color="var(--commons-muted)" fontWeight="bold">
                     Almost ready
                   </Text>
-                  <Text color="gray.400" fontSize="sm" mt={2}>
+                  <Text color="var(--commons-muted)" fontSize="sm" mt={2}>
                     {indexingTimedOut
                       ? 'Taking longer than usual. It will show up as soon as it finishes saving.'
                       : 'This task is still saving. It will appear in a few seconds.'}
@@ -984,16 +948,9 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                 <>
                   {/* Task Details Section */}
                   <Box>
-                    <SectionHeader>Task Details</SectionHeader>
-                    <Box
-                      p={4}
-                      bg="whiteAlpha.50"
-                      borderRadius="lg"
-                      border="1px solid"
-                      borderColor="whiteAlpha.100"
-                    >
+                    <Box>
                       {metadataLoading && displayedDescription == null ? (
-                        <Text fontSize="sm" lineHeight="6" color="gray.200">
+                        <Text fontSize="sm" lineHeight="6" color="var(--commons-ink)">
                           Loading task details...
                         </Text>
                       ) : (
@@ -1005,23 +962,19 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                       )}
                     </Box>
                     <HStack mt={3} spacing={3} flexWrap="wrap" rowGap={2}>
-                      <Badge colorScheme={difficultyColorScheme[displayedDifficulty?.toLowerCase()?.replace(" ", "") || 'easy']}>
-                        {displayedDifficulty}
-                      </Badge>
-                      <Badge colorScheme="blue">
-                        {taskPayoutHoursOnly
-                          ? formatEstTime(displayedHours)
-                          : `${displayedHours} hrs`}
-                      </Badge>
+                      <TaskEffort
+                        difficulty={displayedDifficulty}
+                        duration={taskPayoutHoursOnly ? formatEstTime(displayedHours) : `${displayedHours} hrs`}
+                      />
                       {taskDue !== null && (
-                        <Tooltip label={taskAbs !== null ? 'Hard deadline — enforced on-chain' : 'Due date (display-only)'} placement="top">
+                        <Tooltip label={taskAbs !== null ? 'Others can take over if this deadline passes' : 'A target date that does not affect claims'} placement="top">
                           <Badge colorScheme={taskAbs !== null ? 'pink' : 'gray'}>
                             {taskAbs !== null ? 'Hard due' : 'Due'} {formatDeadlineDate(taskDue)}
                           </Badge>
                         </Tooltip>
                       )}
                       {taskDue === null && taskAbs !== null && (
-                        <Tooltip label="Hard deadline — enforced on-chain" placement="top">
+                        <Tooltip label="Others can take over if this deadline passes" placement="top">
                           <Badge colorScheme="pink">Hard due {formatDeadlineDate(taskAbs)}</Badge>
                         </Tooltip>
                       )}
@@ -1039,7 +992,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                       {task.claimedBy && (
                         <HStack spacing={1} minW={0}>
                           <Tooltip label={task.claimedBy} hasArrow>
-                            <Text as="span" fontSize="sm" color="gray.400" whiteSpace="nowrap" title={task.claimedBy}>
+                            <Text as="span" fontSize="sm" color="var(--commons-muted)" whiteSpace="nowrap" title={task.claimedBy}>
                               Claimed by
                             </Text>
                           </Tooltip>
@@ -1047,7 +1000,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                             address={task.claimedBy}
                             usernameHint={task.claimerUsername}
                             showAvatar={false}
-                            nameColor="white"
+                            nameColor="var(--commons-ink)"
                             nameFontSize="sm"
                             isTruncated
                             maxNameW={{ base: '120px', md: '220px' }}
@@ -1059,32 +1012,32 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
 
                   {/* Expired-claim banners (v6) */}
                   {claimExpired && isClaimer && (
-                    <Box w="100%" p={4} bg="rgba(124, 45, 18, 0.35)" borderRadius="lg" borderLeft="4px solid" borderColor="orange.400">
+                    <Box w="100%" p={4} bg="orange.50" borderRadius="lg" borderLeft="4px solid" borderColor="orange.400">
                       <HStack mb={1}>
-                        <TimeIcon color="orange.300" />
-                        <Text fontWeight="bold" color="orange.200" fontSize="md">
+                        <TimeIcon color="orange.800" />
+                        <Text fontWeight="bold" color="orange.800" fontSize="md">
                           Your claim window has expired
                         </Text>
                       </HStack>
-                      <Text fontSize="sm" color="gray.200">
+                      <Text fontSize="sm" color="var(--commons-ink)">
                         You can still submit — but until you do, anyone can take this task over.
                       </Text>
                     </Box>
                   )}
                   {claimExpired && !isClaimer && (
-                    <Box w="100%" p={4} bg="rgba(124, 45, 18, 0.35)" borderRadius="lg" borderLeft="4px solid" borderColor="orange.400">
+                    <Box w="100%" p={4} bg="orange.50" borderRadius="lg" borderLeft="4px solid" borderColor="orange.400">
                       <HStack mb={1}>
-                        <TimeIcon color="orange.300" />
-                        <Text fontWeight="bold" color="orange.200" fontSize="md">
+                        <TimeIcon color="orange.800" />
+                        <Text fontWeight="bold" color="orange.800" fontSize="md">
                           Claim expired — open to others
                         </Text>
                       </HStack>
-                      <Text fontSize="sm" color="gray.200">
+                      <Text fontSize="sm" color="var(--commons-ink)">
                         {task.claimerUsername || 'The current claimer'} hasn't submitted within the
                         deadline. The task is still in progress, but you can take it over now —
                         you'd become the new assignee and their claim is replaced.
                         {task.requiresApplication
-                          ? ' This task requires an application: apply below and an assigner can hand it over.'
+                          ? ' Apply below so a manager can assign it to you.'
                           : ''}
                       </Text>
                     </Box>
@@ -1095,11 +1048,11 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                     <Box>
                       <SectionHeader>Submission</SectionHeader>
                       <Textarea
+                        aria-label="Submission"
                         height="200px"
                         placeholder="Type your submission here"
                         value={submission}
                         onChange={(e) => setSubmission(e.target.value)}
-                        {...inputStyles}
                       />
                     </Box>
                   )}
@@ -1110,10 +1063,10 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                       <SectionHeader>Submission</SectionHeader>
                       <Box
                         p={4}
-                        bg="whiteAlpha.50"
+                        bg="#f6f7fc"
                         borderRadius="lg"
                         border="1px solid"
-                        borderColor="whiteAlpha.100"
+                        borderColor="var(--commons-line)"
                       >
                         {displayedSubmission ? (
                           <ExpandableText
@@ -1122,7 +1075,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                             linkify
                           />
                         ) : (
-                          <Text fontSize="sm" color="gray.200">
+                          <Text fontSize="sm" color="var(--commons-ink)">
                             {metadataLoading ? 'Loading submission...' : 'No submission available'}
                           </Text>
                         )}
@@ -1132,28 +1085,28 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
 
                   {/* Rejection Alert */}
                   {task.rejectionCount > 0 && (
-                    <Box w="100%" p={4} bg="rgba(127, 29, 29, 0.5)" borderRadius="lg" borderLeft="4px solid" borderColor="red.400">
+                    <Box w="100%" p={4} bg="red.50" borderRadius="lg" borderLeft="4px solid" borderColor="red.400">
                       <HStack mb={2}>
-                        <WarningIcon color="red.300" />
-                        <Text fontWeight="bold" color="red.200" fontSize="md">
-                          Rejected{task.rejectionCount > 1 ? ` (${task.rejectionCount} times)` : ''}
+                        <WarningIcon color="red.800" />
+                        <Text fontWeight="bold" color="red.800" fontSize="md">
+                          Previous rejection{task.rejectionCount > 1 ? ` (${task.rejectionCount} times)` : ''}
                         </Text>
                       </HStack>
                       {(task.rejectionReason || rejectionMetadata?.rejection || rejectionMetadata?.rejectionReason) && (
                         <Box mb={2}>
-                          <Text fontSize="sm" color="red.200" fontWeight="semibold" mb={1}>Reason:</Text>
-                          <Text fontSize="sm" color="gray.200" style={{ whiteSpace: 'pre-wrap' }}>
+                          <Text fontSize="sm" color="red.800" fontWeight="semibold" mb={1}>Reason:</Text>
+                          <Text fontSize="sm" color="var(--commons-ink)" style={{ whiteSpace: 'pre-wrap' }}>
                             {task.rejectionReason || rejectionMetadata?.rejection || rejectionMetadata?.rejectionReason}
                           </Text>
                         </Box>
                       )}
                       {task.rejections && task.rejections.length > 0 && task.rejections[0].rejectorUsername && (
-                        <Text fontSize="xs" color="gray.400">
+                        <Text fontSize="xs" color="var(--commons-muted)">
                           Rejected by{' '}
                           <UsernameLink
                             username={task.rejections[0].rejectorUsername}
                             hasUsername={!!task.rejections[0].rejectorUsername}
-                            color="gray.300"
+                            color="var(--commons-muted)"
                             fontWeight="medium"
                             fontSize="xs"
                           />
@@ -1166,23 +1119,21 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                         <Box
                           mt={3}
                           p={3}
-                          bg="blackAlpha.300"
+                          bg="white"
                           borderRadius="md"
                           border="1px solid"
-                          borderColor="whiteAlpha.100"
+                          borderColor="var(--commons-line)"
                         >
                           <Text
                             fontSize="xs"
-                            color="red.200"
+                            color="red.800"
                             fontWeight="semibold"
-                            textTransform="uppercase"
-                            letterSpacing="wide"
                             mb={1}
                           >
                             Previous submission
                           </Text>
                           {previousSubmissionLoading ? (
-                            <Text fontSize="sm" color="gray.400">Loading submitted work...</Text>
+                            <Text fontSize="sm" color="var(--commons-muted)">Loading submitted work...</Text>
                           ) : previousSubmission ? (
                             <ExpandableText
                               text={previousSubmission}
@@ -1190,7 +1141,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                               linkify
                             />
                           ) : (
-                            <Text fontSize="sm" color="gray.400">
+                            <Text fontSize="sm" color="var(--commons-muted)">
                               Previous submitted work is unavailable.
                             </Text>
                           )}
@@ -1206,20 +1157,20 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                       discriminator (caller == previousClaimer), so we can say
                       which of the two routes it was with no extra call. */}
                   {task.releaseCount > 0 && task.releases?.length > 0 && (
-                    <Box w="100%" p={4} bg="rgba(124, 45, 18, 0.45)" borderRadius="lg" borderLeft="4px solid" borderColor="orange.400">
+                    <Box w="100%" p={4} bg="orange.50" borderRadius="lg" borderLeft="4px solid" borderColor="orange.400">
                       <HStack mb={2}>
-                        <RepeatIcon color="orange.300" />
-                        <Text fontWeight="bold" color="orange.200" fontSize="md">
+                        <RepeatIcon color="orange.800" />
+                        <Text fontWeight="bold" color="orange.800" fontSize="md">
                           Returned to Open{task.releaseCount > 1 ? ` (${task.releaseCount} times)` : ''}
                         </Text>
                       </HStack>
                       <VStack align="stretch" spacing={1}>
                         {task.releases.map((r) => (
-                          <Text key={r.id || `${r.previousClaimer}-${r.releasedAt}`} fontSize="xs" color="gray.300">
+                          <Text key={r.id || `${r.previousClaimer}-${r.releasedAt}`} fontSize="xs" color="var(--commons-muted)">
                             <UsernameLink
                               username={r.previousClaimerUsername}
                               hasUsername={!!r.previousClaimerUsername}
-                              color="gray.200"
+                              color="var(--commons-ink)"
                               fontWeight="medium"
                               fontSize="xs"
                             />
@@ -1230,7 +1181,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                                 <UsernameLink
                                   username={r.callerUsername}
                                   hasUsername={!!r.callerUsername}
-                                  color="gray.200"
+                                  color="var(--commons-ink)"
                                   fontWeight="medium"
                                   fontSize="xs"
                                 />
@@ -1248,13 +1199,13 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                     <Box>
                       <SectionHeader>Rejection Reason</SectionHeader>
                       <Textarea
+                        aria-label="Rejection reason"
                         height="100px"
                         placeholder="Explain why this submission is being rejected..."
                         value={rejectionReason}
                         onChange={(e) => setRejectionReason(e.target.value)}
-                        {...inputStyles}
                       />
-                      <Text fontSize="xs" color="gray.500" mt={1}>
+                      <Text fontSize="xs" color="var(--commons-muted)" mt={1}>
                         Required only if you choose to reject
                       </Text>
                     </Box>
@@ -1262,33 +1213,21 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
 
                   {/* Application Required Info */}
                   {columnId === 'open' && task.requiresApplication && (
-                    <Box
-                      p={3}
-                      bg="whiteAlpha.50"
-                      borderRadius="lg"
-                      border="1px solid"
-                      borderColor="whiteAlpha.200"
-                      w="100%"
-                    >
-                      <HStack>
-                        <Badge colorScheme="teal" fontSize="xs">Application Required</Badge>
-                        <Text fontSize="xs" color="gray.400">
-                          Members must apply and be approved before claiming
-                        </Text>
-                      </HStack>
-                    </Box>
+                    <Text fontSize="sm" color="var(--commons-muted)">
+                      You need approval before you can claim this task.
+                    </Text>
                   )}
 
                   {/* Already Applied Status */}
                   {columnId === 'open' && task.requiresApplication && hasApplied && (
-                    <Box w="100%" p={4} bg="rgba(20, 83, 45, 0.5)" borderRadius="lg" borderLeft="4px solid" borderColor="green.400">
+                    <Box w="100%" p={4} bg="green.50" borderRadius="lg" borderLeft="4px solid" borderColor="green.400">
                       <HStack>
-                        <CheckIcon color="green.300" />
-                        <Text fontWeight="bold" color="green.200" fontSize="sm">
+                        <CheckIcon color="green.800" />
+                        <Text fontWeight="bold" color="green.800" fontSize="sm">
                           Application Submitted
                         </Text>
                       </HStack>
-                      <Text fontSize="xs" color="gray.400" mt={1}>
+                      <Text fontSize="xs" color="var(--commons-muted)" mt={1}>
                         Your application is pending review.
                         {userApplication?.appliedAt && (
                           <> Applied {new Date(userApplication.appliedAt * 1000).toLocaleDateString()}</>
@@ -1301,7 +1240,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                   {task.requiresApplication && (!applicationsRead || applicationsRead.loading) && <Text>Checking applications…</Text>}
                   {task.requiresApplication && applicationsRead?.error && <Box><Text>{applicationsRead.error}</Text><Button onClick={() => ensureTaskApplications(task, true)}>Try again</Button></Box>}
                   {columnId === 'open' && task.requiresApplication && canAssign && applicants && applicants.length > 0 && (
-                    <Box w="100%" p={4} bg="whiteAlpha.50" borderRadius="lg" border="1px solid" borderColor="whiteAlpha.100">
+                    <Box w="100%" p={4} bg="#f6f7fc" borderRadius="lg" border="1px solid" borderColor="var(--commons-line)">
                       <SectionHeader>Applicants ({applicants.length}{applicationsRead?.snapshot ? '' : '+'})</SectionHeader>
                       <VStack spacing={3} align="stretch">
                         {applicants.map((applicant, index) => {
@@ -1310,10 +1249,10 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                             <Box
                               key={index}
                               p={3}
-                              bg="whiteAlpha.100"
+                              bg="white"
                               borderRadius="md"
                               border="1px solid"
-                              borderColor="whiteAlpha.100"
+                              borderColor="var(--commons-line)"
                             >
                               <Flex justify="space-between" align="start" mb={appContent || applicationsLoading ? 2 : 0}>
                                 <VStack align="start" spacing={0}>
@@ -1322,9 +1261,9 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                                     hasUsername={!!applicant.username}
                                     fontSize="sm"
                                     fontWeight="bold"
-                                    color="white"
+                                    color="var(--commons-ink)"
                                   />
-                                  <Text fontSize="xs" color="gray.500">
+                                  <Text fontSize="xs" color="var(--commons-muted)">
                                     {applicant.appliedAt
                                       ? `Applied ${new Date(applicant.appliedAt * 1000).toLocaleDateString()}`
                                       : ''}
@@ -1342,23 +1281,23 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                               </Flex>
 
                               {applicationsLoading && !appContent ? (
-                                <Text fontSize="xs" color="gray.500">Loading application details...</Text>
+                                <Text fontSize="xs" color="var(--commons-muted)">Loading application details...</Text>
                               ) : appContent ? (
                                 <VStack align="start" spacing={2} mt={1}>
                                   <Box>
-                                    <Text fontSize="xs" color="gray.400" fontWeight="bold" mb={0.5}>
-                                      Why they want this task:
+                                    <Text fontSize="xs" color="var(--commons-muted)" fontWeight="bold" mb={0.5}>
+                                      Why they want this task
                                     </Text>
-                                    <Text fontSize="sm" color="gray.300" style={{ whiteSpace: 'pre-wrap' }}>
+                                    <Text fontSize="sm" color="var(--commons-muted)" style={{ whiteSpace: 'pre-wrap' }}>
                                       {appContent.notes || 'No notes provided'}
                                     </Text>
                                   </Box>
                                   {appContent.experience && (
                                     <Box>
-                                      <Text fontSize="xs" color="gray.400" fontWeight="bold" mb={0.5}>
-                                        Relevant Experience:
+                                      <Text fontSize="xs" color="var(--commons-muted)" fontWeight="bold" mb={0.5}>
+                                        Relevant experience
                                       </Text>
-                                      <Text fontSize="sm" color="gray.300" style={{ whiteSpace: 'pre-wrap' }}>
+                                      <Text fontSize="sm" color="var(--commons-muted)" style={{ whiteSpace: 'pre-wrap' }}>
                                         {appContent.experience}
                                       </Text>
                                     </Box>
@@ -1374,13 +1313,14 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
 
                   {/* Assign Section (Executives) */}
                   {columnId === 'open' && canAssign && showAssignSection && (
-                    <Box w="100%" p={4} bg="whiteAlpha.50" borderRadius="lg" border="1px solid" borderColor="whiteAlpha.100">
+                    <Box w="100%" p={4} bg="#f6f7fc" borderRadius="lg" border="1px solid" borderColor="var(--commons-line)">
                       <SectionHeader>Assign Task</SectionHeader>
 
                       {!selectedAssignee && (
                         <UserSearchInput
+                          variant="light" resultsPlacement="inline"
                           onSelect={setSelectedAssignee}
-                          placeholder="Search by username or 0x address..."
+                          placeholder="Username or address"
                           disabled={isAssigning}
                           size="sm"
                         />
@@ -1389,11 +1329,11 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                       {selectedAssignee && (
                         <HStack
                           p={3}
-                          bg="whiteAlpha.100"
+                          bg="white"
                           borderRadius="lg"
                           justify="space-between"
                           border="1px solid"
-                          borderColor="whiteAlpha.200"
+                          borderColor="var(--commons-line)"
                         >
                           <HStack spacing={3} minW={0}>
                             <UserIdentity
@@ -1404,10 +1344,10 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                               link={false}
                             />
                             <VStack align="start" spacing={0} minW={0}>
-                              <Text color="white" fontSize="sm" fontWeight="medium" noOfLines={1}>
+                              <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium" noOfLines={1}>
                                 {selectedAssignee.username || 'No username'}
                               </Text>
-                              <Text color="gray.400" fontSize="xs" fontFamily="mono">
+                              <Text color="var(--commons-muted)" fontSize="xs" fontFamily="mono">
                                 {`${selectedAssignee.address.slice(0, 6)}...${selectedAssignee.address.slice(-4)}`}
                               </Text>
                             </VStack>
@@ -1416,7 +1356,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                             icon={<CloseIcon boxSize={2.5} />}
                             size="xs"
                             variant="ghost"
-                            colorScheme="whiteAlpha"
+                            {...taskSecondaryProps}
                             onClick={() => setSelectedAssignee(null)}
                             aria-label="Clear selected user"
                             isDisabled={isAssigning}
@@ -1428,7 +1368,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                         mt={3}
                         w="100%"
                         size="sm"
-                        colorScheme="teal"
+                        {...commonsPrimaryProps}
                         onClick={handleAssignTask}
                         isLoading={isAssigning}
                         loadingText="Assigning..."
@@ -1442,30 +1382,26 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
               )}
             </VStack>
           </ModalBody>
-          <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" pt={4}>
-            <HStack spacing={3} w="100%" justify="space-between" align="center">
+          <ModalFooter>
+            <HStack spacing={3} w="100%" flexWrap="wrap" justify="space-between" align="center">
               {/* Reward Display */}
-              <Box
-                p={3}
-                bg="whiteAlpha.50"
-                borderRadius="lg"
-                border="1px solid"
-                borderColor="whiteAlpha.100"
-              >
+              <Box minW={0}>
                 <VStack align="start" spacing={0}>
-                  <Text fontSize="xs" color="gray.400">Reward</Text>
+                  <Text fontSize="xs" color="var(--commons-muted)">Reward</Text>
                   <HStack spacing={1} align="baseline">
-                    <Text fontSize="lg" fontWeight="bold" color="white">
+                    <Text fontSize="lg" fontWeight="bold" color="var(--commons-violet)">
                       {task.Payout}
                     </Text>
-                    <Text fontSize="sm" color="gray.300">{tokenLabel}</Text>
+                    <Text fontSize="sm" color="var(--commons-violet)" fontWeight="semibold">{tokenLabel}</Text>
                     <Tooltip
-                      label={`${tokenLabel} are your credit for work in ${orgDisplayName} — counts toward your ownership here, earned not bought.`}
+                      label={`You earn ${tokenLabel} by contributing to ${orgDisplayName}. They count toward your ownership here.`}
                       placement="top"
                       maxW="250px"
                       fontSize="xs"
                     >
-                      <InfoOutlineIcon boxSize={3} ml={0.5} color="gray.400" cursor="help" />
+                      <Box as="button" aria-label="About this reward" color="var(--commons-muted)" px={1}>
+                        <InfoOutlineIcon boxSize={4} />
+                      </Box>
                     </Tooltip>
                   </HStack>
                   {checkHasBounty(task.bountyToken, task.bountyPayoutRaw) && (() => {
@@ -1481,12 +1417,12 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                             fallback={<></>}
                           />
                         )}
-                        <Text fontSize="sm" color="green.400" fontWeight="bold">
+                        <Text fontSize="sm" color="green.800" fontWeight="bold">
                           + {task.bountyPayout} {tokenInfo.symbol}
                         </Text>
                         {tokenInfo.projectUrl && (
-                          <Link href={tokenInfo.projectUrl} isExternal onClick={(e) => e.stopPropagation()}>
-                            <ExternalLinkIcon boxSize={3} color="gray.500" _hover={{ color: 'gray.300' }} />
+                          <Link aria-label={`About ${tokenInfo.symbol}`} href={tokenInfo.projectUrl} isExternal onClick={(e) => e.stopPropagation()}>
+                            <ExternalLinkIcon boxSize={3} color="var(--commons-muted)" _hover={{ color: 'var(--commons-link)' }} />
                           </Link>
                         )}
                       </HStack>
@@ -1496,27 +1432,23 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
               </Box>
 
               {/* Action Buttons */}
-              <HStack spacing={2}>
+              <HStack spacing={1} flexWrap="wrap" justify="flex-end" ms="auto">
                 <Button
-                  variant="ghost"
-                  onClick={copyLinkToClipboard}
+                  {...taskSecondaryProps} onClick={copyLinkToClipboard}
                   isDisabled={!taskShareLink}
-                  color="gray.400"
-                  _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
                   size="sm"
                 >
                   Share
                 </Button>
                 {!task.isIndexing && columnId === 'open' && canAssign && (
                   <Button
-                    variant="ghost"
+                    {...taskSecondaryProps}
+                    aria-expanded={showAssignSection}
                     onClick={() => {
                       const next = !showAssignSection;
                       setShowAssignSection(next);
                       if (!next) setSelectedAssignee(null);
                     }}
-                    color={showAssignSection ? "teal.300" : "gray.400"}
-                    _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
                     size="sm"
                   >
                     {showAssignSection ? 'Cancel Assign' : 'Assign'}
@@ -1524,10 +1456,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                 )}
                 {!task.isIndexing && canShowEditButton && (
                   <Button
-                    variant="ghost"
-                    onClick={handleOpenEditTaskModal}
-                    color="gray.400"
-                    _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
+                    {...taskSecondaryProps} onClick={handleOpenEditTaskModal}
                     size="sm"
                   >
                     Edit
@@ -1571,7 +1500,7 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
                 >
                   <Button
                     onClick={handleButtonClick}
-                    colorScheme={columnId === 'inProgress' && !isClaimer && claimExpired ? 'orange' : 'teal'}
+                    {...commonsPrimaryProps}
                     isDisabled={
                       task.isIndexing ||
                       (task.requiresApplication && (columnId === 'open' || (columnId === 'inProgress' && !isClaimer && claimExpired)) && actions.apply.state === 'unknown') ||
@@ -1627,21 +1556,18 @@ const TaskCardModal = ({ task, columnId, onEditTask, onEditTaskMetadata }) => {
         isCentered
       >
         <AlertDialogOverlay>
-          <AlertDialogContent bg="gray.800" color="white" borderRadius="2xl">
+          <AlertDialogContent {...taskDialogProps}>
             <AlertDialogHeader fontSize="lg" fontWeight="800">
               {release.isClaimer ? 'Give this task back?' : 'Release this claim?'}
             </AlertDialogHeader>
-            <AlertDialogBody fontSize="sm" color="gray.200">
+            <AlertDialogBody fontSize="sm" color="var(--commons-ink)">
               {releaseConfirmCopy(release.reason, task.claimerUsername)}
             </AlertDialogBody>
             <AlertDialogFooter>
               <Button
                 ref={releaseCancelRef}
                 onClick={releaseConfirm.onClose}
-                variant="outline"
-                color="gray.200"
-                borderColor="whiteAlpha.400"
-                _hover={{ bg: 'whiteAlpha.100' }}
+                {...taskSecondaryProps}
               >
                 {release.isClaimer ? 'Keep it' : 'Cancel'}
               </Button>

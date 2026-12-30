@@ -1,3 +1,4 @@
+import { taskDialogProps, taskSecondaryProps } from '@/components/TaskManager/taskDialogStyles';
 import React, { useState, useCallback, useMemo, useRef } from 'react';
 import TaskDragProvider from '@/components/TaskManager/TaskDragProvider';
 import {
@@ -333,14 +334,19 @@ const ProjectSidebar = ({
           <TrashBin />
         </VStack>}
       </Box>}
-      <Modal isOpen={!!pendingDelete} onClose={() => setPendingDelete(null)} isCentered>
-        <ModalOverlay />
-        <ModalContent>
-          <ModalHeader>Delete project?</ModalHeader>
-          <ModalBody>Delete “{pendingDelete?.name}”? This action cannot be undone.</ModalBody>
+      <Modal isOpen={!!pendingDelete} onClose={() => setPendingDelete(null)} isCentered scrollBehavior="inside">
+        <ModalOverlay bg="blackAlpha.600" />
+        <ModalContent {...taskDialogProps}>
+          <ModalHeader>Delete “{pendingDelete?.name}”?</ModalHeader>
+          <ModalBody fontSize="sm" color="var(--commons-muted)">Deleting this project cannot be undone.</ModalBody>
           <ModalFooter gap={3}>
-            <Button onClick={() => setPendingDelete(null)}>Cancel</Button>
-            <Button colorScheme="red" onClick={() => { const pending = pendingDelete; setPendingDelete(null); if (pending?.scopeKey !== actionRef.current.key) return; return onDeleteProject(pending.id); }}>Delete project</Button>
+            <Button {...taskSecondaryProps} onClick={() => setPendingDelete(null)}>Cancel</Button>
+            <Button colorScheme="red" bg="red.700" _hover={{ bg: 'red.800' }} onClick={() => {
+              const pending = pendingDelete;
+              setPendingDelete(null);
+              if (pending?.scopeKey !== actionRef.current.key) return;
+              return onDeleteProject(pending.id);
+            }}>Delete project</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

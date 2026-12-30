@@ -1,3 +1,4 @@
+import { taskFieldToggle } from '@/components/TaskManager/taskDialogStyles';
 import React from 'react';
 import {
   Box,
@@ -25,15 +26,6 @@ const WINDOW_PRESETS = [
   { label: '14d', sec: 14 * DAY_S },
   { label: '30d', sec: 30 * DAY_S },
 ];
-
-const inputStyles = {
-  bg: 'whiteAlpha.100',
-  border: '1px solid',
-  borderColor: 'whiteAlpha.200',
-  color: 'white',
-  _hover: { borderColor: 'whiteAlpha.300' },
-  _focus: { borderColor: 'purple.400', boxShadow: '0 0 0 1px rgba(159, 122, 234, 0.6)' },
-};
 
 /**
  * Shared "Deadlines" form section (AddTaskModal + EditTaskModal).
@@ -84,16 +76,8 @@ export default function DeadlineFields({
       <FormControl>
         <HStack justify="space-between" mb={hasDeadlines ? 3 : 0}>
           <HStack>
-            <Text
-              fontSize="xs"
-              fontWeight="bold"
-              color="purple.300"
-              textTransform="uppercase"
-              letterSpacing="wide"
-            >
-              Deadlines
-            </Text>
-            <Text fontSize="xs" color="gray.500">
+            <FormLabel fontSize="sm" mb={0} mr={0}>Deadlines</FormLabel>
+            <Text fontSize="xs" color="var(--commons-muted)">
               (Optional)
             </Text>
           </HStack>
@@ -116,13 +100,12 @@ export default function DeadlineFields({
       {hasDeadlines && (
         <Box
           p={4}
-          bg="whiteAlpha.50"
+          bg="#f6f7fc"
           borderRadius="lg"
-          border="1px solid rgba(148, 115, 220, 0.2)"
         >
           <VStack spacing={4} align="stretch">
             <FormControl id="task-due-date">
-              <FormLabel color="gray.400" fontSize="xs">
+              <FormLabel color="var(--commons-muted)" fontSize="xs">
                 Due date
               </FormLabel>
               <Input
@@ -134,14 +117,9 @@ export default function DeadlineFields({
                   setDueDateStr(e.target.value);
                   if (!e.target.value) setEnforceOnChain(false);
                 }}
-                {...inputStyles}
-                sx={{
-                  colorScheme: 'dark',
-                  '::-webkit-calendar-picker-indicator': { filter: 'invert(1)' },
-                }}
               />
-              <Text fontSize="xs" color="gray.500" mt={1}>
-                Shown on cards and the timeline. It won&apos;t affect claims unless the option below is selected.
+              <Text fontSize="xs" color="var(--commons-muted)" mt={1}>
+                Shown on cards and the timeline.{!metadataOnly && ' Select the option below to enforce this date.'}
               </Text>
             </FormControl>
 
@@ -154,18 +132,18 @@ export default function DeadlineFields({
                     colorScheme="purple"
                     size="sm"
                   >
-                    <Text fontSize="sm" color="gray.300">
+                    <Text fontSize="sm" color="var(--commons-muted)">
                       Allow the task to be claimed again after the due date
                     </Text>
                   </Checkbox>
                   <Tooltip
                     label="Once the due date passes, anyone can claim the task again."
                     placement="top"
-                    bg="gray.800"
+                    bg="#263048"
                     color="white"
                     borderRadius="md"
                   >
-                    <InfoIcon color="gray.500" boxSize={3} />
+                    <InfoIcon color="var(--commons-muted)" boxSize={3} />
                   </Tooltip>
                 </HStack>
               </FormControl>
@@ -173,7 +151,7 @@ export default function DeadlineFields({
 
             {!metadataOnly && (
               <FormControl id="task-completion-window">
-                <FormLabel color="gray.400" fontSize="xs" mb={2}>
+                <FormLabel color="var(--commons-muted)" fontSize="xs" mb={2}>
                   Time limit once claimed
                 </FormLabel>
                 <HStack spacing={2} flexWrap="wrap">
@@ -181,9 +159,7 @@ export default function DeadlineFields({
                     <Button
                       key={p.label}
                       size="xs"
-                      variant={!customMode && completionWindowSec === p.sec ? 'solid' : 'outline'}
-                      colorScheme={!customMode && completionWindowSec === p.sec ? 'purple' : 'gray'}
-                      color={!customMode && completionWindowSec === p.sec ? 'white' : 'gray.400'}
+                      {...taskFieldToggle(!customMode && completionWindowSec === p.sec)}
                       onClick={() => {
                         setCustomMode(false);
                         setCompletionWindowSec(p.sec);
@@ -194,9 +170,7 @@ export default function DeadlineFields({
                   ))}
                   <Button
                     size="xs"
-                    variant={customMode ? 'solid' : 'outline'}
-                    colorScheme={customMode ? 'purple' : 'gray'}
-                    color={customMode ? 'white' : 'gray.400'}
+                    {...taskFieldToggle(customMode)}
                     onClick={() => {
                       setCustomMode(true);
                       applyCustom(customAmount || '1', customUnit);
@@ -211,24 +185,25 @@ export default function DeadlineFields({
                       type="number"
                       size="sm"
                       min="1"
+                      aria-label="Time limit"
                       value={customAmount}
                       placeholder="e.g. 36"
                       onChange={(e) => {
                         setCustomAmount(e.target.value);
                         applyCustom(e.target.value, customUnit);
                       }}
-                      {...inputStyles}
                     />
                     <Select
                       size="sm"
+                      aria-label="Time unit"
                       value={customUnit}
                       onChange={(e) => {
                         setCustomUnit(e.target.value);
                         applyCustom(customAmount, e.target.value);
                       }}
-                      bg="whiteAlpha.100"
-                      borderColor="whiteAlpha.200"
-                      color="white"
+                      bg="white"
+                      borderColor="var(--commons-line)"
+                      color="var(--commons-ink)"
                       maxW="100px"
                     >
                       <option style={{ color: 'black' }} value="hours">hours</option>
@@ -236,7 +211,7 @@ export default function DeadlineFields({
                     </Select>
                   </HStack>
                 )}
-                <Text fontSize="xs" color="gray.500" mt={2}>
+                <Text fontSize="xs" color="var(--commons-muted)" mt={2}>
                   {assigneeSelected
                     ? 'The time limit starts when the task is assigned. '
                     : ''}

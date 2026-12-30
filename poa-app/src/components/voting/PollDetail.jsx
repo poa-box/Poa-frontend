@@ -10,8 +10,8 @@
  *     post-vote/closed only.
  *   - "Blended voting" never "Hybrid" — copy comes from votingVocabulary.
  *
- * Layout: desktop modal maxW 640px; mobile (base) full-screen bottom-sheet
- * (slideInBottom, drag-handle, safe-area padding, 48px primary button).
+ * The voting type, copy link and close button stay reachable while the
+ * proposal scrolls. A confirmation is required before counting.
  *
  * Props:
  *   poll               transformed proposal (from VotingContext)
@@ -34,6 +34,7 @@ import { useAuthorityEvidence } from '@/hooks/accessV2/useAuthorityEvidence';
 import { apolloProtocolQuery } from '@/lib/graphql/coreQuery';
 import { getNetworkByChainId } from '@/config/networks';
 import { useMountedProposalDetail } from '@/hooks/useMountedProposalDetail';
+import { useNow } from '@/hooks/useNow';
 import { nowMs } from '@/util/deadlineUtils';
 import { mountedProposalView } from '@/lib/voting/hostProjection';
 import { requireRawUint } from '@poa-box/core/amounts';
@@ -44,23 +45,18 @@ import {
   ModalOverlay,
   ModalContent,
   ModalBody,
+  ModalHeader,
   ModalCloseButton,
-  Box,
-  HStack,
   VStack,
   Text,
-  Badge,
   Button,
   IconButton,
   Radio,
   RadioGroup,
-  Collapse,
-  Icon,
   Tooltip,
   Switch,
   FormControl,
   FormLabel,
-  useBreakpointValue,
   useClipboard,
   AlertDialog,
   AlertDialogOverlay,
@@ -70,22 +66,21 @@ import {
   AlertDialogFooter,
   VisuallyHidden,
 } from '@chakra-ui/react';
-import { LinkIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon } from '@chakra-ui/icons';
-import { PiLockKey } from 'react-icons/pi';
-import GlassBack from './GlassBack';
+import { FiLink, FiCheck, FiLock, FiChevronDown, FiChevronUp, FiUsers } from 'react-icons/fi';
+import { BallotMark, BindingPrinciple, activeWeights, WeightBar } from '@/components/voting/HowWeDecide';
+import { commonsDialogProps, commonsChoiceGroupStyles, commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import styles from '@/components/voting/PollDetail.module.css';
 import { useAuth } from '@/context/authState';
 import { useUserContext } from '@/context/UserContext';
 import { useVotingContext } from '@/context/VotingContext';
 import { bindPowerEvidence, proposalRawPowerPreview } from '@/lib/voting/powerAdapter';
-import { useVotingPower } from '@/hooks/useVotingPower';
 import { useRoleNames } from '@/hooks/useRoleNames';
 import { useOrgName } from '@/hooks/useOrgName';
 import { useActivationGate } from '@/hooks/accessV2/useActivationGate';
 import { usePOContext } from '@/context/POContext';
 import {
   displayName,
-  BINDING_BADGE,
-  POLL_BADGE,
   ELIGIBILITY_LABEL,
   COMPLETED_ELIGIBILITY_LABEL,
   FINALIZE_VERB,
@@ -94,7 +89,6 @@ import {
   FINALIZE_CONFIRM_BODY,
   YOU_VOTED_CHIP,
   BALLOT_PUBLIC_NOTE,
-  TYPE_EXPLAINER,
   RESTRICTION_PROVENANCE,
   FINALIZE_SUBQUORUM,
   earlyResultCaption,
@@ -115,14 +109,90 @@ import {
   lifecycleVariant,
   turnoutInputs,
   leadingOption,
+  hasEmptyTally,
+  voterGroupLabel,
   relativeTime,
   shortDate,
   voterEligibility,
   computeVoterRoster,
-  VOTE_PALETTE,
 } from './votingDisplay';
 
-const { amethyst, amethystBright, leaderText } = VOTE_PALETTE;
+function eligibilityMessage({ waiting, signedIn, member, activation, verdict, canVote }) {
+  if (waiting) return 'Checking your eligibility…';
+  if (!signedIn) return 'Sign in to check your eligibility. Votes are public.';
+  if (!member) return 'Only existing members can take part. Votes are public.';
+  if (activation.blocked) return activation.message;
+  if (verdict.indeterminate) return canVote ? 'Eligibility is checked when you cast your vote.' : 'Checking your eligibility…';
+  if (verdict.eligible) return canVote ? "You're eligible ✓" : 'Voting is unavailable here.';
+  if (verdict.reason === 'no_voting_hat') return "Your roles can't cast this vote.";
+  if (verdict.reason === 'no_class_power') return 'You have no voting power under this proposal’s rules.';
+  return 'You need one of the selected roles to vote.';
+}
+
+function TimeRemaining({ deadline }) {
+  // Use the same 30s clock as the board. Only this label needs a ticking clock.
+  useNow();
+  return <strong>{relativeTime(deadline)}</strong>;
+}
+
+function VoteDates({ poll, deadline, windowClosed }) {
+  const opened = shortDate(poll.startTimestamp);
+  if (!opened && !deadline) return null;
+  const end = deadline && new Date(deadline * 1000);
+  const time = date => date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const sameDay = opened && opened === shortDate(deadline);
+  return (
+    <div className={styles.timeline}>
+      {opened && <span>Opened {opened}{sameDay && `, ${time(new Date(Number(poll.startTimestamp) * 1000))}`}</span>}
+      {end && (
+        <span>
+          {windowClosed ? 'Ended' : 'Closes'} {!sameDay && `${shortDate(deadline)}, `}{time(end)}
+          {!windowClosed && <TimeRemaining deadline={deadline} />}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Measure line wrapping rather than guessing from the character count.
+// Short descriptions should never end in a no-op "Show more" button.
+function ProposalDescription({ text }) {
+  // Payouts append a machine-readable reference to the saved description.
+  // Keep both values available without altering the metadata used for claims.
+  const payout = useMemo(() => text.match(/\sMerkle tree: ipfs:\/\/(Qm[1-9A-HJ-NP-Za-km-z]{44}) Root: (0x[\da-fA-F]{64})\s*$/), [text]);
+  const ref = useRef(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || expanded) return undefined;
+    const measure = () => setClipped(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+  return (
+    <div>
+      <p className={expanded ? styles.description : `${styles.description} ${styles.preview}`} ref={ref}>{payout ? text.slice(0, payout.index) : text}</p>
+      {(clipped || expanded) && (
+        <button type="button" className={styles.more} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? <>Show less <FiChevronUp aria-hidden /></> : <>Show more <FiChevronDown aria-hidden /></>}
+        </button>
+      )}
+      {payout && (
+        <details className={styles.rules}>
+          <summary>Payout reference</summary>
+          <dl className={styles.reference}>
+            <dt>File ID</dt><dd>{payout[1]}</dd>
+            <dt>Verification code</dt><dd>{payout[2]}</dd>
+          </dl>
+        </details>
+      )}
+    </div>
+  );
+}
 
 /**
  * Copy-deep-link button — clipboards a link that re-opens THIS poll.
@@ -148,12 +218,12 @@ function CopyLinkButton({ poll }) {
   return (
     <Tooltip label={hasCopied ? 'Link copied' : 'Copy link'} placement="bottom" hasArrow bg="gray.700">
       <IconButton
-        aria-label="Copy link to this poll"
-        icon={hasCopied ? <CheckIcon /> : <LinkIcon />}
-        size="sm"
+        aria-label={hasCopied ? 'Link copied' : 'Copy link to this vote'}
+        icon={hasCopied ? <FiCheck /> : <FiLink />}
+        size="md"
         variant="ghost"
-        color={hasCopied ? 'green.300' : 'gray.300'}
-        _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
+        color={hasCopied ? 'green.700' : 'var(--commons-muted)'}
+        _hover={{ bg: 'blackAlpha.100', color: 'var(--commons-ink)' }}
         isDisabled={!href}
         onClick={onCopy}
       />
@@ -174,54 +244,15 @@ export function PollDetail({
   const poll = useMemo(() => mountedProposalView(feedPoll, mountedDetail,
     isAuthHydrated && isAuthenticated ? accountAddress : null),
   [feedPoll, mountedDetail, isAuthHydrated, isAuthenticated, accountAddress]);
-  const { userData, graphUsername, hasMemberRole, userDataLoading } = useUserContext();
-  const { addOptimisticVote, ddVotingHats, votingClassesByVersion, proposalPowerEvidenceById, registerProposalPowerEvidence } = useVotingContext();
-  const { classBreakdown } = useVotingPower();
-  const { getRoleNamesString } = useRoleNames();
-  const { poMembers, leaderboardData, participationTokenAddress, orgChainId, orgId, subgraphUrl } = usePOContext();
-
-  const { services: readServices, requestRuntime: requestReadRuntime } = useWeb3ServicesContext();
-  const roleCreation = readServices?.roleCreation;
-  useEffect(() => {
-    if (isOpen && isAuthHydrated && isAuthenticated) return requestReadRuntime();
-    return undefined;
-  }, [isOpen, isAuthHydrated, isAuthenticated, requestReadRuntime]);
-  const authorityObservation = useAuthorityEvidence();
-  const { executorContractAddress } = usePOContext();
-  const powerSnapshot = authorityObservation.snapshot;
-  const powerAuthority = authorityObservation.scope.contract;
-  const powerPollId = poll?.id;
-  const powerProposalId = poll?.proposalId;
-  const powerPollType = poll?.type;
-  const refreshAuthorityPower = authorityObservation.refetch;
-  useEffect(() => {
-    if (isOpen) refreshAuthorityPower().catch(() => {});
-  }, [isOpen, refreshAuthorityPower]);
-  useEffect(() => {
-    if (powerPollId && isOpen) registerProposalPowerEvidence(powerPollId, {});
-    if (!isOpen || !powerPollId || !powerSnapshot
-        || !roleCreation || !isAuthHydrated || !isAuthenticated || !accountAddress) return undefined;
-    let current = true;
-    const readPower = powerPollType === 'Direct Democracy' ? roleCreation.getDDPowerEvidence.bind(roleCreation) : roleCreation.getProposalPowerEvidence.bind(roleCreation);
-    readPower({
-      query: apolloProtocolQuery, authority: powerSnapshot, proposalId: String(powerProposalId),
-      rpcEndpoint: getNetworkByChainId(orgChainId)?.rpcUrl,
-      scope: { chainId: orgChainId, orgId, account: accountAddress, contract: contractAddress,
-        contracts: { membershipAuthority: powerAuthority, executor: executorContractAddress } },
-    }).then(evidence => { if (current) registerProposalPowerEvidence(powerPollId, evidence); })
-      .catch(() => { if (current) registerProposalPowerEvidence(powerPollId, {}); });
-    return () => { current = false; };
-  }, [isOpen, powerPollId, powerProposalId, powerPollType, powerSnapshot, roleCreation, isAuthHydrated,
-    isAuthenticated, accountAddress, orgChainId, orgId, contractAddress, powerAuthority,
-    executorContractAddress, registerProposalPowerEvidence]);
-
-  const isMobile = useBreakpointValue({ base: true, md: false });
+  const { graphUsername, hasMemberRole, userDataLoading } = useUserContext();
+  const { addOptimisticVote, ddVotingHats, proposalPowerEvidenceById, registerProposalPowerEvidence } = useVotingContext();
+  const { resolveSubjectName } = useRoleNames();
+  const { executorContractAddress, poMembers, leaderboardData, participationTokenAddress, orgChainId, orgId, subgraphUrl, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
 
   // ── Ballot / celebration local state ────────────────────────────────────────
   const [selectedOption, setSelectedOption] = useState('');
   const [isWeighted, setIsWeighted] = useState(false);
   const [weights, setWeights] = useState({}); // { index: weight }
-  const [descOpen, setDescOpen] = useState(false);
   const ballotKey = JSON.stringify([orgChainId, orgId, subgraphUrl, contractAddress, poll?.id, accountAddress, sessionGeneration]);
   const openBallot = useRef(null);
   openBallot.current = isOpen && isAuthHydrated && isAuthenticated ? ballotKey : null;
@@ -241,6 +272,7 @@ export function PollDetail({
 
   const [confirmingBallot, setConfirmingBallot] = useState(null);
   const [finalizing, setFinalizing] = useState(false);
+  const [countError, setCountError] = useState(null);
   const cancelRef = React.useRef();
 
   // Reset transient state whenever the modal opens onto a (new) poll.
@@ -249,7 +281,6 @@ export function PollDetail({
       setSelectedOption('');
       setIsWeighted(false);
       setWeights({});
-      setDescOpen(false);
       setCastOutcome(null);
     }
   }, [isOpen, ballotKey]);
@@ -276,37 +307,18 @@ export function PollDetail({
   }, [isOpen, poll?.id, poll?.isOngoing, deadline, deadlineClock]);
   const variant = lifecycleVariant(poll && { ...poll, endTimestamp: deadline, isExpired: false }, nowMs());
   const roster = useMemo(() => computeVoterRoster(poll, leaderboardData), [poll, leaderboardData]);
-  // Roster gives an EXACT eligible denominator (restricted polls narrow to the
-  // actual hat holders) — prefer it over the poMembers approximation.
-  const turnout = useMemo(() => {
-    const base = turnoutInputs(poll, poMembers);
-    if (!roster.exact) return base;
-    return { ...base, eligible: roster.eligibleCount, approximate: false };
-  }, [poll, poMembers, roster]);
+  const turnout = turnoutInputs(poll, deadlineKnown && variant !== 'awaiting-finalize' ? poMembers : null);
   const leader = useMemo(() => leadingOption(poll), [poll]);
 
-  // Truthful eligibility: per-poll restriction hats AND the contract-level
-  // gate (DD votingHats / Hybrid class power). The old restriction-only check
-  // said "You're eligible ✓" to members whose vote would revert Unauthorized
-  // (DD) or record permanently weightless (Hybrid). Indeterminate (data still
-  // loading / RPC failure) fails open with neutral copy.
-  const verdict = useMemo(
-    () => voterEligibility(poll, userData?.hatIds || [], {
-      ddVotingHats,
-      classBreakdown,
-      // vote() enforces the proposal's SNAPSHOT class config, not the current
-      // one — judge eligibility against the version this proposal recorded.
-      proposalClasses: poll?.type === 'Hybrid' && poll?.classesVersion != null
-        ? votingClassesByVersion?.[poll.classesVersion] || null
-        : null,
-      userBalance: userData?.participationTokenBalanceWei,
-      balanceAsset: participationTokenAddress,
-      powerEvidence: bindPowerEvidence(proposalPowerEvidenceById?.[poll?.id] || {},
-        { chainId: orgChainId, orgId, account: accountAddress, contract: contractAddress }),
-      userDataReady: !userDataLoading,
-    }),
-    [poll, userData, ddVotingHats, classBreakdown, votingClassesByVersion, userDataLoading, participationTokenAddress, proposalPowerEvidenceById, orgChainId, orgId, accountAddress, contractAddress]
-  );
+  // This surface always uses the proposal's own evidence. Supplying an empty
+  // observation keeps eligibility indeterminate while it loads, without
+  // computing an organization-wide estimate for every detail view.
+  const powerEvidence = proposalPowerEvidenceById?.[poll?.id];
+  const verdict = useMemo(() => voterEligibility(poll, [], {
+    powerEvidence: bindPowerEvidence(powerEvidence || {},
+      { chainId: orgChainId, orgId, account: accountAddress, contract: contractAddress }),
+    userDataReady: !userDataLoading,
+  }), [poll, powerEvidence, userDataLoading, orgChainId, orgId, accountAddress, contractAddress]);
   const eligible = verdict.eligible;
 
   // Restricted ballots can replace the versioned organization classes entirely.
@@ -330,14 +342,16 @@ export function PollDetail({
   // run on EVERY render (React hooks-order rule). All poll derivations here are
   // null-tolerant; the single `if (!poll) return null` lives after the last hook.
   const isBinding = poll?.type === 'Hybrid';
-  const isBlended = poll?.type === 'Hybrid';
   const closed = !!poll && !poll.isOngoing;
   const awaitingCount = deadlineKnown && variant === 'awaiting-finalize';
   // Back/Forward can replace a ballot while this dialog remains mounted.
   // Never carry the count confirmation to a different vote or account.
   const confirmingCount = isOpen && awaitingCount && confirmingBallot === ballotKey;
   useEffect(() => {
-    if (!confirmingCount) setConfirmingBallot(null);
+    if (!confirmingCount) {
+      setConfirmingBallot(null);
+      setCountError(null);
+    }
   }, [confirmingCount]);
   const hasVoted = !!poll?.userHasVoted;
   // ONE source of truth for "the voting window is over". `poll.isExpired` is
@@ -353,7 +367,46 @@ export function PollDetail({
   // A ballot is only honest if there is somewhere for the cast to go. A surface
   // that mounts PollDetail without wiring onVote gets the read-only view.
   const canCast = typeof onVote === 'function';
-  const canVote = deadlineKnown && !windowClosed && eligible && !hasVoted && canAct && canCast && !!contractAddress && !activation.blocked;
+
+  // Only a member considering a live ballot needs a fresh authority snapshot
+  // and a personal power read. Counting and viewing use their own public data.
+  const needsPower = isOpen && deadlineKnown && !windowClosed && !hasVoted && canAct && canCast && !!contractAddress;
+  const canVote = needsPower && eligible && !activation.blocked;
+  const { services: readServices, requestRuntime: requestReadRuntime } = useWeb3ServicesContext();
+  const roleCreation = readServices?.roleCreation;
+  useEffect(() => {
+    if (needsPower) return requestReadRuntime();
+    return undefined;
+  }, [needsPower, requestReadRuntime]);
+  const authorityObservation = useAuthorityEvidence();
+  const powerSnapshot = authorityObservation.snapshot;
+  const powerAuthority = authorityObservation.scope.contract;
+  const powerPollId = poll?.id;
+  const powerProposalId = poll?.proposalId;
+  const powerPollType = poll?.type;
+  const { refetch: refreshAuthorityPower, getObservation } = authorityObservation;
+  useEffect(() => {
+    if (needsPower) refreshAuthorityPower().catch(() => {});
+  }, [needsPower, refreshAuthorityPower, ballotKey]);
+  useEffect(() => {
+    if (!needsPower || !powerPollId) return undefined;
+    registerProposalPowerEvidence(powerPollId, {});
+    // The refresh above invalidates the store synchronously. The previous
+    // render's snapshot must not start a second, already obsolete power read.
+    if (!powerSnapshot || !roleCreation || getObservation().snapshot !== powerSnapshot) return undefined;
+    let current = true;
+    const readPower = powerPollType === 'Direct Democracy' ? roleCreation.getDDPowerEvidence.bind(roleCreation) : roleCreation.getProposalPowerEvidence.bind(roleCreation);
+    readPower({
+      query: apolloProtocolQuery, authority: powerSnapshot, proposalId: String(powerProposalId),
+      rpcEndpoint: getNetworkByChainId(orgChainId)?.rpcUrl,
+      scope: { chainId: orgChainId, orgId, account: accountAddress, contract: contractAddress,
+        contracts: { membershipAuthority: powerAuthority, executor: executorContractAddress } },
+    }).then(evidence => { if (current) registerProposalPowerEvidence(powerPollId, evidence); })
+      .catch(() => { if (current) registerProposalPowerEvidence(powerPollId, {}); });
+    return () => { current = false; };
+  }, [needsPower, ballotKey, powerPollId, powerProposalId, powerPollType, powerSnapshot, roleCreation, getObservation,
+    accountAddress, orgChainId, orgId, contractAddress, powerAuthority,
+    executorContractAddress, registerProposalPowerEvidence]);
 
   // A miswire otherwise degrades into a silent dead end: a member who is told
   // "You're eligible ✓" on a live poll, with no ballot and no reason given.
@@ -366,12 +419,9 @@ export function PollDetail({
     );
   }
 
-  const restrictedRolesText =
-    poll?.isHatRestricted && (poll?.restrictedHatIds || []).length > 0
-      ? getRoleNamesString(poll.restrictedHatIds)
-      : 'All members';
-
-  const descLong = (poll?.description || '').length > 280;
+  const restrictedRolesText = voterGroupLabel({
+    isBinding, restricted: poll?.isHatRestricted, subjectIds: poll?.restrictedHatIds, pollRoles: ddVotingHats, resolveSubjectName,
+  });
 
   // ── Vote validity ───────────────────────────────────────────────────────────
   const weightedUsed = Object.values(weights).reduce((s, w) => s + (Number(w) || 0), 0);
@@ -438,14 +488,26 @@ export function PollDetail({
     if (!onFinalize || !poll || !confirmingCount || finalizing) return;
     const proposalId = poll.proposalId || String(poll.id).split('-')[1];
     setFinalizing(true);
+    setCountError(null);
+    const showCountError = error => setCountError({
+      key: ballotKey,
+      message: isTransactionCancellation(error)
+        ? 'Counting was cancelled.'
+        : transactionMemberMessage(error, 'The count could not be confirmed. Check the result before trying again.'),
+    });
     try {
       // Dismiss the confirm ONLY when the count actually landed. Closing on a
       // revert (sub-quorum, a failed executor batch, gas budget) left the user
       // looking at the same "Count the votes" button with the outcome buried in
       // a corner toast — the finalize twin of the cast bug this modal had.
-      if (txConfirmed(await onFinalize(contractAddress, proposalId, isBinding, poll))) {
+      const result = await onFinalize(contractAddress, proposalId, isBinding, poll);
+      if (txConfirmed(result)) {
         setConfirmingBallot(current => current === ballotKey ? null : current);
+      } else {
+        showCountError(result?.error);
       }
+    } catch (error) {
+      showCountError(error);
     } finally {
       setFinalizing(false);
     }
@@ -463,208 +525,76 @@ export function PollDetail({
     ? (poll.tallyKnown === false ? 'Vote totals could not yet be verified.' : 'Based on the votes received so far.')
     : null;
 
-  const contentSx = isMobile
-    ? {
-        position: 'fixed',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        top: 'auto',
-        margin: 0,
-        maxWidth: '100%',
-        width: '100%',
-        borderRadius: '24px 24px 0 0',
-        maxHeight: '92vh',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-      }
-    : { maxWidth: '640px', borderRadius: '24px' };
+  // Use the actual proposal's weights, never the organization's current defaults.
+  const classes = isBinding && Array.isArray(ballotClasses) ? activeWeights(ballotClasses, participationTokenAddress) : [];
+  const emptyTally = awaitingCount && hasEmptyTally(poll, turnout);
+  const stage = closed ? 'Closed' : awaitingCount ? 'Awaiting count' : deadlineKnown ? 'Open' : null;
+  const waitingForIdentity = !isAuthHydrated || (isAuthenticated && userDataLoading);
+  const RoleIcon = poll.isHatRestricted ? FiLock : FiUsers;
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      isCentered={!isMobile}
-      motionPreset={isMobile ? 'slideInBottom' : 'scale'}
-      scrollBehavior="inside"
-      size={isMobile ? 'full' : 'xl'}
-    >
-      <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent bg="transparent" position="relative" sx={contentSx} overflow="hidden" color="white" zIndex={1}>
-        <GlassBack solid />
-        {isMobile && (
-          // Drag-handle affordance for the bottom sheet.
-          <Box w="40px" h="4px" borderRadius="full" bg="whiteAlpha.400" mx="auto" mt={3} mb={1} />
-        )}
-
-        {/* Modal chrome. Copy-link used to sit at the right edge of the badge
-            row inside the body, which put it diagonally UNDER the absolutely
-            positioned X — the two 32px targets overlapped by 20×16px and the
-            copy button won hit-testing over the X's bottom-left corner. Both
-            controls now share one top-right cluster on a single baseline.
-
-            The X renders at every breakpoint: it used to be desktop-only, but
-            `size="full"` gives the mobile sheet a 100vh min-height that beats
-            contentSx's 92vh max-height, so there is no overlay left to tap and
-            the drag handle is decorative — a mobile member had no way out. */}
-        <HStack
-          position="absolute"
-          top={{ base: 3, md: 2 }}
-          insetEnd={3}
-          spacing={2}
-          zIndex={2}
-        >
-          <CopyLinkButton poll={poll} />
-          <ModalCloseButton position="static" color="gray.300" />
-        </HStack>
-
-        <ModalBody px={{ base: 5, md: 6 }} py={{ base: 4, md: 6 }}>
+    <Modal isOpen={isOpen} onClose={onClose} isCentered motionPreset="none" scrollBehavior="inside" size="2xl">
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
+      <ModalContent
+        {...commonsDialogProps}
+        maxW="700px"
+        overflow="hidden"
+        mx={{ base: 2, md: 4 }}
+        my={{ base: 2, md: 5 }}
+        maxH={{ base: 'calc(100dvh - 1rem)', md: 'calc(100dvh - 2.5rem)' }}
+      >
+        <div className={styles.toolbar}>
+          <BallotMark className={styles.mark} />
+          <span className={styles.kind}>{isBinding ? 'Binding vote' : 'Poll'}</span>
+          <span className={styles.stage}>{stage}</span>
+          <div className={styles.actions}>
+            <CopyLinkButton poll={poll} />
+            <ModalCloseButton position="static" />
+          </div>
+        </div>
+        <ModalBody key={ballotKey} px={{ base: 4, md: 6 }} py={5}>
+          <ModalHeader p={0} mb={3}>
+            <Text as="h2" fontSize={{ base: 'xl', md: '2xl' }} lineHeight={1.2}>{poll.title}</Text>
+          </ModalHeader>
           {outcome?.userVote ? (
             <VoteCelebration
               poll={poll}
               userVote={outcome.userVote}
-              turnout={turnout}
+              turnout={{ ...turnout, awaitingCount }}
               winningIndex={winningIndex}
               tallyNote={tallyNote}
               onDone={onClose}
             />
           ) : (
-            <VStack align="stretch" spacing={5}>
-              {/* a. Header — the inline-end padding reserves the corner the
-                  copy/close cluster floats in, so badges never run under it
-                  (the row wraps, and the "You voted" chip is conditional). */}
-              <VStack align="stretch" spacing={2}>
-                <HStack spacing={2} flexWrap="wrap" align="flex-start" pe={{ base: 8, md: 16 }}>
-                  <Badge
-                    px={2}
-                    py={0.5}
-                    borderRadius="md"
-                    textTransform="none"
-                    fontSize="2xs"
-                    fontWeight="700"
-                    bg={isBinding ? VOTE_PALETTE.amethystSoft : 'rgba(66, 153, 225, 0.16)'}
-                    color={isBinding ? leaderText : '#90CDF4'}
-                    border="1px solid"
-                    borderColor={isBinding ? VOTE_PALETTE.amethystBorder : 'rgba(66, 153, 225, 0.3)'}
-                  >
-                    {isBinding ? BINDING_BADGE : POLL_BADGE}
-                  </Badge>
-                  <Badge
-                    px={2}
-                    py={0.5}
-                    borderRadius="md"
-                    textTransform="none"
-                    fontSize="2xs"
-                    fontWeight="600"
-                    bg="whiteAlpha.100"
-                    color="gray.200"
-                  >
-                    {displayName(poll.type)}
-                  </Badge>
-                  {hasVoted && (
-                    <Badge
-                      px={2}
-                      py={0.5}
-                      borderRadius="md"
-                      textTransform="none"
-                      fontSize="2xs"
-                      fontWeight="700"
-                      bg="rgba(72, 187, 120, 0.16)"
-                      color="green.200"
-                      border="1px solid rgba(72, 187, 120, 0.3)"
-                    >
-                      {YOU_VOTED_CHIP}
-                    </Badge>
-                  )}
-                </HStack>
-
-                <Text fontSize={{ base: 'xl', md: '2xl' }} fontWeight="800" color="white" lineHeight="1.2">
-                  {poll.title}
-                </Text>
-
-                <Text fontSize="2xs" color="gray.400">
-                  {TYPE_EXPLAINER}
-                </Text>
-                <Text fontSize="xs" color="gray.300">
-                  {poll.proposerUsername && (
-                    <Text as="span" color="#C6B4F5" fontWeight="600">by {poll.proposerUsername} · </Text>
-                  )}
-                  opened {shortDate(poll.startTimestamp)} · closes {shortDate(poll.endTimestamp)}
-                  {deadlineKnown && !windowClosed && (
-                    <Text as="span" color={leaderText}> ({relativeTime(poll.endTimestamp)})</Text>
-                  )}
-                </Text>
+            <div className={styles.content}>
+              <div>
+                <div className={styles.metadata}>
+                  {poll.proposerUsername && <span>Proposed by {poll.proposerUsername}</span>}
+                  {hasVoted && <span className={styles.voted}>{YOU_VOTED_CHIP}</span>}
+                </div>
+                <VoteDates poll={poll} deadline={deadline} windowClosed={windowClosed} />
                 {!closed && !deadlineKnown && (
-                  <Text role="status" fontSize="xs" color="gray.400">
+                  <Text role="status" fontSize="sm" color="var(--commons-muted)">
                     The voting deadline is still being verified.
                   </Text>
                 )}
-              </VStack>
+              </div>
 
-              {/* b. Description (collapsible) */}
-              {poll.description && (
-                <Box>
-                  <Collapse startingHeight={descLong ? 108 : 'auto'} in={descOpen || !descLong}>
-                    <Text fontSize="sm" color="gray.100" lineHeight="1.6" whiteSpace="pre-wrap">
-                      {poll.description}
-                    </Text>
-                  </Collapse>
-                  {descLong && (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      color={leaderText}
-                      _hover={{ bg: 'whiteAlpha.100' }}
-                      rightIcon={descOpen ? <ChevronUpIcon /> : <ChevronDownIcon />}
-                      onClick={() => setDescOpen((v) => !v)}
-                      mt={1}
-                    >
-                      {descOpen ? 'Show less' : 'Show more'}
-                    </Button>
-                  )}
-                </Box>
-              )}
-
-              {/* What this proposal enacts, in plain language (from metadata). */}
+              {closed && <OutcomeBanner poll={poll} />}
+              {poll.description && <ProposalDescription text={poll.description} />}
               {(poll.actionSummaries?.length || 0) > 0 && (
-                <Box borderRadius="xl" p={4} position="relative" overflow="hidden" zIndex={1}>
-                  <GlassBack light />
-                  <Text
-                    fontSize="xs"
-                    fontWeight="bold"
-                    color="purple.300"
-                    mb={2}
-                    textTransform="uppercase"
-                    letterSpacing="wide"
-                  >
-                    What this enacts
-                  </Text>
-                  <VStack align="stretch" spacing={1.5}>
-                    {poll.actionSummaries.map((line, i) => (
-                      <HStack key={i} align="flex-start" spacing={2}>
-                        <Box w="5px" h="5px" borderRadius="full" bg={amethyst} mt="7px" flexShrink={0} />
-                        <Text fontSize="sm" color="gray.100" lineHeight="1.55">
-                          {line}
-                        </Text>
-                      </HStack>
-                    ))}
-                  </VStack>
-                </Box>
+                <div>
+                  <h3>Proposed changes</h3>
+                  <ul className={styles.list}>
+                    {poll.actionSummaries.map((line, i) => <li key={i}>{line}</li>)}
+                  </ul>
+                </div>
               )}
 
-              {/* c. Turnout and a live support meter; closed results use the recorded verdict below. */}
-              <Box borderRadius="xl" p={4} position="relative" overflow="hidden" zIndex={1}>
-                <GlassBack light />
-                <VStack align="stretch" spacing={4}>
-                  <TurnoutMeter
-                    voted={turnout.voted}
-                    eligible={turnout.eligible}
-                    quorum={turnout.quorum}
-                    approximate={turnout.approximate}
-                    settled={turnout.settled}
-                    hasResult={turnout.hasResult}
-                    awaitingCount={awaitingCount}
-                    variant="full"
-                  />
+              {/* Participation is public. The standings stay hidden until the viewer votes or voting ends. */}
+              <div className={styles.section}>
+                <VStack align="stretch" spacing={3}>
+                  <TurnoutMeter {...turnout} awaitingCount={awaitingCount} variant="full" light />
                   {showResults && !closed && leader && poll.thresholdPct > 0 && (
                     <SupportMeter
                       supportPct={leader.percentage}
@@ -673,78 +603,66 @@ export function PollDetail({
                       votedCount={turnout.voted}
                     />
                   )}
-                  <VoterRoster
-                    roster={roster}
-                    live={!windowClosed}
-                  />
+                  <VoterRoster roster={roster} live={deadlineKnown && !windowClosed} />
                 </VStack>
-              </Box>
-
-              {/* d. Eligibility verdict (BEFORE the ballot) */}
-              {!closed && (
-                <HStack spacing={2} align="flex-start">
-                  <Icon as={PiLockKey} boxSize={4} color={amethyst} mt="2px" />
-                  <VStack align="start" spacing={0.5}>
-                    <Text fontSize="sm" color="gray.200">
-                      {windowClosed ? COMPLETED_ELIGIBILITY_LABEL : ELIGIBILITY_LABEL}{' '}
-                      <Text as="span" color={leaderText} fontWeight="600">
-                        {restrictedRolesText}
-                        {poll.isHatRestricted && (
-                          <Text as="span" color="gray.500" fontWeight="400"> · {RESTRICTION_PROVENANCE}</Text>
-                        )}
-                      </Text>
-                    </Text>
-                    {!windowClosed && !hasVoted && (
-                      <Text
-                        fontSize="xs"
-                        color={
-                          !canAct ? '#C6B4F5'
-                            : verdict.indeterminate ? 'gray.400'
-                              : eligible && !activation.blocked ? 'green.300' : '#F6C177'
-                        }
-                        fontWeight="600"
-                      >
-                        {!accountAddress
-                          ? 'Votes here are public — connect and join to take part'
-                          : !hasMemberRole
-                            ? 'Votes here are public — join this org to take part'
-                            : verdict.indeterminate
-                              ? 'Checking your eligibility…'
-                              /* The activation gate outranks "You're eligible ✓": it is precisely
-                                 the case where the legacy check says yes and the contract says no,
-                                 so it has to win, or the ballot disappears with no explanation. */
-                              : activation.blocked
-                                ? activation.message
-                                : eligible
-                                  ? "You're eligible ✓"
-                                  : verdict.reason === 'no_voting_hat'
-                                    ? (ddVotingHats?.length
-                                        ? `Only ${getRoleNamesString(ddVotingHats)} can cast this vote — your roles can't`
-                                        : "Your roles can't cast this vote")
-                                    : verdict.reason === 'no_class_power'
-                                      ? "You have no voting power under this proposal’s rules."
-                                      : `Only ${restrictedRolesText} can vote on this one`}
-                      </Text>
-                    )}
-                  </VStack>
-                </HStack>
+              </div>
+              <div>
+                {(!closed || poll.isHatRestricted) && (
+                  <div className={styles.eligibility}>
+                    <RoleIcon aria-hidden="true" size={16} />
+                    <div>
+                      <strong>{windowClosed ? COMPLETED_ELIGIBILITY_LABEL : ELIGIBILITY_LABEL}</strong>{' '}
+                      {restrictedRolesText}
+                      {poll.isHatRestricted && <span className={styles.muted}> · {RESTRICTION_PROVENANCE}</span>}
+                      {deadlineKnown && !windowClosed && !hasVoted && (
+                        <Text fontSize="sm" role="status" color={canVote && !verdict.indeterminate ? 'green.800' : 'var(--commons-muted)'}>
+                          {eligibilityMessage({
+                            waiting: waitingForIdentity, signedIn: isAuthenticated && !!accountAddress,
+                            member: hasMemberRole, activation, verdict, canVote,
+                          })}
+                        </Text>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {!isBinding && !windowClosed && !hasVoted && (
+                  <p className={styles.pollRule}>{!canVote && 'Each eligible member has one vote. '}This poll shows what people prefer without making a change.</p>
+                )}
+                {isBinding && !canVote && (
+                  <details className={styles.rules}>
+                    <summary>How votes {closed ? 'were counted' : 'count'} · {displayName(poll.type)}</summary>
+                    {classes.length ? (
+                      <>
+                        <WeightBar classes={classes} />
+                        <BindingPrinciple classes={classes} tokenLabel={tokenLabel} />
+                      </>
+                    ) : <p>Voting weights for this proposal are unavailable.</p>}
+                  </details>
+                )}
+              </div>
+              {((!showResults && !canVote) || emptyTally) && poll.options?.length > 0 && (
+                <div className={styles.section}>
+                  <h3>Choices</h3>
+                  <ul className={styles.list}>
+                    {poll.options.map((option, i) => <li key={option.id || i}>{option.name}</li>)}
+                  </ul>
+                </div>
               )}
 
               {/* e. VotePowerReceipt (compact) — only when the viewer can still vote */}
               {canVote && (
-                <VotePowerReceipt variant="compact" restrictedHatIds={poll.restrictedHatIds}
+                <VotePowerReceipt variant="compact" hideRestriction restrictedHatIds={poll.restrictedHatIds}
                   proposalClasses={ballotClasses} balances={ballotPower?.balances}
-                  votingType={poll.type} approximate={turnout.approximate}
-                  eligibleCount={poll.type === 'Direct Democracy' && poll.isHatRestricted
-                    && poll.restrictedHatIds?.length > 0 && !roster.exact ? null : turnout.eligible} />
+                  votingType={poll.type} />
               )}
 
               {/* f. Ballot zone (live + eligible + !voted) — NO results here */}
               {canVote && (
-                <VStack align="stretch" spacing={4}>
+                <VStack align="stretch" spacing={3} className={styles.section}>
+                  <h3>Your vote</h3>
                   {(poll.options || []).length >= 2 && (
-                    <FormControl display="flex" alignItems="center" isDisabled={Boolean(progress)}>
-                      <FormLabel htmlFor="weighted-mode" mb={0} fontSize="sm" color="gray.200">
+                    <FormControl display="flex" alignItems="center" justifyContent="space-between" isDisabled={Boolean(progress)}>
+                      <FormLabel htmlFor="weighted-mode" mb={0} fontSize="sm" color="var(--commons-ink)">
                         Split my vote across options
                       </FormLabel>
                       <Switch
@@ -771,52 +689,33 @@ export function PollDetail({
                   {isWeighted ? (
                     <WeightedBallot options={poll.options} value={weights} onChange={setWeights} disabled={Boolean(progress)} />
                   ) : (
-                    <RadioGroup value={selectedOption} onChange={setSelectedOption}>
+                    <RadioGroup sx={commonsChoiceGroupStyles} aria-label="Choose one option" value={selectedOption} onChange={setSelectedOption}>
                       <VStack align="stretch" spacing={2}>
                         {poll.options?.map((option, index) => (
-                          <Box
+                          <Radio
                             key={option.id || index}
-                            as="label"
-                            htmlFor={`opt-${index}`}
-                            cursor="pointer"
-                            borderRadius="lg"
-                            border="1px solid"
-                            borderColor={selectedOption === String(index) ? VOTE_PALETTE.amethystBorder : 'whiteAlpha.200'}
-                            bg={selectedOption === String(index) ? VOTE_PALETTE.amethystSoft : 'whiteAlpha.50'}
-                            px={4}
-                            minH="52px"
-                            display="flex"
-                            alignItems="center"
-                            transition="border-color 0.15s, background 0.15s"
-                            _hover={{ borderColor: VOTE_PALETTE.amethystBorder }}
+                            spacing={3}
+                            id={`opt-${index}`}
+                            value={String(index)}
+                            isDisabled={Boolean(progress)}
                           >
-                            <Radio id={`opt-${index}`} value={String(index)} colorScheme="purple" size="lg" isDisabled={Boolean(progress)}>
-                              <Text fontSize="sm" color="white" ml={1}>
-                                {option.name}
-                              </Text>
-                            </Radio>
-                          </Box>
+                            <Text as="span" fontSize="sm">{option.name}</Text>
+                          </Radio>
                         ))}
                       </VStack>
                     </RadioGroup>
                   )}
 
                   {unconfirmed || outcome?.error ? (
-                    <Text role="alert" fontSize="sm" color="orange.200">{unconfirmed || outcome.error}</Text>
+                    <Text role="alert" fontSize="sm" color="orange.800">{unconfirmed || outcome.error}</Text>
                   ) : (
-                    <Text fontSize="2xs" color="gray.400" textAlign="center">{BALLOT_PUBLIC_NOTE}</Text>
+                    <Text fontSize="sm" color="var(--commons-muted)" textAlign="center">{BALLOT_PUBLIC_NOTE}</Text>
                   )}
                   <Button
                     onClick={handleCast}
                     isDisabled={!voteValid || Boolean(progress) || Boolean(unconfirmed)}
+                    {...commonsPrimaryProps}
                     minH="48px"
-                    h="auto"
-                    whiteSpace="normal"
-                    bg={amethyst}
-                    color="white"
-                    _hover={{ bg: amethystBright }}
-                    _disabled={{ bg: 'rgba(148,115,220,0.28)', color: 'whiteAlpha.800', cursor: 'not-allowed', opacity: 1 }}
-                    fontWeight="700"
                   >
                     {progressMessage || (isWeighted && weightedUsed < 100
                       ? `Allocate ${100 - weightedUsed} more points to vote`
@@ -824,28 +723,28 @@ export function PollDetail({
                   </Button>
                   <VisuallyHidden role="status">{progressMessage}</VisuallyHidden>
                   {!voteValid && !isWeighted && (
-                    <Text fontSize="xs" color="gray.400" textAlign="center" mt={-1}>
+                    <Text fontSize="xs" color="var(--commons-muted)" textAlign="center" mt={-1}>
                       Choose an option to cast your vote
                     </Text>
                   )}
                 </VStack>
               )}
-              {!canVote && progressMessage && <Text role="status" fontSize="sm" color="gray.200">{progressMessage}</Text>}
+              {!canVote && progressMessage && <Text role="status" fontSize="sm" color="var(--commons-ink)">{progressMessage}</Text>}
               {!canVote && !hasVoted && (unconfirmed || outcome?.error) && (
-                <Text role="alert" fontSize="sm" color="orange.200">{unconfirmed || outcome.error}</Text>
+                <Text role="alert" fontSize="sm" color="orange.800">{unconfirmed || outcome.error}</Text>
               )}
 
               {/* g. Results zone (voted || closed) */}
-              {showResults && (
+              {showResults && !emptyTally && (
                 <VStack align="stretch" spacing={3}>
-                  <Text fontSize="sm" fontWeight="700" color="gray.200">
+                  <Text as="h3">
                     {awaitingCount ? 'Provisional results' : 'Results'}
                   </Text>
-                  {tallyNote && <Text fontSize="xs" color="gray.400">{tallyNote}</Text>}
                   <ResultBars
+                    tallyNote={tallyNote}
                     earlyCaption={
-                      poll.isOngoing && turnout.voted > 0 && turnout.voted < 3
-                        ? earlyResultCaption(turnout.voted, turnout.eligible)
+                      !windowClosed && turnout.voted > 0 && turnout.voted < 3
+                        ? earlyResultCaption(turnout.voted)
                         : null
                     }
                     options={poll.options}
@@ -854,39 +753,22 @@ export function PollDetail({
                     userIndexes={userIndexes}
                     userWeights={userWeights}
                     size="md"
+                    light
                   />
                 </VStack>
               )}
 
-              {/* h. Outcome banner (closed) */}
-              {closed && !awaitingCount && (
-                <OutcomeBanner poll={poll} />
-              )}
-
-              {/* i. Finalize zone (awaiting-count) */}
               {awaitingCount && onFinalize && (
-                <Box borderRadius="xl" p={4} position="relative" overflow="hidden" zIndex={1}>
-                  <GlassBack light />
-                  <VStack align="stretch" spacing={3}>
-                    <Text fontSize="sm" color="gray.100" lineHeight="1.6">
-                      {FINALIZE_EXPLAINER}
-                    </Text>
-                    <Button
-                      onClick={() => setConfirmingBallot(ballotKey)}
-                      isDisabled={finalizing}
-                      minH="48px"
-                      variant="outline"
-                      borderColor="rgba(242, 131, 107, 0.5)"
-                      color="#F6B3A0"
-                      _hover={{ bg: VOTE_PALETTE.coralSoft }}
-                      fontWeight="700"
-                    >
+                <div className={styles.section}>
+                  <div className={styles.count}>
+                    <p>{isBinding ? FINALIZE_EXPLAINER : 'Anyone can count the votes to record the result of this poll.'}</p>
+                    <Button {...commonsPrimaryProps} onClick={() => { setCountError(null); setConfirmingBallot(ballotKey); }} isDisabled={finalizing}>
                       {FINALIZE_VERB}
                     </Button>
-                  </VStack>
-                </Box>
+                  </div>
+                </div>
               )}
-            </VStack>
+            </div>
           )}
         </ModalBody>
       </ModalContent>
@@ -894,31 +776,36 @@ export function PollDetail({
       {/* Finalize confirm dialog */}
       <AlertDialog
         isOpen={confirmingCount}
+        scrollBehavior="inside"
         leastDestructiveRef={cancelRef}
+        closeOnEsc={!finalizing}
+        closeOnOverlayClick={!finalizing}
         onClose={() => setConfirmingBallot(null)}
         isCentered
       >
         <AlertDialogOverlay>
-          <AlertDialogContent bg="gray.800" color="white" borderRadius="2xl">
+          <AlertDialogContent {...commonsDialogProps}>
             <AlertDialogHeader fontSize="lg" fontWeight="800">
               {FINALIZE_CONFIRM_TITLE}
             </AlertDialogHeader>
-            <AlertDialogBody fontSize="sm" color="gray.200">
-              {FINALIZE_CONFIRM_BODY}
+            <AlertDialogBody fontSize="sm" color="var(--commons-ink)">
+              <Text fontWeight="600" mb={2}>{poll.title}</Text>
+              {isBinding ? FINALIZE_CONFIRM_BODY : 'Counting permanently records the result of this poll. This can’t be undone.'}
               {turnout.voted < (poll.quorum || 0) && (
-                <Text mt={2} color="#F6C177">{FINALIZE_SUBQUORUM}</Text>
+                <Text mt={2} color="orange.800">{FINALIZE_SUBQUORUM}</Text>
+              )}
+              {countError?.key === ballotKey && (
+                <Text mt={3} color="red.700" role="alert">{countError.message}</Text>
               )}
             </AlertDialogBody>
             <AlertDialogFooter>
-              <Button ref={cancelRef} onClick={() => setConfirmingBallot(null)} variant="outline" color="gray.200" borderColor="whiteAlpha.400" _hover={{ bg: 'whiteAlpha.100' }} isDisabled={finalizing}>
+              <Button ref={cancelRef} onClick={() => setConfirmingBallot(null)} variant="ghost" isDisabled={finalizing}>
                 Cancel
               </Button>
               <Button
                 onClick={handleFinalize}
                 ml={3}
-                bg={amethyst}
-                color="white"
-                _hover={{ bg: amethystBright }}
+                {...commonsPrimaryProps}
                 isLoading={finalizing}
                 loadingText="Counting…"
               >
@@ -935,38 +822,15 @@ export function PollDetail({
 /** h. Outcome banner — recorded winner + execution-status explanation. */
 function OutcomeBanner({ poll }) {
   const status = executionStatus(poll);
-  const headline = outcomeHeadline(poll);
+  const statusOnly = status.key === 'no_quorum' || status.key === 'unknown';
   return (
-    <Box borderRadius="xl" p={4} position="relative" overflow="hidden" zIndex={1}>
-      <GlassBack light />
-      <VStack align="stretch" spacing={2}>
-        <Text fontSize="sm" fontWeight="700" color={leaderText}>
-          {headline}
-        </Text>
-        <HStack spacing={2} align="center">
-          <Badge
-            colorScheme={status.colorScheme}
-            variant="subtle"
-            px={2}
-            py={0.5}
-            borderRadius="md"
-            textTransform="none"
-            fontSize="2xs"
-            fontWeight="700"
-          >
-            {status.label}
-          </Badge>
-          {status.canRetry && (
-            <Text fontSize="2xs" color="gray.400">
-              can be retried
-            </Text>
-          )}
-        </HStack>
-        <Text fontSize="xs" color="gray.200" lineHeight="1.5">
-          {status.explain}
-        </Text>
-      </VStack>
-    </Box>
+    <section className={styles.result} data-state={status.key}>
+      <div className={styles.resultTitle}>
+        <h3>{statusOnly ? status.label : outcomeHeadline(poll)}</h3>
+        {!statusOnly && <span>{status.label}{status.canRetry && ' · can be retried'}</span>}
+      </div>
+      <p>{status.explain}</p>
+    </section>
   );
 }
 

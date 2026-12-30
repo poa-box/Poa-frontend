@@ -128,7 +128,7 @@
 }
 .example { margin: 12px 0; }
 .example h3 { margin-top: 0; }
-.receipt { background: #231d32; border-radius: 16px; margin-top: 14px; }
+.receipt { margin-top: 12px; border-top: 1px solid var(--commons-line); }
 .prompt { margin-top: 14px; flex-wrap: wrap; }
 .prompt p { flex: 1 1 150px; }
 .prompt .action { min-height: 32px; }

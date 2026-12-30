@@ -12,28 +12,13 @@ import {
   Text,
   Grid,
   Avatar,
-  Badge,
 } from '@chakra-ui/react';
-import { glassLayerStyle } from '@/components/shared/glassStyles';
+import { commonsDialogProps } from '@/components/shared/commonsDialog';
 import CopyAddressButton from '@/components/profile/CopyAddressButton';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import UsernameLink from '@/components/common/UsernameLink';
 import { usePOContext } from '@/context/POContext';
-import { useIdentity } from '@/context/IdentityContext';
 import useIpfsImage from '@/hooks/useIpfsImage';
-
-const getMedalColor = (rank) => {
-  switch (rank) {
-    case 1:
-      return 'gold';
-    case 2:
-      return 'silver';
-    case 3:
-      return '#cd7f32';
-    default:
-      return null;
-  }
-};
 
 const getRankLabel = (rank) => {
   switch (rank) {
@@ -48,9 +33,8 @@ const getRankLabel = (rank) => {
   }
 };
 
-function LeaderboardUserModal({ isOpen, onClose, user, rank, roleNames = {} }) {
+function LeaderboardUserModal({ isOpen, onClose, user, rank, identity, roleNames = {} }) {
   const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
-  const identity = useIdentity(user?.address);
   // Same precedence as <UserIdentity>: the cross-chain identity wins only when
   // it resolved an avatar at all, otherwise this org's own leaderboard record
   // does. See UserIdentity for why a resolved record can legitimately be
@@ -60,73 +44,38 @@ function LeaderboardUserModal({ isOpen, onClose, user, rank, roleNames = {} }) {
 
   if (!user) return null;
 
-  const medalColor = getMedalColor(rank);
+  const username = identity?.username || user.name;
   const userRoles = (user.hatIds || [])
     .map((hatId) => roleNames[hatId])
     .filter(Boolean);
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="lg" isCentered>
-      <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent
-        bg="transparent"
-        borderRadius="2xl"
-        mx={4}
-        overflow="hidden"
-        position="relative"
-      >
-        <Box
-          style={{
-            ...glassLayerStyle,
-            backgroundColor: 'rgba(0, 0, 0, 0.85)',
-          }}
-        />
-
-        <ModalCloseButton color="white" zIndex={1} />
-
-        <ModalHeader pt={8} pb={4}>
-          <VStack spacing={4} align="center">
-            {/* Rank badge */}
-            <Badge
-              px={4}
-              py={1}
-              borderRadius="full"
-              bg="whiteAlpha.100"
-              textTransform="none"
-              color={medalColor || 'purple.300'}
-              border={`1px solid ${medalColor || 'rgba(148, 115, 220, 0.5)'}`}
-              fontSize="sm"
-              fontWeight="bold"
-            >
-              {getRankLabel(rank)}
-            </Badge>
-
-            {/* Avatar */}
-            <Avatar
-              size="xl"
-              name={user.name}
-              src={avatarSrc || undefined}
-              bg="purple.500"
-              border={`3px solid ${medalColor || 'purple.400'}`}
-            />
-
-            {/* Username */}
-            <UsernameLink
-              username={user.name}
-              hasUsername={user.hasUsername}
-              fontSize="2xl"
-              fontWeight="bold"
-              color="white"
-            />
-
-            {/* Address with copy */}
-            <CopyAddressButton address={user.address} showAddress />
-          </VStack>
+    <Modal isOpen={isOpen} onClose={onClose} size="md" isCentered scrollBehavior="inside">
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
+      <ModalContent {...commonsDialogProps} overflow="hidden">
+        <ModalHeader bg="#f1edff" pr={14} py={5}>
+          <HStack spacing={4}>
+            <Avatar size="lg" name={username} src={avatarSrc || undefined} color="white" bg="var(--commons-violet)" />
+            <Box minW={0}>
+              <Text fontFamily="body" fontWeight="600" fontSize="sm" letterSpacing="normal" color="var(--commons-violet)">
+                {getRankLabel(rank)}
+              </Text>
+              <UsernameLink username={username} hasUsername={!!identity?.username || user.hasUsername} fontSize="xl"
+                fontWeight="bold" color="var(--commons-ink)" hoverColor="var(--commons-link)" />
+            </Box>
+          </HStack>
         </ModalHeader>
-
-        <ModalBody pb={8}>
-          <VStack spacing={6}>
-            <Grid as="dl" templateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap={3} w="100%" color="white" overflowWrap="anywhere">
+        <ModalCloseButton />
+        <ModalBody py={5}>
+          <VStack spacing={4} align="stretch" fontSize="sm">
+            {userRoles.length > 0 && (
+              <Box pb={4} borderBottom="1px solid var(--commons-line)">
+                <Text as="h3" fontWeight="600" mb={1}>Roles</Text>
+                <Text color="var(--commons-muted)">{userRoles.join(', ')}</Text>
+              </Box>
+            )}
+            <Grid as="dl" templateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap={3}
+              sx={{ dt: { color: 'var(--commons-muted)' }, dd: { fontWeight: 600, fontVariantNumeric: 'tabular-nums' } }}>
               <Text as="dt">{tokenLabel} balance</Text>
               <Text as="dd" textAlign="right">{user.token}</Text>
               <Text as="dt">Tasks completed</Text>
@@ -135,30 +84,10 @@ function LeaderboardUserModal({ isOpen, onClose, user, rank, roleNames = {} }) {
               <Text as="dd" textAlign="right">{user.totalVotes}</Text>
             </Grid>
 
-            {/* Role badges */}
-            {userRoles.length > 0 && (
-              <VStack spacing={2} align="center" w="100%">
-                <Text fontSize="sm" color="gray.300">
-                  Roles
-                </Text>
-                <HStack flexWrap="wrap" justify="center" spacing={2}>
-                  {userRoles.map((roleName, idx) => (
-                    <Badge
-                      key={idx}
-                      colorScheme="purple"
-                      textTransform="none"
-                      whiteSpace="normal"
-                      overflowWrap="anywhere"
-                      borderRadius="full"
-                      px={3}
-                      py={1}
-                    >
-                      {roleName}
-                    </Badge>
-                  ))}
-                </HStack>
-              </VStack>
-            )}
+            <HStack justify="space-between" borderTop="1px solid var(--commons-line)" pt={3} flexWrap="wrap">
+              <Text color="var(--commons-muted)">Account address</Text>
+              <CopyAddressButton address={user.address} showAddress />
+            </HStack>
           </VStack>
         </ModalBody>
       </ModalContent>

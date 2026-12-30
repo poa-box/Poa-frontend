@@ -12,7 +12,6 @@ import {
   Tr,
   Th,
   Td,
-  Badge,
   Center,
 } from '@chakra-ui/react';
 import TreasuryDialog from '@/components/treasury/TreasuryDialog';
@@ -38,16 +37,16 @@ const StatCard = ({ label, value, subtext }) => (
   <Box
     minW={0}
     py={1}
-    fontVariantNumeric="tabular-nums"
+    sx={{ fontVariantNumeric: 'tabular-nums' }}
   >
-    <Text fontSize={value === 'Unavailable' ? 'sm' : { base: 'xl', md: '2xl' }} fontWeight="semibold" color="white">
+    <Text fontSize={value === 'Unavailable' ? 'sm' : { base: 'xl', md: '2xl' }} fontWeight="semibold" color="var(--commons-ink)">
       {value}
     </Text>
-    <Text fontSize="sm" color="gray.400">
+    <Text fontSize="sm" color="var(--commons-muted)">
       {label}
     </Text>
     {subtext && (
-      <Text fontSize="xs" color="gray.400" mt={1}>
+      <Text fontSize="xs" color="var(--commons-muted)" mt={1}>
         {subtext}
       </Text>
     )}
@@ -61,31 +60,31 @@ const CustomTooltip = ({ active, payload, label }) => {
 
   return (
     <Box
-      bg="rgba(33, 33, 33, 0.95)"
-      border="1px solid rgba(148, 115, 220, 0.5)"
+      bg="white"
+      border="1px solid var(--commons-line)"
       borderRadius="lg"
       p={3}
     >
-      <Text fontWeight="bold" color="white" mb={1}>{data?.fullDate || label}</Text>
+      <Text fontWeight="bold" color="var(--commons-ink)" mb={1}>{data?.fullDate || label}</Text>
       {data?.dailyMinted !== undefined && (
-        <Text color="green.300" fontSize="sm">
+        <Text color="green.700" fontSize="sm">
           Daily rewards: {data.dailyMinted.toLocaleString()}
         </Text>
       )}
       {data?.cumulative !== undefined && (
-        <Text color="purple.300" fontSize="sm">
+        <Text color="var(--commons-violet)" fontSize="sm">
           Cumulative rewards: {data.cumulative.toLocaleString()}
         </Text>
       )}
       {(data?.taskCount > 0 || data?.requestCount > 0) && (
         <VStack align="start" spacing={0} mt={1}>
           {data?.taskCount > 0 && (
-            <Text color="gray.400" fontSize="xs">
+            <Text color="var(--commons-muted)" fontSize="xs">
               {data.taskCount} task{data.taskCount > 1 ? 's' : ''}
             </Text>
           )}
           {data?.requestCount > 0 && (
-            <Text color="gray.400" fontSize="xs">
+            <Text color="var(--commons-muted)" fontSize="xs">
               {data.requestCount} request{data.requestCount > 1 ? 's' : ''}
             </Text>
           )}
@@ -292,11 +291,11 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
       <ModalBody py={5} px={{ base: 4, md: 6 }}>
         {requestsLoading ? (
           <Center py={8}>
-            <PulseLoader size="lg" color="purple.400" />
+            <PulseLoader size="lg" color="var(--commons-violet)" />
           </Center>
         ) : (
           <VStack spacing={6} align="stretch">
-            {!historyReady && <Text fontSize="sm" color="gray.400">Complete rewards history is unavailable. Recent records may still appear below.</Text>}
+            {!historyReady && <Text fontSize="sm" color="var(--commons-muted)">Complete rewards history is unavailable. Recent records may still appear below.</Text>}
             {/* Summary Stats */}
             <SimpleGrid columns={{ base: 2, md: 4 }} spacing={3}>
               <StatCard
@@ -321,90 +320,82 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
               />
             </SimpleGrid>
 
-            {/* Daily Activity Chart */}
+            {/* Stack on smaller screens so dates and amounts stay legible. */}
             {chartData.length > 0 && (
-              <Box>
-                <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
-                  Daily rewards
-                </Text>
-                <Box h="180px" bg="whiteAlpha.50" borderRadius="lg" p={2}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
-                      <XAxis
-                        dataKey="dateLabel"
-                        tick={{ fill: '#c3cbda', fontSize: 11 }}
-                        axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
-                        interval="preserveStartEnd"
-                      />
-                      <YAxis
-                        tick={{ fill: '#c3cbda', fontSize: 11 }}
-                        axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
-                        width={50}
-                      />
-                      <Tooltip content={<CustomTooltip />} />
-                      <Bar
-                        dataKey="dailyMinted"
-                        name="Daily rewards"
-                      maxBarSize={36}
-                      isAnimationActive={false}
-                        fill="rgba(72, 187, 120, 0.8)"
-                        radius={[2, 2, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+              <SimpleGrid columns={{ base: 1, md: 2 }} spacing={5}>
+                <Box minW={0}>
+                  <Text as="h3" fontFamily="var(--commons-heading)" fontSize="lg" fontWeight="600" mb={3}>
+                    Daily rewards
+                  </Text>
+                  <Box h="180px" pr={2}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--commons-line)" />
+                        <XAxis
+                          dataKey="dateLabel"
+                          tick={{ fill: 'var(--commons-muted)', fontSize: 11 }}
+                          axisLine={{ stroke: 'var(--commons-line)' }}
+                          interval="preserveStartEnd"
+                        />
+                        <YAxis
+                          tick={{ fill: 'var(--commons-muted)', fontSize: 11 }}
+                          axisLine={{ stroke: 'var(--commons-line)' }}
+                          width={50}
+                        />
+                        <Tooltip content={<CustomTooltip />} />
+                        <Bar
+                          dataKey="dailyMinted"
+                          name="Daily rewards"
+                          maxBarSize={36}
+                          isAnimationActive={false}
+                          fill="#13815e"
+                          radius={[2, 2, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </Box>
                 </Box>
-              </Box>
-            )}
-
-            {/* Cumulative rewards Chart */}
-            {chartData.length > 0 && (
-              <Box>
-                <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
-                  Cumulative rewards
-                </Text>
-                <Box h="180px" bg="whiteAlpha.50" borderRadius="lg" p={2}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData}>
-                      <defs>
-                        <linearGradient id="supplyGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="rgba(148, 115, 220, 0.8)" stopOpacity={0.8} />
-                          <stop offset="95%" stopColor="rgba(148, 115, 220, 0.1)" stopOpacity={0.1} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
-                      <XAxis
-                        dataKey="dateLabel"
-                        tick={{ fill: '#c3cbda', fontSize: 11 }}
-                        axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
-                        interval="preserveStartEnd"
-                      />
-                      <YAxis
-                        tick={{ fill: '#c3cbda', fontSize: 11 }}
-                        axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
-                        width={50}
-                      />
-                      <Tooltip content={<CustomTooltip />} />
-                      <Area
-                        type="monotone"
-                        dataKey="cumulative"
-                        name="Cumulative rewards"
-                        stroke="rgba(148, 115, 220, 1)"
-                        fill="#af8ef5"
-                      fillOpacity={0.18}
-                      dot={chartData.length === 1}
-                      isAnimationActive={false}
-                        strokeWidth={2}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                <Box minW={0}>
+                  <Text as="h3" fontFamily="var(--commons-heading)" fontSize="lg" fontWeight="600" mb={3}>
+                    Cumulative rewards
+                  </Text>
+                  <Box h="180px" pr={2}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--commons-line)" />
+                        <XAxis
+                          dataKey="dateLabel"
+                          tick={{ fill: 'var(--commons-muted)', fontSize: 11 }}
+                          axisLine={{ stroke: 'var(--commons-line)' }}
+                          interval="preserveStartEnd"
+                        />
+                        <YAxis
+                          tick={{ fill: 'var(--commons-muted)', fontSize: 11 }}
+                          axisLine={{ stroke: 'var(--commons-line)' }}
+                          width={50}
+                        />
+                        <Tooltip content={<CustomTooltip />} />
+                        <Area
+                          type="monotone"
+                          dataKey="cumulative"
+                          name="Cumulative rewards"
+                          stroke="var(--commons-violet)"
+                          fill="var(--commons-violet)"
+                          fillOpacity={0.18}
+                          dot={chartData.length === 1}
+                          isAnimationActive={false}
+                          strokeWidth={2}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </Box>
                 </Box>
-              </Box>
+              </SimpleGrid>
             )}
 
             {/* Reward details */}
             <Box>
-              <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
+              <Text as="h3" fontFamily="var(--commons-heading)" fontSize="lg" fontWeight="600" mb={3}>
                 Reward details
               </Text>
               <SimpleGrid columns={{ base: 1, sm: 2 }} spacingX={6} spacingY={1}>
@@ -414,10 +405,10 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
                   justify="space-between"
                   py={2}
                   borderBottomWidth="1px"
-                  borderColor="whiteAlpha.200"
+                  borderColor="var(--commons-line)"
                 >
-                  <Text fontSize="sm" color="gray.400">Monthly rate</Text>
-                  <Text fontWeight="bold" color={stats.inflationRate > 5 ? 'orange.300' : 'green.300'}>
+                  <Text fontSize="sm" color="var(--commons-muted)">Monthly rate</Text>
+                  <Text fontWeight="bold" color={stats.inflationRate > 5 ? 'orange.800' : 'green.700'}>
                     {historyReady ? `${stats.inflationRate.toFixed(2)}%` : 'Unavailable'}
                   </Text>
                 </HStack>
@@ -427,10 +418,10 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
                   justify="space-between"
                   py={2}
                   borderBottomWidth="1px"
-                  borderColor="whiteAlpha.200"
+                  borderColor="var(--commons-line)"
                 >
-                  <Text fontSize="sm" color="gray.400">30-day rewards</Text>
-                  <Text fontWeight="bold" color="purple.300">
+                  <Text fontSize="sm" color="var(--commons-muted)">30-day rewards</Text>
+                  <Text fontWeight="bold" color="var(--commons-violet)">
                     {historyReady ? formatTokenAmount(stats.monthlyMinted.toString(), 18, 0) : 'Unavailable'}
                   </Text>
                 </HStack>
@@ -440,10 +431,10 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
                   justify="space-between"
                   py={2}
                   borderBottomWidth="1px"
-                  borderColor="whiteAlpha.200"
+                  borderColor="var(--commons-line)"
                 >
-                  <Text fontSize="sm" color="gray.400">Avg payout</Text>
-                  <Text fontWeight="bold" color="white">
+                  <Text fontSize="sm" color="var(--commons-muted)">Avg payout</Text>
+                  <Text fontWeight="bold" color="var(--commons-ink)">
                     {historyReady ? formatTokenAmount(stats.avgPayout.toString(), 18, 0) : 'Unavailable'}
                   </Text>
                 </HStack>
@@ -453,10 +444,10 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
                   justify="space-between"
                   py={2}
                   borderBottomWidth="1px"
-                  borderColor="whiteAlpha.200"
+                  borderColor="var(--commons-line)"
                 >
-                  <Text fontSize="sm" color="gray.400">Avg Balance</Text>
-                  <Text fontWeight="bold" color="white">
+                  <Text fontSize="sm" color="var(--commons-muted)">Avg Balance</Text>
+                  <Text fontWeight="bold" color="var(--commons-ink)">
                     {holdersKnown && currentHolderBalanceRaw != null ? formatTokenAmount(stats.avgBalance.toString(), 18, 0) : 'Unavailable'}
                   </Text>
                 </HStack>
@@ -466,41 +457,36 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
             {/* Recent rewards Table */}
             {recentEvents.length > 0 && (
               <Box>
-                <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
+                <Text as="h3" fontFamily="var(--commons-heading)" fontSize="lg" fontWeight="600" mb={3}>
                   Recent rewards
                 </Text>
                 <Box overflowX="auto" tabIndex={0} role="region" aria-label="Recent rewards">
-                  <Table variant="simple" size="sm" minW="570px" overflowWrap="normal">
+                  <Table variant="simple" size="sm" minW="570px" overflowWrap="normal" sx={{ "th": { textTransform: "none", letterSpacing: "normal" }, "td": { fontVariantNumeric: "tabular-nums" } }}>
                     <Thead>
                       <Tr>
-                        <Th color="gray.400" borderColor="gray.600">Date (UTC)</Th>
-                        <Th color="gray.400" borderColor="gray.600">Source</Th>
-                        <Th color="gray.400" borderColor="gray.600">Type</Th>
-                        <Th color="gray.400" borderColor="gray.600">Recipient</Th>
-                        <Th color="gray.400" borderColor="gray.600" isNumeric>Amount</Th>
+                        <Th color="var(--commons-muted)" borderColor="var(--commons-line)">Date (UTC)</Th>
+                        <Th color="var(--commons-muted)" borderColor="var(--commons-line)">Source</Th>
+                        <Th color="var(--commons-muted)" borderColor="var(--commons-line)">Type</Th>
+                        <Th color="var(--commons-muted)" borderColor="var(--commons-line)">Recipient</Th>
+                        <Th color="var(--commons-muted)" borderColor="var(--commons-line)" isNumeric>Amount</Th>
                       </Tr>
                     </Thead>
                     <Tbody>
                       {recentEvents.map((event) => (
                         <Tr key={event.id}>
-                          <Td color="gray.300" fontSize="sm" borderColor="gray.700">
+                          <Td color="var(--commons-ink)" fontSize="sm" borderColor="var(--commons-line)">
                             {event.date}
                           </Td>
-                          <Td color="gray.300" fontSize="sm" borderColor="gray.700" maxW="200px" overflowWrap="anywhere">
+                          <Td color="var(--commons-ink)" fontSize="sm" borderColor="var(--commons-line)" maxW="200px" overflowWrap="anywhere">
                             {event.source}
                           </Td>
-                          <Td borderColor="gray.700">
-                            <Badge
-                              colorScheme={event.type === 'task' ? 'green' : 'blue'}
-                              fontSize="xs"
-                            >
-                              {event.type === 'task' ? 'Task' : 'Request'}
-                            </Badge>
+                          <Td borderColor="var(--commons-line)">
+                            {event.type === 'task' ? 'Task' : 'Request'}
                           </Td>
-                          <Td color="gray.300" fontSize="sm" borderColor="gray.700" fontFamily="mono">
+                          <Td color="var(--commons-ink)" fontSize="sm" borderColor="var(--commons-line)" fontFamily="mono">
                             {event.recipient}
                           </Td>
-                          <Td color="white" fontWeight="bold" borderColor="gray.700" isNumeric>
+                          <Td color="var(--commons-ink)" fontWeight="bold" borderColor="var(--commons-line)" isNumeric>
                             {event.amount}
                           </Td>
                         </Tr>
@@ -514,8 +500,8 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
             {/* Empty state */}
             {recentEvents.length === 0 && (
               <Box textAlign="center" py={6}>
-                <Text color="gray.400">{historyReady ? 'No rewards yet' : 'No recent rewards to display'}</Text>
-                <Text fontSize="sm" color="gray.400">
+                <Text color="var(--commons-muted)">{historyReady ? 'No rewards yet' : 'No recent rewards to display'}</Text>
+                <Text fontSize="sm" color="var(--commons-muted)">
                   Members earn {tokenLabel} through completed tasks and approved requests.
                 </Text>
               </Box>

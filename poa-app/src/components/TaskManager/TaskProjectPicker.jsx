@@ -1,3 +1,4 @@
+import { taskDialogProps, taskSecondaryProps } from '@/components/TaskManager/taskDialogStyles';
 import { useRef } from 'react';
 import {
   Button, Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalFooter,
@@ -51,9 +52,8 @@ export default function TaskProjectPicker({ eligible, hasUnknown, onSelectProjec
         isCentered
         scrollBehavior="inside"
       >
-        <ModalOverlay bg="blackAlpha.700" />
-        <ModalContent mx={4} maxW="24rem" bg="gray.900" color="white" border="1px solid"
-          borderColor="whiteAlpha.200" borderRadius="xl" boxShadow="dark-lg">
+        <ModalOverlay bg="blackAlpha.600" />
+        <ModalContent {...taskDialogProps} maxW="26rem">
           <ModalHeader fontSize="lg" pb={3}>Choose a project</ModalHeader>
           <ModalBody pt={0} pb={0}>
             <VStack align="stretch" spacing={1.5}>
@@ -67,12 +67,11 @@ export default function TaskProjectPicker({ eligible, hasUnknown, onSelectProjec
                   h="auto"
                   py={2}
                   px={3}
-                  bg="whiteAlpha.100"
-                  color="white"
-                  _hover={{ bg: 'whiteAlpha.200' }}
-                  _active={{ bg: 'whiteAlpha.300' }}
-                  _focusVisible={{ boxShadow: 'inset 0 0 0 2px var(--chakra-colors-purple-300)' }}
-                  rightIcon={<ChevronRightIcon color="purple.200" boxSize={5} />}
+                  {...taskSecondaryProps}
+                  bg="#f6f7fc"
+                  color="var(--commons-ink)"
+                  fontSize="sm"
+                  rightIcon={<ChevronRightIcon color="var(--commons-violet)" boxSize={5} />}
                 >
                   <Text as="span" whiteSpace="normal" overflowWrap="anywhere" minW={0} textAlign="left">
                     {project.name || project.title || project.id}
@@ -82,8 +81,7 @@ export default function TaskProjectPicker({ eligible, hasUnknown, onSelectProjec
             </VStack>
           </ModalBody>
           <ModalFooter py={3}>
-            <Button variant="ghost" minH="44px" color="whiteAlpha.900" onClick={chooser.onClose}
-              _hover={{ bg: 'whiteAlpha.200' }}>
+            <Button {...taskSecondaryProps} onClick={chooser.onClose}>
               Cancel
             </Button>
           </ModalFooter>

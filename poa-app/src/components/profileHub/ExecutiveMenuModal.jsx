@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import NextLink from 'next/link';
 import {
   Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalCloseButton,
-  Text, Box, HStack, Link, DarkMode,
+  Text, Box, HStack, Link,
 } from '@chakra-ui/react';
+import { commonsDialogProps } from '@/components/shared/commonsDialog';
 import { FiArrowRight, FiPlus } from 'react-icons/fi';
 import { PendingRequestsPanel } from '@/components/tokenRequest';
 import { useVoteCreateGate } from '@/hooks/useVoteCreateGate';
@@ -15,9 +16,9 @@ import { orgUrl } from '@/util/orgUrl';
 function RoleActions({ org }) {
   const { canCreateProposal } = useVoteCreateGate();
   return (
-    <Box borderTopWidth="1px" borderColor="whiteAlpha.200" pt={5} mt={5}>
+    <Box borderTopWidth="1px" borderColor="var(--commons-line)" pt={5} mt={5}>
       <Text as="h3" fontWeight="semibold" mb={2}>Roles</Text>
-      <HStack spacing={5} rowGap={2} flexWrap="wrap" color="purple.200" fontSize="sm" fontWeight="semibold">
+      <HStack spacing={5} rowGap={2} flexWrap="wrap" color="var(--commons-violet)" fontSize="sm" fontWeight="semibold">
         <Link as={NextLink} href={orgUrl(org, 'team')} display="inline-flex" alignItems="center" gap={1.5} minH={9}>
           View team &amp; roles <FiArrowRight aria-hidden />
         </Link>
@@ -40,18 +41,16 @@ export default function ExecutiveMenuModal({ isOpen, onClose, hasApproverRole, u
   if (!hasApproverRole || !isOpen) return null;
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="lg" isCentered scrollBehavior="inside">
-      <ModalOverlay bg="blackAlpha.700" />
-      <DarkMode>
-        <ModalContent bg="gray.900" color="white" borderRadius="2xl" mx={3} my={4} maxH="calc(100dvh - 2rem)" overflowWrap="anywhere">
-          <ModalHeader pr={12} borderBottomWidth="1px" borderColor="whiteAlpha.200">Approvals &amp; Roles</ModalHeader>
-          <ModalCloseButton />
-          <ModalBody py={5} px={{ base: 4, md: 6 }}>
-            <PendingRequestsPanel executeWithNotification={executeWithNotification}
-              review={review} setReview={setReview} />
-            <RoleActions org={userDAO} />
-          </ModalBody>
-        </ModalContent>
-      </DarkMode>
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
+      <ModalContent {...commonsDialogProps} overflow="hidden">
+        <ModalHeader pr={12} bg="#f1edff">Approvals &amp; Roles</ModalHeader>
+        <ModalCloseButton />
+        <ModalBody py={5} px={{ base: 4, md: 6 }}>
+          <PendingRequestsPanel executeWithNotification={executeWithNotification}
+            review={review} setReview={setReview} />
+          <RoleActions org={userDAO} />
+        </ModalBody>
+      </ModalContent>
     </Modal>
   );
 }

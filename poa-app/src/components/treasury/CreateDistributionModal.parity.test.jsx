@@ -98,6 +98,39 @@ describe('mounted funded treasury and distribution preparation', () => {
       preferred: TRANSFER_SOURCE.PAYMENT_MANAGER })).toMatchObject({ ok: true, source: 'paymentManager', finalizeIds: [] });
   });
 
+  it.each([[1, 'holder'], [2, 'holders']])('summarizes %i holders without implying a list is visible', async (count, noun) => {
+    f.preview = { organization: { id: ORG, users: Array.from({ length: count }, () => ({ participationTokenBalance: '1' })) } };
+    await render();
+    expect(host.container.textContent).toContain(count + ' ' + f.po.tokenLabel + ' ' + noun + '. Eligibility');
+    expect(f.propose).not.toHaveBeenCalled();
+  });
+
+  it('only estimates payouts for amounts that the deposits account can cover', async () => {
+    f.preview = { organization: { id: ORG, users: [
+      { address: USER, participationTokenBalance: '1' },
+      { address: address(2), participationTokenBalance: '2', account: { username: 'Sam' } },
+    ] } };
+    await render();
+    await fill();
+    expect(host.container.textContent).toContain('Largest estimated payout: 0.000006 TESTASSET (Sam)');
+    await host.change(host.nodes().find(node => node.tagName === 'INPUT'), '0.0000001');
+    expect(host.container.textContent).toContain('up to 6 decimal places');
+    expect(host.container.textContent).not.toContain('Largest estimated payout');
+    await host.change(host.nodes().find(node => node.tagName === 'INPUT'), '5');
+    expect(host.container.textContent).toContain('Exceeds the amount available for payouts');
+    expect(host.container.textContent).not.toContain('Largest estimated payout');
+    expect(f.propose).not.toHaveBeenCalled();
+  });
+
+  it('does not estimate payouts from a potentially truncated page of members', async () => {
+    f.preview = { organization: { id: ORG, users: Array.from({ length: 1000 }, () => ({ participationTokenBalance: '1' })) } };
+    await render();
+    await fill();
+    expect(host.container.textContent).not.toContain('Largest estimated payout');
+    expect(host.button('Create Proposal').disabled).toBe(false);
+    expect(f.propose).not.toHaveBeenCalled();
+  });
+
   it.each([[undefined, 'ALT', 'Shares'], [false, 'ALT', 'Shares'], [true, 'MiXeD', 'MiXeD'], [true, '', 'Shares'], [true, undefined, 'Shares']])(
     'prepares a distribution with no preview rows for flag %s and symbol %s', async (flag, symbol, label) => {
       f.po.tokenLabel = resolveTokenLabel({ useTokenSymbol: flag, symbol });

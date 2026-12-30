@@ -24,3 +24,17 @@ it('keeps an explicit known zero project override distinct from an unavailable g
   expect(html).toContain('No role permissions are currently granted');
   expect(html).not.toContain('Some current permissions are unavailable');
 });
+
+it('preserves small budgets and distinguishes zero limits from unavailable values', () => {
+  const token = '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
+  const budget = (cap, reward) => render({ cap, bountyCaps: [{ token, cap: reward }] });
+  const small = budget('10000000000000000', '1000');
+  expect(small).toContain('0.01 Shares');
+  expect(small).toContain('>0.001<');
+  const zero = budget('0', '0');
+  expect(zero).toContain('Unlimited');
+  expect(zero).toContain('Disabled');
+  const unavailable = budget('invalid', null);
+  expect(unavailable).not.toContain('Unlimited');
+  expect(unavailable).toContain('Unavailable');
+});

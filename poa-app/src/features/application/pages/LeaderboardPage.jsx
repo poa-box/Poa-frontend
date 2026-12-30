@@ -5,11 +5,10 @@ import {
   VStack,
   Text,
   Skeleton,
-  useDisclosure,
 } from '@chakra-ui/react';
 
+import { useIdentities } from '@/context/IdentityContext';
 import { usePOContext } from '@/context/POContext';
-import { useOrgTheme } from '@/hooks/useOrgTheme';
 import Navbar from '@/templateComponents/studentOrgDAO/NavBar';
 import LeaderboardCard from '@/components/leaderboard/LeaderboardCard';
 import LeaderboardUserModal from '@/components/leaderboard/LeaderboardUserModal';
@@ -19,25 +18,16 @@ import { useOrgGate } from '@/components/shared/OrgDeadEnd';
 const Leaderboard = () => {
   const orgGate = useOrgGate();
 
-  const { leaderboardDisplayData: data = [], roleNames, poContextLoading, loading, error } = usePOContext();
-  const { pageBackground, onBackground } = useOrgTheme();
-  const [selectedUser, setSelectedUser] = useState(null);
-  const [selectedRank, setSelectedRank] = useState(null);
+  const { leaderboardDisplayData: data = [], orgId, orgChainId, roleNames, poContextLoading, loading, error } = usePOContext();
+  const [selection, setSelection] = useState(null);
+  const handleUserClick = (user) => setSelection({ orgId, orgChainId, address: user.address });
+  // Keep rank, totals, and profile aligned with the refreshed list.
+  const selectedIndex = selection && selection.orgId === orgId && selection.orgChainId === orgChainId
+    ? data.findIndex(user => user.address === selection.address)
+    : -1;
+  const selectedUser = data[selectedIndex];
 
-  const { isOpen, onOpen, onClose } = useDisclosure();
-
-  const handleUserClick = (user, rank) => {
-    setSelectedUser(user);
-    setSelectedRank(rank);
-    onOpen();
-  };
-
-  const handleModalClose = () => {
-    onClose();
-    setSelectedUser(null);
-    setSelectedRank(null);
-  };
-
+  const identities = useIdentities(orgGate ? [] : data.map(user => user.address));
   const topThree = data.slice(0, 3);
   const remaining = data.slice(3);
 
@@ -47,38 +37,46 @@ const Leaderboard = () => {
     <>
       <Navbar />
       <Box
-        position="relative"
-        zIndex={0}
-        w="100%"
-        minH="100vh"
-        p={{ base: 4, md: 6 }}
-        background={pageBackground()}
+        as="main"
+        className="poa-commons"
+        minH="calc(100vh - var(--commons-nav-height, 65px))"
+        bg="white"
+        color="var(--commons-ink)"
+        px={{ base: 4, md: '4.6vw' }}
+        pt={{ base: 6, md: 8 }}
+        pb={12}
       >
-        <VStack spacing={4} align="center">
-          <Heading as="h1" size="lg" color={onBackground}>Leaderboard</Heading>
+        <VStack spacing={4} align="stretch" maxW="960px" mx="auto">
+          <Heading as="h1" fontFamily="var(--commons-heading)" letterSpacing="-.04em" fontSize="clamp(30px, 3vw, 44px)">
+            Leaderboard
+          </Heading>
           {error && (
-            <Text role="status" color={onBackground}>
+            <Text role="status" color="var(--commons-muted)">
               {data.length ? 'Could not refresh the leaderboard.' : 'Leaderboard unavailable. Refresh the page to try again.'}
             </Text>
           )}
           {!data.length && !error && (
             loading || poContextLoading ? (
-              <VStack role="status" aria-label="Loading contributors" w="100%" maxW="800px" spacing={3}>
-                {[1, 2, 3].map(rank => <Skeleton key={rank} w="100%" h="100px" borderRadius="lg" />)}
+              <VStack role="status" aria-label="Loading contributors" w="100%" spacing={2}>
+                {[1, 2, 3].map(rank => <Skeleton key={rank} w="100%" h="82px" borderRadius="lg" />)}
               </VStack>
             ) : (
-              <Text color={onBackground}>No contributors to show yet.</Text>
+              <Text color="var(--commons-muted)">No contributors to show yet.</Text>
             )
           )}
           <TopThreePodium
             users={topThree}
+            identities={identities}
             onUserClick={handleUserClick}
             hasMoreUsers={remaining.length > 0}
           />
           {remaining.length > 0 && (
-            <VStack w="100%" maxW="800px" spacing={2}>
+            <VStack w="100%" spacing={0}>
               {remaining.map((user, idx) => (
-                <LeaderboardCard key={user.id} user={user} rank={idx + 4} onClick={handleUserClick} />
+                <LeaderboardCard
+                  key={user.id} user={user} rank={idx + 4} onClick={handleUserClick}
+                  batchIdentity={identities.get(user.address?.toLowerCase())}
+                />
               ))}
             </VStack>
           )}
@@ -86,10 +84,11 @@ const Leaderboard = () => {
 
         {/* User Detail Modal */}
         <LeaderboardUserModal
-          isOpen={isOpen}
-          onClose={handleModalClose}
+          isOpen={!!selectedUser}
+          onClose={() => setSelection(null)}
           user={selectedUser}
-          rank={selectedRank}
+          rank={selectedIndex + 1}
+          identity={identities.get(selectedUser?.address?.toLowerCase())}
           roleNames={roleNames}
         />
       </Box>

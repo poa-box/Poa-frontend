@@ -97,7 +97,7 @@ export function useVoteActions(votingTypeSelected) {
         : notReady()),
       {
         pendingMessage: 'Counting the votes...',
-        successMessage: 'Result recorded on-chain!',
+        successMessage: 'Vote result recorded.',
         refreshEvent: RefreshEvent.PROPOSAL_COMPLETED,
       }
     );
@@ -117,7 +117,7 @@ export function useVoteActions(votingTypeSelected) {
       if (failure) {
         addNotification(
           describeExecutionFailure(failure.reason)
-            || 'The votes were counted, but the winning action failed to run on-chain.',
+            || 'The votes were counted, but the winning action failed.',
           'error'
         );
       }

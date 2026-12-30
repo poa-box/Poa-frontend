@@ -23,28 +23,24 @@ import {
   Text,
   Box,
   Alert,
-  AlertIcon,
-  Tooltip,
   Switch,
-  Checkbox,
-  Wrap,
-  WrapItem,
   IconButton,
-  Tag,
-  TagLabel,
   Badge,
-  Link,
   RadioGroup,
   Radio,
   Stack,
 } from "@chakra-ui/react";
-import { InfoOutlineIcon, AddIcon, CloseIcon } from "@chakra-ui/icons";
+import { AddIcon, CloseIcon } from "@chakra-ui/icons";
+import { FiArrowLeft } from 'react-icons/fi';
+import { BallotMark, BindingPrinciple, activeWeights, WeightBar } from '@/components/voting/HowWeDecide';
+import { commonsDialogProps, commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import SubjectRestrictionPicker from '@/components/accessV2/SubjectRestrictionPicker';
 import { useRoleNames } from '@/hooks/useRoleNames';
-import { subjectNamesLabel } from "@/lib/accessV2/subjectNames";
+import { voterGroupLabel } from '@/components/voting/votingDisplay';
 import { usePOContext } from "@/context/POContext";
 import { useProjectContext } from "@/context/ProjectContext";
-import { getNetworkByChainId } from "../../config/networks";
+import { getNetworkByChainId } from "@/config/networks";
 import { getBountyTokenOptions, getTokenByAddress } from "@/util/tokens";
 import { formatTokenAmount } from "@/util/formatToken";
 import { useOrgPotBalances } from "@/hooks/useOrgPotBalances";
@@ -64,12 +60,11 @@ import RoleConfigurator, { parseAutoTitle as parseRoleAutoTitle } from "./RoleCo
 import RoleForm from "@/components/accessV2/RoleForm";
 import { ROLE_FORM_KIND, roleOptionNames, resolveRoleForm, roleConfigToRoleForm, roleFormCopy } from "@/lib/accessV2/roleFormBatch";
 import RoleRemovalConfigurator from "./RoleRemovalConfigurator";
-import { createVoteModalStyles, createVoteSurfaceStyle } from "@/components/voting/create/modalStyles";
-import { inputStyles } from '@/components/shared/glassStyles';
+import { createVoteModalStyles } from "@/components/voting/create/modalStyles";
 import IntentGallery, { INTENT_OPTIONS } from "./create/IntentGallery";
 import DurationField from "./create/DurationField";
-import BallotReview, { BINDING_REVIEW_BADGE } from "./create/BallotReview";
-import useVoteDraft from "@/hooks/useVoteDraft";
+import BallotReview from "./create/BallotReview";
+import useVoteDraft, { resetVoteConfirmations } from "@/hooks/useVoteDraft";
 import {
   STEP_INTENT,
   STEP_CONFIG,
@@ -79,6 +74,7 @@ import {
   BINDING_TYPES,
   supportsVotingRestrictions,
   stepsForType,
+  proposalReads,
   resolveEntryStep,
   STEP_ERROR_KEYS,
 } from "./create/wizardSteps";
@@ -99,7 +95,7 @@ const shortAddress = (address) => {
   return /^0x[0-9a-fA-F]{40}$/.test(a) ? `${a.slice(0, 6)}…${a.slice(-4)}` : a;
 };
 
-// Per-step heading shown under "Create a vote". The config step's title depends
+// Heading for each wizard step. The config step’s title depends
 // on the intent, since "Choose the rule change" and "Set up the election" are
 // very different screens.
 const CONFIG_STEP_TITLES = {
@@ -114,13 +110,15 @@ function stepTitle(step, type, accessV2 = false) {
   // On a cut-over org the create-role screen also makes GROUPS, so the heading can't say "role".
   if (step === STEP_CONFIG && type === "createRole" && accessV2) return "Set up the role or group";
   if (step === STEP_CONFIG) return CONFIG_STEP_TITLES[type] || "Configure";
-  if (step === STEP_DETAILS) return "Vote details";
+  if (step === STEP_DETAILS) return type === 'normal' ? 'Poll details' : 'Proposal details';
   if (step === STEP_REVIEW) return "Review your ballot";
   return "";
 }
 
 const CreateVoteModal = ({
   isOpen,
+  step,
+  setStep,
   deepLinkedOpen = false,
   onClose,
   proposal,
@@ -143,6 +141,7 @@ const CreateVoteModal = ({
   roleNames = {},
   projectNames: projectNamesProp,
   votingClasses = [],
+  pollRoles,
   currentValues = null,
   leaderboardData = [],
   ongoingProposals = [],
@@ -154,17 +153,26 @@ const CreateVoteModal = ({
   // the sets can differ, so the gallery disables cards the user can't submit.
   canCreatePoll = true,
   canCreateProposal = true,
+  creatorGateLoading = false,
+  creatorGateReadFailed = false,
   // Access-v2 facts from VotingPage (the SAME object the proposal builders get). Null / disabled
   // on a legacy org, where every branch below falls through to the legacy rendering.
   accessV2 = null,
 }) => {
   const { allRoles, resolveSubjectName } = useRoleNames();
   const accessV2Enabled = Boolean(accessV2?.enabled);
-  const { orgChainId, taskManagerContractAddress } = usePOContext();
+  const { orgChainId, taskManagerContractAddress, participationTokenAddress, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   const { projectsData } = useProjectContext() || {};
   const orgNetwork = getNetworkByChainId(orgChainId);
   const nativeCurrencySymbol = orgNetwork?.nativeCurrency?.symbol || 'ETH';
 
+  // ---- Wizard step machine ----
+  // The gallery renders off `step`, NOT off `!proposal.type`. That is what makes
+  // a fresh open always land on "what do you want to do?" even though
+  // defaultProposal.type is still "normal" — and it keeps `type: ''` unreachable,
+  // so useProposalForm's empty-type branches (buildProposalData's trailing else,
+  // the validator switchboard, VotingPage's DD-vs-hybrid routing) stay dead.
+  const reads = proposalReads({ isOpen, type: proposal.type, authorityEnabled: accessV2Enabled, step });
   const isTransfer = proposal.type === 'transferFunds';
   const isBountyPool = isTransfer && proposal.transferDestination === TRANSFER_DESTINATION.BOUNTY_POOL;
 
@@ -214,7 +222,7 @@ const CreateVoteModal = ({
   // why). Read them live for the selected asset, work out which one can cover
   // the amount, and write the answer into the form so submit encodes exactly
   // what this screen showed.
-  const pots = useOrgPotBalances({ token: proposal.transferToken || '', decimals: transferDecimals, enabled: isOpen && isTransfer });
+  const pots = useOrgPotBalances({ token: proposal.transferToken || '', decimals: transferDecimals, enabled: reads.pots });
   const pmAvailability = useMemo(() => paymentManagerAvailability({
     evidence: pots.planningEvidence,
   }), [pots.planningEvidence]);
@@ -271,7 +279,7 @@ const CreateVoteModal = ({
   // the form. Only on a settled read: while balances load the answer is
   // "unknown", not "nothing", and a stale answer must not be written over it.
   useEffect(() => {
-    if (!isTransfer || !potsSettled) return;
+    if (!reads.pots || !potsSettled) return;
     const ok = sourceResolution.ok;
     const next = {
       transferSource: ok ? sourceResolution.source : '',
@@ -283,7 +291,7 @@ const CreateVoteModal = ({
       && JSON.stringify(proposal.transferFinalizeIds || []) === JSON.stringify(next.transferFinalizeIds);
     if (!same) handleSetterChange(next);
   }, [
-    isTransfer, potsSettled, sourceResolution, sourceLabelFor, handleSetterChange,
+    reads.pots, potsSettled, sourceResolution, sourceLabelFor, handleSetterChange,
     proposal.transferSource, proposal.transferSourceLabel, proposal.transferFinalizeIds,
   ]);
   const { currentStepDef, isActive: isTourActive } = useTour();
@@ -307,13 +315,11 @@ const CreateVoteModal = ({
   }, [projectNamesProp, projectsData]);
 
   // ---- Draft autosave ----
-  const draft = useVoteDraft({ isOpen, proposal });
+  const draft = useVoteDraft({ isOpen, proposal, deepLinkedOpen });
 
   // ---- Touched gating for inline errors ----
   // A pristine form must not open covered in red: error styling appears only
-  // after the member has interacted with (blurred/changed) that field. The
-  // Create button still gates on the FULL error set + names the first missing
-  // thing in its tooltip.
+  // after the member has interacted with (blurred/changed) that field. The footer still checks all errors.
   const [touched, setTouched] = useState({});
   useEffect(() => {
     if (isOpen) setTouched({});
@@ -322,20 +328,18 @@ const CreateVoteModal = ({
     setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   }, []);
 
-  // ---- Wizard step machine ----
-  // The gallery renders off `step`, NOT off `!proposal.type`. That is what makes
-  // a fresh open always land on "what do you want to do?" even though
-  // defaultProposal.type is still "normal" — and it keeps `type: ''` unreachable,
-  // so useProposalForm's empty-type branches (buildProposalData's trailing else,
-  // the validator switchboard, VotingPage's DD-vs-hybrid routing) stay dead.
-  const [step, setStep] = useState(STEP_INTENT);
   const bodyRef = useRef(null);
+  const headingRef = useRef(null);
   useEffect(() => {
-    if (bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, [step]);
+    if (!isOpen || !bodyRef.current) return;
+    bodyRef.current.scrollTop = 0;
+    // Preserve explicit autofocus (e.g. a payment deep link). Otherwise bring
+    // keyboard users to the start of each step, away from the submit button.
+    if (!bodyRef.current.contains(document.activeElement)) headingRef.current?.focus({ preventScroll: true });
+  }, [step, isOpen]);
   const electionLike = proposal.type === 'election' || proposal.type === 'removeRoleMembers';
   const planningSubject = proposal.type === 'election' ? proposal.electionRoleId : proposal.roleRemovalConfig?.subjectId;
-  const governancePlanning = useElectionPlanning({ enabled: isOpen && accessV2Enabled && electionLike,
+  const governancePlanning = useElectionPlanning({ enabled: reads.governance,
     subjectId: planningSubject,
     fallbackSubjectId: proposal.type === 'election' ? proposal.electionFallbackRoleId : undefined,
     candidates: proposal.type === 'election' ? (proposal.electionCandidates || []).map(row => row.address) : [],
@@ -382,7 +386,12 @@ const CreateVoteModal = ({
   // (VotingPage.handleProposeRuleChange batches restoreProposal + open in the
   // same tick) stops at details, a restored draft stops where it left off.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) { setStep(STEP_INTENT); return; }
+    // Closing keeps the form in memory. Resume the choices, but require a
+    // fresh confirmation for durable blocks even without restoring storage.
+    if (proposal.electionConfirmBans || proposal.roleRemovalConfig?.confirmBans) {
+      handleSetterChange(resetVoteConfirmations(proposal));
+    }
     // A deep link arrives with its config already satisfied and should land on
     // the step that payload reaches. Every other open starts at the gallery —
     // including reopening after abandoning a half-built vote, where resolving
@@ -403,7 +412,7 @@ const CreateVoteModal = ({
   // Clamp if the type changes out from under the current step.
   useEffect(() => {
     setStep((s) => (stepsForType(proposal.type).includes(s) ? s : STEP_INTENT));
-  }, [proposal.type]);
+  }, [proposal.type, setStep]);
 
   // ---- transferFunds prefill ----
   // The payout IS the decision, so once recipient + amount are valid the title
@@ -474,10 +483,8 @@ const CreateVoteModal = ({
     return (
       <Box>
         <Text
-          fontSize="xs"
-          color="gray.400"
-          textTransform="uppercase"
-          letterSpacing="wide"
+          fontSize="sm"
+          fontWeight={600}
           mb={2}
         >
           If removal wins
@@ -490,20 +497,20 @@ const CreateVoteModal = ({
               py={2}
               borderRadius="md"
               border="1px solid"
-              borderColor={member.ban ? 'orange.400' : 'whiteAlpha.200'}
-              bg={member.ban ? 'rgba(221, 107, 32, 0.12)' : 'whiteAlpha.50'}
+              borderColor={member.ban ? 'orange.400' : 'var(--commons-line)'}
+              bg={member.ban ? 'orange.50' : 'white'}
             >
               <HStack justify="space-between" align="center" spacing={3}>
                 <Box minW={0}>
-                  <Text fontSize="sm" color="white" fontWeight="600" noOfLines={1}>
+                  <Text fontSize="sm" color="var(--commons-ink)" fontWeight="600">
                     {removalMemberLabel(member)}
                   </Text>
                   {member.username && (
-                    <Text fontSize="2xs" color="gray.500" fontFamily="mono">
+                    <Text fontSize="2xs" color="var(--commons-muted)" fontFamily="mono">
                       {shortAddress(member.address)}
                     </Text>
                   )}
-                  <Text fontSize="xs" color="gray.300">
+                  <Text fontSize="xs" color="var(--commons-muted)">
                     Remove from {roleName}
                   </Text>
                 </Box>
@@ -692,11 +699,17 @@ const CreateVoteModal = ({
     () => ({ ...(transferCtx || {}), accessV2: { enabled: accessV2Enabled } }),
     [transferCtx, accessV2Enabled],
   );
-  const configError = useMemo(() => governanceError || computeConfigError(proposal, checkCtx), [governanceError, proposal, checkCtx]);
+  const configError = useMemo(() => {
+    // Planning cannot begin until a role is selected. Show the actionable
+    // prompt first in that case, while preserving both submission guards.
+    const fieldError = computeConfigError(proposal, checkCtx);
+    if (!planningSubject && fieldError) return fieldError;
+    return governanceError || fieldError;
+  }, [governanceError, proposal, checkCtx, planningSubject]);
 
   // Only complain about something the member can actually see. A blank title on
   // the details step must not disable Next on the config step, and the
-  // disabled-button tooltip can never name a field two screens away.
+  // footer can never name a field two screens away.
   //
   // `review` is the last gate, so it ORs in configError too: pressing "Create
   // vote" can never toast about a config problem the user would have to
@@ -729,19 +742,9 @@ const CreateVoteModal = ({
   // Gates leaving the current step (and, on the last step, submitting).
   const canSubmit = !firstError && (!electionLike || step !== STEP_REVIEW || reviewedGovernance?.choiceKey === choiceKey) && !isTourStep && typeAllowed && !roleFormMidFlow && !roleFormBlocked;
 
-  const whoCanVoteLabel = useMemo(() => {
-    // A payout is binding (Blended voting) but can still be restricted to roles,
-    // so the restriction wins the label when it is on.
-    if (isBinding && !proposal.isRestricted) return 'All members (Blended voting)';
-    if (!proposal.isRestricted) return 'All members';
-    // NEVER fall back to "All members" for a RESTRICTED poll: that is the inverse of the truth,
-    // shown at the exact moment the creator is confirming the restriction. The picker writes v2
-    // subject ids — including GROUP ids and v2-native role ids, neither of which is in the legacy
-    // Hats list — so names come from the v2-aware resolver, which ends at a short id label rather
-    // than at a lie. (An empty selection is a validation error, not "everyone".)
-    const label = subjectNamesLabel(proposal.restrictedHatIds, resolveSubjectName);
-    return label || 'No roles selected yet';
-  }, [isBinding, proposal.isRestricted, proposal.restrictedHatIds, resolveSubjectName]);
+  const whoCanVoteLabel = voterGroupLabel({
+    isBinding, restricted: proposal.isRestricted, subjectIds: proposal.restrictedHatIds, pollRoles, resolveSubjectName,
+  });
 
   // ---- Type selection via the intent gallery / change-chip ----
   const handleSelectIntent = useCallback((type) => {
@@ -749,16 +752,22 @@ const CreateVoteModal = ({
     // handleProposalTypeChange clears options / election fields / roleConfig.
     if (type !== proposal.type) handleProposalTypeChange({ target: { value: type } });
     setStep(CONFIG_TYPES.has(type) ? STEP_CONFIG : STEP_DETAILS);
-  }, [proposal.type, handleProposalTypeChange]);
+  }, [proposal.type, handleProposalTypeChange, setStep]);
 
   // Back to the gallery is now pure navigation. It used to synthesize an empty
   // select, which ran the full clear branch in handleProposalTypeChange and
   // destroyed everything the member had entered just for looking.
-  const handleChangeType = useCallback(() => setStep(STEP_INTENT), []);
+  const handleChangeType = useCallback(() => setStep(STEP_INTENT), [setStep]);
 
   const goBack = useCallback(() => {
     if (prevStep) setStep(prevStep);
-  }, [prevStep]);
+  }, [prevStep, setStep]);
+
+  const handleElectionChange = useCallback((updates) => {
+    // The current roster can also change via reconciliation, without a click.
+    handleSetterChange('electionRoleId' in updates || 'electionSelectedIncumbents' in updates
+      ? { ...updates, electionConfirmBans: false } : updates);
+  }, [handleSetterChange]);
 
   // ---- Restore draft on open ----
   const handleRestoreDraft = useCallback(() => {
@@ -788,12 +797,13 @@ const CreateVoteModal = ({
         // Persisted rows are only a snapshot. The configurator turns this back on after both live
         // queries settle and it has reconciled role name, membership, and ban requirements.
         liveReconciled: false,
+        confirmBans: false,
       };
     }
     draft.markRestored();
     handleSetterChange({ ...restored });
     setStep(resolveEntryStep(restored, { isComplete }));
-  }, [draft, handleSetterChange, accessV2Enabled]);
+  }, [draft, handleSetterChange, accessV2Enabled, setStep]);
 
   const handleStartFresh = useCallback(() => {
     draft.startFresh();
@@ -809,7 +819,7 @@ const CreateVoteModal = ({
       roleRemovalConfig: { ...defaultRoleRemovalConfig, members: [] },
     });
     setStep(STEP_INTENT);
-  }, [draft, handleProposalTypeChange, handleSetterChange]);
+  }, [draft, handleProposalTypeChange, handleSetterChange, setStep]);
 
   // ---- Submit ----
   const doSubmit = useCallback(async () => {
@@ -826,16 +836,16 @@ const CreateVoteModal = ({
       // that useProposalForm has already reset.
       setStep(STEP_INTENT);
     }
-  }, [handlePollCreated, draft, isTransfer, pots.planningEvidence, pots.refetch, transferDecimals, electionLike, proposal.type, reviewedGovernance, governancePlanning.refresh]);
+  }, [handlePollCreated, draft, isTransfer, pots.planningEvidence, pots.refetch, transferDecimals, electionLike, proposal.type, reviewedGovernance, governancePlanning.refresh, setStep]);
 
   const handleFooterPrimary = useCallback(() => {
-    if (isTourStep) return;
+    if (!canSubmit || loadingSubmit) return;
     if (nextStep) {
       setStep(nextStep);
       return;
     }
     doSubmit();
-  }, [isTourStep, nextStep, doSubmit]);
+  }, [canSubmit, loadingSubmit, nextStep, doSubmit, setStep]);
 
   const primaryLabel = isTourStep
     ? 'Demo only'
@@ -845,170 +855,143 @@ const CreateVoteModal = ({
         ? 'Next'
         : 'Create vote';
 
+  // Give disabled actions a reason that's available on touch devices as well.
+  const creatorStatus = creatorGateLoading ? 'Checking which votes you can start…'
+    : creatorGateReadFailed ? 'Couldn’t verify which votes you can start.' : '';
+  const disabledReason = isTourStep ? 'Finish the tour to start a vote.'
+    : !typeAllowed ? creatorStatus || 'Your roles don’t allow you to start this kind of vote.'
+      : roleFormBlocked || firstError;
+  // Only an unrestricted proposal uses the organization's current full
+  // electorate. Never imply that these weights are a personal ballot receipt.
+  const previewClasses = step === STEP_REVIEW && isBinding && !proposal.isRestricted
+    ? activeWeights(votingClasses, participationTokenAddress) : [];
+  const inGallery = step === STEP_INTENT;
+  const showPrimary = (!inGallery || isTourStep) && !roleFormMidFlow;
+  const inlineErrorShown = (step === STEP_DETAILS && Object.values(visibleErrors).includes(disabledReason))
+    || (roleFormMounted && roleFormBlocked === disabledReason);
+  const intentLabel = (accessV2Enabled && selectedIntent?.v2Title) || selectedIntent?.title;
+  const heading = inGallery ? 'Create a vote' : stepTitle(step, proposal.type, accessV2Enabled);
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={loadingSubmit ? () => {} : onClose}
       closeOnEsc={!loadingSubmit}
       closeOnOverlayClick={!loadingSubmit}
-      size={{ base: 'full', md: 'xl' }}
+      size={{ base: 'full', md: '2xl' }}
       isCentered
       scrollBehavior="inside"
       {...(isTourStep && { zIndex: 10001 })}
     >
-      <ModalOverlay bg={isTourStep ? "transparent" : "blackAlpha.800"} />
+      <ModalOverlay bg={isTourStep ? "transparent" : "blackAlpha.600"} />
       <ModalContent
-        sx={{ ...createVoteSurfaceStyle, ...createVoteModalStyles }}
-        color="gray.100"
-        borderRadius={{ base: 'none', md: 'xl' }}
-        position="relative"
-        boxShadow="dark-lg"
+        {...commonsDialogProps}
+        sx={{ ...commonsDialogProps.sx, ...createVoteModalStyles }}
+        borderRadius={{ base: 'none', md: '16px' }}
         mx={{ base: 0, md: 4 }}
-        my={{ base: 0, md: 16 }}
+        my={{ base: 0, md: 4 }}
         minH={0}
         h={{ base: "100dvh", md: "auto" }}
         overflow="hidden"
-        maxH={{ base: "100dvh", md: "min(85dvh, 900px)" }}
+        maxH={{ base: "100dvh", md: "min(calc(100dvh - 2rem), 900px)" }}
       >
-        <ModalHeader color="white" fontSize="xl" fontWeight="bold" flexShrink={0} pt="max(1.5rem, env(safe-area-inset-top))" pb={4} pr={12}>
-          Create a vote
-          {roleFormMounted ? (
-            <HStack justify="space-between" mt={1}>
-              <Text fontSize="sm" fontWeight="normal" color="gray.400">Set up a role or group</Text>
-              <Link fontSize="xs" fontWeight="normal" color="purple.200" onClick={handleChangeType}>Change vote type</Link>
-            </HStack>
-          ) : step !== STEP_INTENT && (
-            <Text fontSize="xs" fontWeight="medium" color="gray.400" mt={0.5} noOfLines={1}>
-              Step {stepIndex + 1} of {steps.length} · {stepTitle(step, proposal.type, accessV2Enabled)}
+        <ModalHeader
+          flexShrink={0} pt="max(1rem, env(safe-area-inset-top))" pb={inGallery ? 0 : 3}
+          pl={{ base: 4, md: 6 }} pr={14} bg={inGallery ? '#f0ebff' : 'white'}
+          borderBottom={inGallery ? 'none' : '1px solid var(--commons-line)'}
+        >
+          <HStack justify="space-between">
+            <Text as="h2" ref={headingRef} tabIndex={-1} fontSize={{ base: 'xl', md: '2xl' }} outline="none" pb={inGallery ? 4 : 0}>
+              {heading}
             </Text>
+            {inGallery ? (
+              <Box w="80px" alignSelf="end" mt={-1}><BallotMark className="" /></Box>
+            ) : !roleFormMounted && (
+              <Text fontFamily="body" fontSize="13px" letterSpacing="normal" fontWeight={600} color="var(--commons-violet)" flexShrink={0}>
+                Step {stepIndex + 1} of {steps.length}
+              </Text>
+            )}
+          </HStack>
+          {!inGallery && step !== STEP_REVIEW && (
+            <HStack spacing={3} justify="space-between" flexWrap="wrap" fontFamily="body" fontSize="sm" fontWeight={400} letterSpacing="normal" color="var(--commons-muted)">
+              {step !== STEP_CONFIG && <Text>{intentLabel}</Text>}
+              <Button variant="link" size="sm" minH="30px" color="var(--commons-link)" onClick={handleChangeType} isDisabled={loadingSubmit}>
+                Change vote type
+              </Button>
+            </HStack>
           )}
         </ModalHeader>
-        <ModalCloseButton top="max(0.75rem, env(safe-area-inset-top))" color="white" isDisabled={loadingSubmit} />
+        <ModalCloseButton top="max(0.75rem, env(safe-area-inset-top))" isDisabled={loadingSubmit} />
 
-        <ModalBody ref={bodyRef} overflowY="auto" overflowX="hidden" minH={0} pb={6} inert={loadingSubmit ? '' : undefined}>
-          <VStack spacing={6} align="stretch">
-            {/* Restore-draft prompt */}
+        <ModalBody ref={bodyRef} overflowY="auto" minH={0} px={{ base: 4, md: 6 }} py={4} inert={loadingSubmit ? '' : undefined}>
+          <VStack spacing={4} align="stretch">
             {draft.pendingDraft && (
-              <Alert status="info" borderRadius="md" bg="rgba(148, 115, 220, 0.15)" fontSize="sm">
-                <AlertIcon color="purple.300" />
-                <HStack justify="space-between" w="100%" flexWrap="wrap" spacing={2}>
-                  <Text color="gray.200">Restored your unsaved draft.</Text>
-                  <HStack spacing={3}>
-                    <Link color="purple.200" fontWeight="medium" onClick={handleRestoreDraft}>
-                      Restore
-                    </Link>
-                    <Link color="gray.400" onClick={handleStartFresh}>
-                      Start fresh?
-                    </Link>
-                  </HStack>
+              <Alert status="info" borderRadius="md" bg="#eef4fd" color="var(--commons-ink)" flexWrap="wrap" justifyContent="space-between" gap={2} fontSize="sm">
+                <Text>You have a saved draft.</Text>
+                <HStack spacing={3}>
+                  <Button variant="link" size="sm" color="var(--commons-link)" onClick={handleRestoreDraft}>Restore draft</Button>
+                  <Button variant="ghost" size="sm" color="var(--commons-muted)" onClick={handleStartFresh}>Start fresh</Button>
                 </HStack>
               </Alert>
             )}
 
-            {step === STEP_INTENT ? (
-              /* ---- Step 1: intent gallery ---- */
-              <Box>
-                <Text
-                  fontSize="xs"
-                  fontWeight="bold"
-                  color="purple.300"
-                  mb={3}
-                  textTransform="uppercase"
-                  letterSpacing="wide"
-                >
-                  What do you want to do?
-                </Text>
-                <IntentGallery
-                  onSelect={handleSelectIntent}
-                  // Tour demo never submits ("Demo only"), so keep every card
-                  // walkable there regardless of the viewer's creator hats.
-                  canCreatePoll={isTourActive || canCreatePoll}
-                  canCreateProposal={isTourActive || canCreateProposal}
-                  // On a cut-over org the create-role card also makes GROUPS, and says so.
-                  accessV2={accessV2Enabled}
-                />
-              </Box>
+            {inGallery ? (
+              <IntentGallery
+                onSelect={handleSelectIntent}
+                // Tour demo never submits ("Demo only"), so keep every card
+                // walkable there regardless of the viewer's creator hats.
+                canCreatePoll={isTourActive || canCreatePoll}
+                canCreateProposal={isTourActive || canCreateProposal}
+                creatorStatus={creatorStatus}
+                // On a cut-over org the create-role card also makes GROUPS, and says so.
+                accessV2={accessV2Enabled}
+              />
             ) : (
               <>
-                {/* Selected-type chip + change. Hidden on review, which carries
-                    its own BINDING/POLL badge. */}
-                {step !== STEP_REVIEW && !roleFormMounted && (
-                  <HStack justify="space-between" flexWrap="wrap" spacing={2}>
-                    <Tag size="md" colorScheme="purple" variant="subtle" borderRadius="full">
-                      <TagLabel>
-                        {(accessV2Enabled && selectedIntent?.v2Title)
-                          || selectedIntent?.title
-                          || proposal.type}
-                      </TagLabel>
-                    </Tag>
-                    <Link fontSize="sm" color="purple.200" onClick={handleChangeType}>
-                      change
-                    </Link>
-                  </HStack>
-                )}
-
-                {/* Binding-governance banner */}
-                {isBinding && step === STEP_REVIEW && (
-                  <Alert status="info" borderRadius="md" bg="rgba(66, 153, 225, 0.15)" fontSize="sm">
-                    <AlertIcon color="blue.300" />
-                    <Text color="gray.200">
-                      Binding vote · uses your org’s Blended-voting governance.
-                    </Text>
-                  </Alert>
-                )}
-
                 {/* ---- Review your ballot (final step, every type) ---- */}
                 {step === STEP_REVIEW && (
                   <BallotReview
                     proposal={proposal}
                     whoCanVoteLabel={whoCanVoteLabel}
                     symbol={transferSymbol}
-                    {...(isBinding ? { badge: BINDING_REVIEW_BADGE } : {})}
                     {...(reviewOptions ? { options: reviewOptions } : {})}
-                    {...(roleRemovalOutcome ? { outcome: roleRemovalOutcome } : {})}
-                  />
+                    outcome={roleRemovalOutcome}
+                  >
+                    {previewClasses.length > 0 && (
+                      <>
+                        <WeightBar classes={previewClasses} />
+                        <BindingPrinciple classes={previewClasses} tokenLabel={tokenLabel} />
+                      </>
+                    )}
+                  </BallotReview>
                 )}
 
-                {/* Vote Details Section */}
                 {step === STEP_DETAILS && (
-                <Box>
-                  <Text
-                    fontSize="xs"
-                    fontWeight="bold"
-                    color="purple.300"
-                    mb={3}
-                    textTransform="uppercase"
-                    letterSpacing="wide"
-                  >
-                    Vote Details
-                  </Text>
                   <VStack spacing={4} align="stretch">
                     <FormControl isInvalid={Boolean(visibleErrors.name)}>
-                      <FormLabel color="gray.200" fontSize="sm">
-                        Vote Title
+                      <FormLabel color="var(--commons-ink)" fontSize="sm">
+                        Vote title
                       </FormLabel>
                       <Input
-                        placeholder="Enter title"
+                        placeholder={proposal.type === 'normal' ? 'What question should members answer?' : 'What should members decide?'}
                         name="name"
                         value={proposal.name}
                         onChange={handleInputChange}
                         onBlur={() => markTouched('name')}
-                        {...inputStyles}
                       />
                       {visibleErrors.name && <FormErrorMessage>{visibleErrors.name}</FormErrorMessage>}
                     </FormControl>
 
                     <FormControl>
-                      <FormLabel color="gray.200" fontSize="sm">
+                      <FormLabel color="var(--commons-ink)" fontSize="sm">
                         Description
                       </FormLabel>
                       <Textarea
-                        placeholder="Enter description"
+                        placeholder="Add context for voters (optional)"
                         name="description"
                         value={proposal.description}
                         onChange={handleInputChange}
-                        h="120px"
-                        {...inputStyles}
+                        minH="78px" rows={3}
                       />
                     </FormControl>
 
@@ -1026,27 +1009,28 @@ const CreateVoteModal = ({
                         stay here beside the title rather than earning a screen
                         of their own. */}
                     {proposal.type === "normal" && (
-                      <FormControl isInvalid={Boolean(visibleErrors.options)}>
-                        <FormLabel color="gray.200" fontSize="sm">
-                          Voting Options
+                      <FormControl as="fieldset" isInvalid={Boolean(visibleErrors.options)}>
+                        <FormLabel as="legend">
+                          Ballot options
                         </FormLabel>
                         <VStack spacing={2} align="stretch">
                           {proposal.options.map((option, index) => (
                             <HStack key={index} spacing={2}>
                               <Input
+                                id={`vote-option-${index + 1}`}
+                                aria-label={`Option ${index + 1}`}
                                 placeholder={`Option ${index + 1}`}
                                 value={option}
                                 onChange={(e) => handleOptionChange(index, e.target.value)}
                                 onBlur={() => markTouched('options')}
-                                {...inputStyles}
                               />
                               <IconButton
-                                aria-label="Remove option"
+                                aria-label={`Remove option ${index + 1}`}
                                 icon={<CloseIcon boxSize={2.5} />}
                                 size="sm"
                                 variant="ghost"
-                                color="gray.400"
-                                _hover={{ color: "red.300", bg: "whiteAlpha.100" }}
+                                color="var(--commons-muted)"
+                                _hover={{ color: "red.700", bg: "red.50" }}
                                 onClick={() => removeOption(index)}
                                 isDisabled={proposal.options.length <= 2}
                               />
@@ -1056,12 +1040,12 @@ const CreateVoteModal = ({
                             leftIcon={<AddIcon boxSize={3} />}
                             size="sm"
                             variant="ghost"
-                            color="purple.300"
-                            _hover={{ bg: "whiteAlpha.100" }}
+                            color="var(--commons-link)"
+                            _hover={{ bg: "blue.50" }}
                             onClick={addOption}
                             alignSelf="flex-start"
                           >
-                            Add Option
+                            Add option
                           </Button>
                           {visibleErrors.options && (
                             <FormErrorMessage>{visibleErrors.options}</FormErrorMessage>
@@ -1070,23 +1054,22 @@ const CreateVoteModal = ({
                       </FormControl>
                     )}
                   </VStack>
-                </Box>
                 )}
 
                 {/* Vote Configuration Section — the type-specific decisions.
                     On its own screen, before the details, so the title and
                     description can arrive pre-filled from these answers. */}
                 {step === STEP_CONFIG && (
-                <Box>
                   <VStack spacing={4} align="stretch">
                     {proposal.type === "election" && (
                       <ElectionConfigurator
                         proposal={proposal}
-                        onChange={handleSetterChange}
+                        onChange={handleElectionChange}
                         allRoles={allRoles}
                         leaderboardData={leaderboardData}
                         resolveHolders={v2HolderResolver}
-                        holdersReady={accessV2Enabled ? v2HoldersReady && !governancePlanning.loading : undefined}
+                        holdersLoading={accessV2Enabled && Boolean(planningSubject) && governancePlanning.loading}
+                        holdersReady={accessV2Enabled ? v2HoldersReady && (!planningSubject || !governancePlanning.loading) : undefined}
                         removalPreflights={governancePlanning.evidence?.preflights.data || []}
                       />
                     )}
@@ -1100,7 +1083,7 @@ const CreateVoteModal = ({
                         value={proposal.roleFormV2}
                         onChange={handleRoleFormChange}
                         ctx={roleFormCtx}
-                        variant="dark"
+                        variant="light"
                         onStatus={setRoleFormStatus}
                         navigationTarget={roleNavigationTarget}
                         onBackToType={handleChangeType}
@@ -1132,11 +1115,12 @@ const CreateVoteModal = ({
                             from. Today members top it up from their own wallet
                             (/treasury → "Fund task rewards"); this lets the org's
                             treasury do it by vote. */}
-                        <FormControl>
-                          <FormLabel color="gray.200" fontSize="sm">
+                        <FormControl as="fieldset">
+                          <FormLabel as="legend">
                             Where does it go?
                           </FormLabel>
                           <RadioGroup
+                            aria-label="Payment destination"
                             value={proposal.transferDestination || TRANSFER_DESTINATION.ADDRESS}
                             onChange={(value) => handleSetterChange({
                               transferDestination: value,
@@ -1153,7 +1137,7 @@ const CreateVoteModal = ({
                                 colorScheme="purple"
                                 data-testid="transfer-destination-address"
                               >
-                                <Text fontSize="sm" color="gray.200">Someone's address</Text>
+                                <Text fontSize="sm" color="var(--commons-ink)">Someone's address</Text>
                               </Radio>
                               {taskManagerContractAddress && (
                                 <Radio
@@ -1161,30 +1145,29 @@ const CreateVoteModal = ({
                                   colorScheme="purple"
                                   data-testid="transfer-destination-bounty-pool"
                                 >
-                                  <Text fontSize="sm" color="gray.200">The task-reward pool</Text>
+                                  <Text fontSize="sm" color="var(--commons-ink)">The task-reward pool</Text>
                                 </Radio>
                               )}
                             </Stack>
                           </RadioGroup>
                           {isBountyPool && (
-                            <Text fontSize="xs" color="gray.400" mt={2}>
+                            <Text fontSize="xs" color="var(--commons-muted)" mt={2}>
                               It can only leave the pool as payment for a completed task.
                             </Text>
                           )}
                         </FormControl>
 
                         <FormControl>
-                          <FormLabel color="gray.200" fontSize="sm">
+                          <FormLabel color="var(--commons-ink)" fontSize="sm">
                             Asset
                           </FormLabel>
                           <Select
                             value={proposal.transferToken || ''}
                             onChange={(e) => handleSetterChange({ transferToken: e.target.value })}
                             data-testid="transfer-asset"
-                            {...inputStyles}
                           >
                             {transferAssetOptions.map((asset) => (
-                              <option key={asset.address || 'native'} value={asset.address} style={{ background: '#1a1a2e' }}>
+                              <option key={asset.address || 'native'} value={asset.address}>
                                 {asset.label}
                               </option>
                             ))}
@@ -1193,26 +1176,26 @@ const CreateVoteModal = ({
 
                         {isBountyPool ? (
                           <Box
-                            bg="whiteAlpha.50"
+                            bg="#f7f8fb"
                             borderRadius="md"
                             p={3}
-                            border="1px solid rgba(148, 115, 220, 0.3)"
+                            border="1px solid var(--commons-line)"
                             data-testid="transfer-bounty-pool-recipient"
                           >
-                            <Text fontSize="xs" color="gray.400" textTransform="uppercase" letterSpacing="wide" mb={1}>
+                            <Text fontSize="xs" color="var(--commons-muted)" fontWeight="600" mb={1}>
                               Recipient
                             </Text>
-                            <Text fontSize="sm" color="white">
+                            <Text fontSize="sm" color="var(--commons-ink)">
                               The {BOUNTY_POOL_LABEL}{' '}
-                              <Text as="span" fontFamily="mono" color="gray.400">
+                              <Text as="span" fontFamily="mono" color="var(--commons-muted)">
                                 {shortAddress(taskManagerContractAddress)}
                               </Text>
                             </Text>
                           </Box>
                         ) : (
                           <FormControl isInvalid={Boolean(visibleErrors.transferAddress)}>
-                            <FormLabel color="gray.200" fontSize="sm">
-                              Recipient Address
+                            <FormLabel color="var(--commons-ink)" fontSize="sm">
+                              Recipient address
                             </FormLabel>
                             <Input
                               placeholder="0x..."
@@ -1220,7 +1203,6 @@ const CreateVoteModal = ({
                               onChange={handleTransferAddressChange}
                               onBlur={() => markTouched('transferAddress')}
                               data-testid="transfer-recipient"
-                              {...inputStyles}
                             />
                             {visibleErrors.transferAddress && (
                               <FormErrorMessage>{visibleErrors.transferAddress}</FormErrorMessage>
@@ -1229,7 +1211,7 @@ const CreateVoteModal = ({
                         )}
 
                         <FormControl isInvalid={Boolean(visibleErrors.transferAmount)}>
-                          <FormLabel color="gray.200" fontSize="sm">
+                          <FormLabel color="var(--commons-ink)" fontSize="sm">
                             Amount ({transferSymbol})
                           </FormLabel>
                           <Input
@@ -1244,14 +1226,13 @@ const CreateVoteModal = ({
                             // but the amount decided — put the cursor in it.
                             autoFocus={deepLinkedOpen && isBountyPool}
                             data-testid="transfer-amount"
-                            {...inputStyles}
                           />
                           {visibleErrors.transferAmount ? (
                             <FormErrorMessage>{visibleErrors.transferAmount}</FormErrorMessage>
                           ) : (
-                            <Text fontSize="xs" color="gray.400" mt={1}>
+                            <Text fontSize="xs" color="var(--commons-muted)" mt={1}>
                               {potsSettled
-                                ? `One pot funds each payout: up to ${fmtPot(transferAvailableWei)} ${transferSymbol} per vote. Members vote Yes or No.`
+                                ? `Up to ${fmtPot(transferAvailableWei)} ${transferSymbol} per vote from a single source. Members vote Yes or No.`
                                 : pots.error
                                   ? "Couldn't read what the group holds — try again in a moment."
                                   : "Checking what the group holds…"}
@@ -1263,25 +1244,25 @@ const CreateVoteModal = ({
                             "the treasury" is the payout account; the group's
                             wallet is what a passed vote spends directly. */}
                         <Box
-                          bg="whiteAlpha.50"
+                          bg="#f7f8fb"
                           borderRadius="md"
                           p={3}
-                          border="1px solid rgba(148, 115, 220, 0.3)"
+                          border="1px solid var(--commons-line)"
                           data-testid="transfer-pots"
                         >
-                          <Text fontSize="xs" color="gray.400" textTransform="uppercase" letterSpacing="wide" mb={2}>
-                            What the group holds in{' '}
+                          <Text fontSize="xs" color="var(--commons-muted)" fontWeight="600" mb={2}>
+                            Balances in{' '}
                             <Text as="span" textTransform="none">{transferSymbol}</Text>
                           </Text>
                           <VStack align="stretch" spacing={1}>
                             <HStack justify="space-between">
-                              <Text fontSize="sm" color="gray.300">
-                                Spendable in the treasury <Text as="span" color="gray.500">· can pay</Text>
+                              <Text fontSize="sm" color="var(--commons-muted)">
+                                Treasury <Text as="span" color="var(--commons-muted)">· can pay</Text>
                               </Text>
-                              <Text fontSize="sm" color="white" fontFamily="mono">
+                              <Text fontSize="sm" color="var(--commons-ink)" fontFamily="mono">
                                 {potsSettled ? fmtPot(pmAvailability.spendable) : '…'}
                                 {potsSettled && BigInt(pmAvailability.releasable || '0') > 0n && (
-                                  <Text as="span" color="gray.400"> (+{fmtPot(pmAvailability.releasable)} in fully-claimed payout rounds)</Text>
+                                  <Text as="span" color="var(--commons-muted)"> (+{fmtPot(pmAvailability.releasable)} in fully-claimed payout rounds)</Text>
                                 )}
                               </Text>
                             </HStack>
@@ -1290,31 +1271,31 @@ const CreateVoteModal = ({
                                 it holds something. */}
                             {potsSettled && BigInt(pots.executor || '0') > 0n && (
                               <HStack justify="space-between">
-                                <Text fontSize="sm" color="gray.300">
-                                  Group's wallet <Text as="span" color="gray.500">· can pay</Text>
+                                <Text fontSize="sm" color="var(--commons-muted)">
+                                  Group's wallet <Text as="span" color="var(--commons-muted)">· can pay</Text>
                                 </Text>
-                                <Text fontSize="sm" color="white" fontFamily="mono">{fmtPot(pots.executor)}</Text>
+                                <Text fontSize="sm" color="var(--commons-ink)" fontFamily="mono">{fmtPot(pots.executor)}</Text>
                               </HStack>
                             )}
                             {isBountyPool && (
                               <HStack justify="space-between">
-                                <Text fontSize="sm" color="gray.300">
-                                  Task-reward pool <Text as="span" color="gray.500">· receiving</Text>
+                                <Text fontSize="sm" color="var(--commons-muted)">
+                                  Task-reward pool <Text as="span" color="var(--commons-muted)">· receiving</Text>
                                 </Text>
-                                <Text fontSize="sm" color="white" fontFamily="mono">{potsSettled ? fmtPot(pots.bountyPool) : '…'}</Text>
+                                <Text fontSize="sm" color="var(--commons-ink)" fontFamily="mono">{potsSettled ? fmtPot(pots.bountyPool) : '…'}</Text>
                               </HStack>
                             )}
                           </VStack>
                           {potsSettled && transferAmountWei !== null && transferAmountWei > 0n && (
                             <Text
                               fontSize="xs"
-                              color={sourceResolution.ok ? 'green.300' : '#F6C177'}
+                              color={sourceResolution.ok ? 'green.700' : 'orange.800'}
                               mt={2}
                               data-testid="transfer-source"
                             >
                               {sourceResolution.ok
                                 ? `Paid from ${proposal.transferSourceLabel || sourceLabelFor(sourceResolution.source, sourceResolution.finalizeIds)}`
-                                : 'Exceeds any single pot — lower the amount or deposit to the treasury first.'}
+                                : 'No single source can cover this amount. Lower it or deposit funds first.'}
                             </Text>
                           )}
                         </Box>
@@ -1335,131 +1316,91 @@ const CreateVoteModal = ({
                       />
                     )}
                   </VStack>
-                </Box>
                 )}
 
-                {/* Voting Restrictions — only for direct-democracy types */}
+                {/* Polls and payments both support a restricted electorate. */}
                 {step === STEP_DETAILS && supportsVotingRestrictions(proposal.type) && (
-                  <Box>
-                    <Text
-                      fontSize="xs"
-                      fontWeight="bold"
-                      color="purple.300"
-                      mb={3}
-                      textTransform="uppercase"
-                      letterSpacing="wide"
-                    >
-                      Voting Restrictions
-                    </Text>
-                    <VStack spacing={4} align="stretch">
-                      <FormControl display="flex" alignItems="center">
-                        <HStack flex="1">
-                          <FormLabel htmlFor="restricted-voting" mb="0" color="gray.200" fontSize="sm">
-                            Restrict who can vote
-                          </FormLabel>
-                          <Tooltip
-                            label="Limit voting to specific roles instead of all members"
-                            placement="top"
-                            hasArrow
-                            bg="gray.700"
-                          >
-                            <InfoOutlineIcon boxSize={3} color="gray.400" cursor="help" />
-                          </Tooltip>
-                        </HStack>
-                        <Switch
-                          id="restricted-voting"
-                          isChecked={proposal.isRestricted}
-                          onChange={(e) => { markTouched('restrictedHatIds'); handleRestrictedToggle(e.target.checked); }}
-                          colorScheme="purple"
-                        />
-                      </FormControl>
+                  <VStack spacing={3} align="stretch" borderTop="1px solid var(--commons-line)" pt={3}>
+                    <FormControl display="flex" alignItems="center" justifyContent="space-between">
+                      <FormLabel htmlFor="restricted-voting" fontSize="sm" cursor="pointer">
+                        Restrict who can vote
+                      </FormLabel>
+                      <Switch
+                        id="restricted-voting"
+                        isChecked={proposal.isRestricted}
+                        onChange={(e) => { markTouched('restrictedHatIds'); handleRestrictedToggle(e.target.checked); }}
+                        colorScheme="purple"
+                      />
+                    </FormControl>
 
-                      {proposal.isRestricted && (
-                        <FormControl data-testid="vote-restrictions">
-                          <Box
-                            p={4}
-                            bg="whiteAlpha.50"
-                            borderRadius="md"
-                            border="1px solid rgba(148, 115, 220, 0.3)"
-                          >
-                            <Text fontSize="sm" color="gray.300" fontWeight="medium" mb={3}>
-                              Select which roles can vote:
-                            </Text>
-                            {/* On a v2 org this offers GROUPS as single selections
-                                ("Only Executives" = one id that stays correct as roles move in and
-                                out of the group). On a legacy org it renders exactly the role
-                                checkboxes this block always did. */}
-                            <SubjectRestrictionPicker
-                              legacyRoles={allRoles}
-                              selected={proposal.restrictedHatIds}
-                              onToggle={toggleRestrictedRole}
-                            />
-                            {visibleErrors.restrictedHatIds && (
-                              <Text role="alert" color="rose.200" fontSize="sm" mt={2}>{visibleErrors.restrictedHatIds}</Text>
-                            )}
-                          </Box>
-                        </FormControl>
-                      )}
-                    </VStack>
-                  </Box>
+                    {proposal.isRestricted && (
+                      <FormControl data-testid="vote-restrictions">
+                        <Box
+                          p={4}
+                          bg="#f7f8fb"
+                          borderRadius="md"
+                          border="1px solid var(--commons-line)"
+                        >
+                          <Text fontSize="sm" color="var(--commons-muted)" fontWeight="medium" mb={3}>
+                            {accessV2Enabled ? 'Choose roles or groups that can vote' : 'Choose roles that can vote'}
+                          </Text>
+                          {/* On a v2 org this offers GROUPS as single selections
+                              ("Only Executives" = one id that stays correct as roles move in and
+                              out of the group). On a legacy org it renders exactly the role
+                              checkboxes this block always did. */}
+                          <SubjectRestrictionPicker
+                            legacyRoles={allRoles}
+                            selected={proposal.restrictedHatIds}
+                            onToggle={toggleRestrictedRole}
+                          />
+                          {visibleErrors.restrictedHatIds && (
+                            <Text role="alert" color="red.700" fontSize="sm" mt={2}>{visibleErrors.restrictedHatIds}</Text>
+                          )}
+                        </Box>
+                      </FormControl>
+                    )}
+                  </VStack>
                 )}
               </>
             )}
           </VStack>
         </ModalBody>
 
-        <ModalFooter pb="max(1rem, env(safe-area-inset-bottom))" flexShrink={0} borderTop="1px solid" borderColor="whiteAlpha.200" pt={4}>
-          <HStack spacing={3} w="100%" justify="flex-end">
-            {roleFormMounted && <Box ref={setRoleNavigationTarget} flex="1" minW={0} />}
-            {!roleFormMounted && (prevStep ? (
+        <ModalFooter
+          py={3} pb="max(0.75rem, env(safe-area-inset-bottom))" px={{ base: 4, md: 6 }}
+          flexShrink={0} borderTop="1px solid var(--commons-line)" flexDirection="column" alignItems="stretch"
+        >
+          <HStack flexWrap="wrap" columnGap={3} rowGap={1} spacing={0} justify={prevStep ? 'space-between' : 'flex-end'}>
+            {roleFormMounted ? <Box ref={setRoleNavigationTarget} flex="1" minW={0} /> : (
               <Button
                 variant="ghost"
-                onClick={goBack}
+                onClick={prevStep ? goBack : onClose}
                 isDisabled={loadingSubmit}
-                color="gray.400"
-                _hover={{ bg: "whiteAlpha.100", color: "white" }}
+                leftIcon={prevStep ? <FiArrowLeft /> : undefined}
+                color="var(--commons-muted)"
+                _hover={{ bg: '#f4f5f8', color: 'var(--commons-ink)' }}
               >
-                Back
+                {prevStep ? 'Back' : 'Cancel'}
               </Button>
-            ) : (
+            )}
+            {showPrimary && disabledReason && !inlineErrorShown && (
+              <Text role="status" color="var(--commons-muted)" fontSize="13px"
+                flex={{ base: '1 0 100%', md: '1 1 160px' }} order={{ base: -1, md: 0 }}
+                textAlign={{ base: 'left', md: 'right' }} overflowY="auto" maxH="15dvh">
+                {disabledReason}
+              </Text>
+            )}
+            {showPrimary && (
               <Button
-                variant="ghost"
-                onClick={onClose}
-                isDisabled={loadingSubmit}
-                color="gray.400"
-                _hover={{ bg: "whiteAlpha.100", color: "white" }}
+                {...commonsPrimaryProps}
+                flexShrink={0}
+                onClick={handleFooterPrimary}
+                isLoading={loadingSubmit}
+                loadingText="Creating…"
+                isDisabled={!canSubmit}
               >
-                Cancel
+                {primaryLabel}
               </Button>
-            ))}
-            {/* No primary while the intent gallery is open — a grayed CTA next
-                to "what do you want to do?" reads broken, not disabled. The
-                tour is the exception: its disabled "Demo only" button is the
-                affordance the create-vote-preview step points at. */}
-            {(step !== STEP_INTENT || isTourStep) && !roleFormMidFlow && (
-              <Tooltip
-                label={isTourStep
-                  ? "Demo only — finish the tour to create a real proposal"
-                  : !typeAllowed
-                    ? "Your roles can't submit this kind of vote. Ask an admin to grant you a vote-creator role."
-                    : roleFormBlocked || firstError || ''}
-                isDisabled={!isTourStep && typeAllowed && !firstError && !roleFormBlocked}
-                hasArrow
-                placement="top"
-              >
-                {/* span wrapper so the tooltip still shows on a disabled button */}
-                <Box>
-                  <Button
-                    colorScheme="purple"
-                    onClick={handleFooterPrimary}
-                    isLoading={loadingSubmit}
-                    loadingText="Creating..."
-                    isDisabled={!canSubmit}
-                  >
-                    {primaryLabel}
-                  </Button>
-                </Box>
-              </Tooltip>
             )}
           </HStack>
         </ModalFooter>

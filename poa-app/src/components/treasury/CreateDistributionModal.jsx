@@ -3,11 +3,10 @@ import {
   ModalBody, ModalFooter, VStack, HStack, Text, Button, Select, Input,
   InputGroup, InputRightElement, Box, Alert, AlertIcon,
 } from '@chakra-ui/react';
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import TreasuryDialog from '@/components/treasury/TreasuryDialog';
 import PulseLoader from "@/components/shared/PulseLoader";
 import { FiCheck } from 'react-icons/fi';
-import { BigNumber } from '@ethersproject/bignumber';
-import { parseUnits } from '@ethersproject/units';
 import { useWeb3 } from '@/hooks/useWeb3Services';
 
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
@@ -15,12 +14,12 @@ import { useAuth } from '@/context/authState';
 import { usePOContext } from '@/context/POContext';
 import { useIPFScontext } from '@/context/ipfsContext';
 import { getBountyTokenOptions } from '@/util/tokens';
-import { formatTokenAmount } from '@/util/formatToken';
+import { formatExactAmount } from '@/util/formatToken';
 import { createPublicClientForChain } from '@/services/web3/utils/publicChainClient';
 import { buildDistributionClaimsDocument, distributionClaimsDiscoveryMarker } from '@poa-box/core/metadata/distribution';
 import { encodeIntent } from '@poa-box/core/tx/intent';
 import { PaymentManagerAbi } from '@poa-box/core/abis/PaymentManager';
-import { parseDecimalAmountToRaw } from '@poa-box/core/amounts';
+import { parseDecimalAmountToRaw, requireRawUint } from '@poa-box/core/amounts';
 import { getNetworkByChainId } from '@/config/networks';
 import { useOrgPotBalances } from '@/hooks/useOrgPotBalances';
 import { paymentManagerAvailability } from '@/lib/voting/treasuryBatches';
@@ -32,12 +31,7 @@ const FETCH_PT_HOLDERS = gql`
   query FetchPTHolders($orgId: Bytes!) {
     organization(id: $orgId) {
       id
-      participationToken {
-        id
-        totalSupply
-      }
       users(first: 1000, where: { membershipStatus: Active }) {
-        address
         participationTokenBalance
         account {
           username
@@ -90,15 +84,28 @@ const CreateDistributionModal = ({
     client: orgClient,
   });
 
-  const holders = useMemo(() => {
-    if (holderData?.organization?.id?.toLowerCase() !== orgId?.toLowerCase() || !holderData?.organization?.users) return [];
-    return holderData.organization.users
-      .filter(u => u.participationTokenBalance && u.participationTokenBalance !== '0')
-      .map(u => ({
-        address: u.address,
-        balance: u.participationTokenBalance,
-        username: u.account?.username || null,
-      }));
+  // Summarize once per result, not on every amount or duration edit. A full
+  // page may omit members, so defer the estimate to the verified snapshot.
+  const preview = useMemo(() => {
+    const org = holderData?.organization;
+    if (!orgId || org?.id?.toLowerCase() !== orgId.toLowerCase() || !org.users?.length || org.users.length >= 1000) return null;
+    let count = 0;
+    let total = 0n;
+    let largest = 0n;
+    let username;
+    try {
+      for (const user of org.users) {
+        const balance = BigInt(requireRawUint(user.participationTokenBalance));
+        if (!balance) continue;
+        count++;
+        total += balance;
+        if (balance > largest) {
+          largest = balance;
+          username = user.account?.username;
+        }
+      }
+    } catch { return null; }
+    return count ? { count, total, largest, username } : null;
   }, [holderData, orgId]);
 
   // Reset on close
@@ -118,19 +125,18 @@ const CreateDistributionModal = ({
   // The planning reader already observes this balance at the same block as
   // commitments. A second latest read could disagree and used to show false zero.
   const formattedBalance = pots.paymentManager == null ? 'Unavailable'
-    : formatTokenAmount(pots.paymentManager, selectedToken?.decimals ?? 18, 4);
+    : formatExactAmount(pots.paymentManager, selectedToken?.decimals ?? 18);
 
-  const isAmountValid = () => {
-    if (!amount || !selectedToken || Number(amount) <= 0) return false;
-    try {
-      const wei = parseDecimalAmountToRaw(amount, selectedToken.decimals);
-      return BigNumber.from(wei).gt(0) &&
-        availability.status === 'ready' && BigNumber.from(wei).lte(BigNumber.from(availability.spendable));
-    } catch { return false; }
-  };
+  const weiAmount = useMemo(() => {
+    if (!amount || !selectedToken) return null;
+    try { return parseDecimalAmountToRaw(amount, selectedToken.decimals); }
+    catch { return null; }
+  }, [amount, selectedToken]);
+  const validAmount = weiAmount !== null && BigInt(weiAmount) > 0n &&
+    availability.status === 'ready' && BigInt(weiAmount) <= BigInt(availability.spendable);
 
   const handleSubmit = async () => {
-    if (scopeRef.current !== scopeKey || scopeEpoch.current.generation !== generation || busy.current || !mounted.current || !isOpen || !isAmountValid() || !voting || !isReady || !accountAddress || isAuthHydrated === false || isSessionCurrent?.() === false || !votingContractAddress) return;
+    if (scopeRef.current !== scopeKey || scopeEpoch.current.generation !== generation || busy.current || !mounted.current || !isOpen || !validAmount || !voting || !isReady || !accountAddress || isAuthHydrated === false || isSessionCurrent?.() === false || !votingContractAddress) return;
 
     busy.current = true;
     setIsLoading(true);
@@ -139,7 +145,6 @@ const CreateDistributionModal = ({
     const current = () => mounted.current && scopeRef.current === scopeKey && scopeEpoch.current.generation === generation && isSessionCurrent?.() !== false;
 
     try {
-      const weiAmount = parseDecimalAmountToRaw(amount, selectedToken.decimals);
       const refreshed = await pots.refetch();
       if (!current()) return;
       const freshAvailability = paymentManagerAvailability({ evidence: refreshed?.planningEvidence });
@@ -184,7 +189,7 @@ const CreateDistributionModal = ({
       setStep('submitting');
       const proposalData = {
         name: `Distribute ${amount} ${selectedToken.symbol}`,
-        description: `Proportional distribution of ${amount} ${selectedToken.symbol} to ${treeResult.holderCount} ${tokenLabel} holders based on their balances. ${marker}`,
+        description: `Proportional distribution of ${amount} ${selectedToken.symbol} to ${treeResult.holderCount} ${tokenLabel} ${treeResult.holderCount === 1 ? 'holder' : 'holders'} based on their balances. ${marker}`,
         durationMinutes: parseInt(durationMinutes) || 1440,
         numOptions: 2,
         optionNames: ['Approve Distribution', 'Reject'],
@@ -221,26 +226,28 @@ const CreateDistributionModal = ({
     }
   };
 
+  const showAmountError = Boolean(amount && selectedToken && !pots.loading && !validAmount);
+
   return (
     <TreasuryDialog isOpen={isOpen} onClose={onClose} size="lg" busy={isLoading} title="Propose a payout">
-      <ModalBody py={6}>
+      <ModalBody py={5} px={{ base: 4, sm: 6 }}>
         {step === 'success' ? (
           <VStack role="status" spacing={4} py={8}>
-            <Box w="64px" h="64px" borderRadius="full" bg="green.500" display="flex" alignItems="center" justifyContent="center">
+            <Box w="64px" h="64px" borderRadius="full" bg="green.700" display="flex" alignItems="center" justifyContent="center">
               <FiCheck size={32} color="white" />
             </Box>
             <Text fontSize="xl" fontWeight="bold">Proposal Created!</Text>
-            <Text color="gray.400" textAlign="center">
+            <Text color="var(--commons-muted)" textAlign="center">
               Members can now vote on the {amount} {selectedToken?.symbol} payout.
             </Text>
           </VStack>
         ) : step === 'building' || step === 'submitting' ? (
           <VStack role="status" spacing={4} py={8}>
-            <PulseLoader size="xl" color="purple.400" />
+            <PulseLoader size="xl" color="var(--commons-violet)" />
             <Text fontSize="lg" fontWeight="bold">
               {step === 'building' ? 'Preparing member payouts...' : 'Creating proposal...'}
             </Text>
-            <Text color="gray.400" textAlign="center" fontSize="sm">
+            <Text color="var(--commons-muted)" textAlign="center" fontSize="sm">
               {step === 'building'
                 ? 'Checking eligible members and their balances…'
                 : 'Confirm the request when prompted.'}
@@ -248,8 +255,8 @@ const CreateDistributionModal = ({
           </VStack>
         ) : (
           <VStack spacing={5}>
-            <Text fontSize="sm" color="gray.300">
-              Members vote on the payout. If approved, eligible members can claim an amount based on their {tokenLabel} balance.
+            <Text fontSize="sm" color="var(--commons-muted)">
+              If the vote passes, eligible members can claim a payout based on their {tokenLabel} balance.
             </Text>
             {(preparationError || pots.error || (selectedToken && !pots.loading && availability.status !== 'ready')) && (
               <Alert status="warning" borderRadius="md" alignItems="start">
@@ -263,7 +270,7 @@ const CreateDistributionModal = ({
 
             {/* Token selector */}
             <Box w="100%">
-              <Text as="label" htmlFor="payout-asset" display="block" mb={2} fontSize="sm" fontWeight="medium" color="gray.300">Asset</Text>
+              <Text as="label" htmlFor="payout-asset" display="block" mb={2} fontSize="sm" fontWeight="600" color="var(--commons-ink)">Asset</Text>
               <Select
                 id="payout-asset"
                 placeholder="Select asset"
@@ -275,7 +282,7 @@ const CreateDistributionModal = ({
                 }}
               >
                 {tokens.map(t => (
-                  <option key={t.address} value={t.address} style={{ background: '#1a1a2e' }}>
+                  <option key={t.address} value={t.address}>
                     {t.symbol} · {t.name}
                   </option>
                 ))}
@@ -285,9 +292,9 @@ const CreateDistributionModal = ({
             {/* Amount */}
             <Box w="100%">
               <HStack justify="space-between" flexWrap="wrap" mb={2}>
-                <Text as="label" htmlFor="payout-amount" fontSize="sm" fontWeight="medium" color="gray.300">Total payout</Text>
+                <Text as="label" htmlFor="payout-amount" fontSize="sm" fontWeight="600" color="var(--commons-ink)">Total payout</Text>
                 {selectedToken && (
-                  <Text fontSize="xs" color="gray.400">
+                  <Text fontSize="xs" color="var(--commons-muted)">
                     Deposits account: {pots.loading ? 'Checking…' : formattedBalance} {selectedToken.symbol}
                   </Text>
                 )}
@@ -298,22 +305,25 @@ const CreateDistributionModal = ({
                   type="number" placeholder="0.00" value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   isDisabled={!selectedToken}
+                  isInvalid={showAmountError}
+                  aria-describedby={showAmountError ? 'payout-amount-error' : undefined}
                   step="any"
                 />
                 {selectedToken && (
                   <InputRightElement w="auto" pr={3} pointerEvents="none">
-                    <Text fontSize="sm" color="gray.400" fontWeight="medium">{selectedToken.symbol}</Text>
+                    <Text fontSize="sm" color="var(--commons-muted)" fontWeight="medium">{selectedToken.symbol}</Text>
                   </InputRightElement>
                 )}
               </InputGroup>
               {selectedToken && !pots.loading && availability.status === 'ready' && availability.spendable !== pots.paymentManager && (
-                <Text fontSize="sm" color="gray.300" mt={1}>
-                  Available after existing commitments: {formatTokenAmount(availability.spendable, selectedToken.decimals, 4)} {selectedToken.symbol}
+                <Text fontSize="sm" color="var(--commons-muted)" mt={1}>
+                  Available after existing commitments: {formatExactAmount(availability.spendable, selectedToken.decimals)} {selectedToken.symbol}
                 </Text>
               )}
-              {amount && selectedToken && !pots.loading && !isAmountValid() && (
-                <Text role="alert" fontSize="sm" color="red.300" mt={1}>
-                  {Number(amount) <= 0 ? 'Must be greater than 0' : availability.status !== 'ready'
+              {showAmountError && (
+                <Text id="payout-amount-error" role="alert" fontSize="sm" color="red.700" mt={1}>
+                  {Number(amount) <= 0 ? 'Must be greater than 0' : weiAmount === null
+                    ? `Enter an amount with up to ${selectedToken.decimals} decimal places.` : availability.status !== 'ready'
                     ? 'Refresh the treasury details before proposing a payout.' : 'Exceeds the amount available for payouts'}
                 </Text>
               )}
@@ -321,40 +331,32 @@ const CreateDistributionModal = ({
 
             {/* Voting duration */}
             <Box w="100%">
-              <Text as="label" htmlFor="payout-duration" display="block" mb={2} fontSize="sm" fontWeight="medium" color="gray.300">Voting duration</Text>
+              <Text as="label" htmlFor="payout-duration" display="block" mb={2} fontSize="sm" fontWeight="600" color="var(--commons-ink)">Voting duration</Text>
               <Select
                 id="payout-duration"
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(e.target.value)}
               >
-                <option value="60" style={{ background: '#1a1a2e' }}>1 hour</option>
-                <option value="720" style={{ background: '#1a1a2e' }}>12 hours</option>
-                <option value="1440" style={{ background: '#1a1a2e' }}>24 hours</option>
-                <option value="4320" style={{ background: '#1a1a2e' }}>3 days</option>
-                <option value="10080" style={{ background: '#1a1a2e' }}>7 days</option>
+                <option value="60">1 hour</option>
+                <option value="720">12 hours</option>
+                <option value="1440">24 hours</option>
+                <option value="4320">3 days</option>
+                <option value="10080">7 days</option>
               </Select>
             </Box>
 
             {/* Holder preview */}
-            <Box w="100%" bg="whiteAlpha.100" borderRadius="md" p={3}>
-              <Text fontSize="sm" color="gray.100" fontWeight="medium" mb={1}>Payout preview</Text>
-              <Text fontSize="sm" color="gray.300">
-                {holders.length > 0
-                  ? `${holders.length} ${tokenLabel} holders in the preview. Eligible members and balances are checked when you create the proposal.`
+            <Box w="100%" bg="blue.50" borderRadius="md" p={3}>
+              <Text fontSize="sm" color="var(--commons-ink)" fontWeight="600" mb={1}>Payout preview</Text>
+              <Text fontSize="sm" color="var(--commons-muted)">
+                {preview
+                  ? `${preview.count} ${tokenLabel} ${preview.count === 1 ? 'holder' : 'holders'}. Eligibility and balances are checked when you create the proposal.`
                   : 'Eligible members and balances will be checked when you create the proposal.'}
               </Text>
-              {holders.length > 0 && amount && Number(amount) > 0 && selectedToken && (
-                <Text fontSize="sm" color="gray.300" mt={1}>
-                  Largest estimated payout: {(() => {
-                    try {
-                      const maxBal = holders.reduce((max, h) =>
-                        BigNumber.from(h.balance).gt(BigNumber.from(max.balance)) ? h : max, holders[0]);
-                      const totalSupply = holders.reduce((s, h) => s.add(BigNumber.from(h.balance)), BigNumber.from(0));
-                      const share = BigNumber.from(maxBal.balance).mul(parseUnits(amount, selectedToken.decimals)).div(totalSupply);
-                      return formatTokenAmount(share.toString(), selectedToken.decimals, 4);
-                    } catch { return '?'; }
-                  })()} {selectedToken.symbol}
-                  {holders[0]?.username ? ` (${holders.reduce((max, h) => BigNumber.from(h.balance).gt(BigNumber.from(max.balance)) ? h : max, holders[0]).username})` : ''}
+              {preview && selectedToken && validAmount && (
+                <Text fontSize="sm" color="var(--commons-muted)" mt={1}>
+                  Largest estimated payout: {formatExactAmount((preview.largest * BigInt(weiAmount) / preview.total).toString(), selectedToken.decimals)} {selectedToken.symbol}
+                  {preview.username ? ` (${preview.username})` : ''}
                 </Text>
               )}
             </Box>
@@ -363,12 +365,12 @@ const CreateDistributionModal = ({
       </ModalBody>
 
       {step === 'form' && (
-        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
-          <Button variant="ghost" color="gray.200" onClick={onClose} isDisabled={isLoading}>Cancel</Button>
+        <ModalFooter borderTop="1px solid" borderColor="var(--commons-line)" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
+          <Button variant="ghost" minH="44px" px={{ base: 2, sm: 4 }} color="var(--commons-muted)" onClick={onClose} isDisabled={isLoading}>Cancel</Button>
           <Button
-            colorScheme="purple"
+            {...commonsPrimaryProps}
             onClick={handleSubmit}
-            isDisabled={!isAmountValid() || isLoading || !isReady || !accountAddress || isAuthHydrated === false || !votingContractAddress}
+            isDisabled={!validAmount || isLoading || !isReady || !accountAddress || isAuthHydrated === false || !votingContractAddress}
             isLoading={isLoading}
           >
             Create Proposal

@@ -26,6 +26,7 @@ import {
   shortDate,
   countdownFigure,
   leadingOption,
+  hasEmptyTally,
 } from '@/components/voting/votingDisplay';
 import styles from '@/components/voting/Voting.module.css';
 
@@ -114,8 +115,7 @@ export function ProposalCard({
     </div>
   );
   const userIndexes = proposal.userVote?.optionIndexes || [];
-  const emptyTally = awaiting && !turnout.voted && !proposal.userHasVoted &&
-    proposal.tallyKnown && proposal.options?.every(o => o.percentage === 0 && Number(o.votes) === 0);
+  const emptyTally = awaiting && hasEmptyTally(proposal, turnout);
 
   // Preserve the choices without highlighting a fictitious leader or showing
   // several identical zero bars for an expired, empty vote.
@@ -130,7 +130,7 @@ export function ProposalCard({
         size="sm"
         light
         earlyCaption={!awaiting && turnout.voted > 0 && turnout.voted < 3
-          ? earlyResultCaption(turnout.voted, turnout.eligible) : null}
+          ? earlyResultCaption(turnout.voted) : null}
       />
     </div>
   ) : null;

@@ -211,9 +211,12 @@ export const VotingProvider = ({ children }) => {
     const [powerEvidence, setPowerEvidence] = useState({ scope: null, byId: {} });
     const registerProposalPowerEvidence = useCallback((id, evidence) => {
         if (identityScopeRef.current !== identityScope) return;
-        setPowerEvidence(previous => ({ scope: identityScope, byId: {
-            ...(previous.scope === identityScope ? previous.byId : {}), [id]: evidence,
-        } }));
+        setPowerEvidence(previous => {
+            const byId = previous.scope === identityScope ? previous.byId : {};
+            // A pending or failed read with no prior evidence changes nothing.
+            if (!Object.keys(evidence || {}).length && !Object.keys(byId[id] || {}).length) return previous;
+            return { scope: identityScope, byId: { ...byId, [id]: evidence } };
+        });
     }, [identityScope]);
 
     const isActive = useUserActive();

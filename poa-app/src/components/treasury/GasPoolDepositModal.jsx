@@ -14,6 +14,7 @@ import {
   Box,
 } from '@chakra-ui/react';
 import DepositStatus from '@/components/treasury/DepositStatus';
+import { commonsPrimaryProps } from '@/components/shared/commonsDialog';
 import TreasuryDialog from '@/components/treasury/TreasuryDialog';
 import { FiCheck, FiAlertTriangle } from 'react-icons/fi';
 import { useWeb3Services } from '@/hooks/useWeb3Services';
@@ -80,14 +81,14 @@ const GasPoolDepositModal = ({ isOpen, onClose, paymasterHubAddress, executeWith
 
   return (
     <TreasuryDialog isOpen={isOpen} onClose={onClose} busy={isLoading} autoClose={step === 'success'} title="Fund network fees">
-      <ModalBody py={6}>
+      <ModalBody py={5} px={{ base: 4, sm: 6 }}>
         {step === 'success' ? (
           <VStack role="status" spacing={4} py={8}>
             <Box
               w="64px"
               h="64px"
               borderRadius="full"
-              bg="green.500"
+              bg="green.700"
               display="flex"
               alignItems="center"
               justifyContent="center"
@@ -97,23 +98,23 @@ const GasPoolDepositModal = ({ isOpen, onClose, paymasterHubAddress, executeWith
             <Text fontSize="xl" fontWeight="bold">
               Deposit complete
             </Text>
-            <Text color="gray.400" textAlign="center">
+            <Text color="var(--commons-muted)" textAlign="center">
               {amount} {nativeSymbol} added for network fees.
             </Text>
           </VStack>
         ) : step === 'depositing' ? (
           <VStack role="status" spacing={4} py={8}>
-            <Spinner size="xl" color="purple.400" />
+            <Spinner size="xl" color="var(--commons-violet)" />
             <Text fontSize="lg" fontWeight="bold">
               Depositing {amount} {nativeSymbol}...
             </Text>
-            <Text color="gray.400" textAlign="center" fontSize="sm">
+            <Text color="var(--commons-muted)" textAlign="center" fontSize="sm">
               Confirm the request when prompted.
             </Text>
           </VStack>
         ) : (
           <VStack spacing={5}>
-            <Text fontSize="sm" color="gray.300">
+            <Text fontSize="sm" color="var(--commons-muted)">
               Add {nativeSymbol} on {networkName} to cover network fees when members vote or claim rewards.
             </Text>
 
@@ -121,14 +122,14 @@ const GasPoolDepositModal = ({ isOpen, onClose, paymasterHubAddress, executeWith
               <HStack
                 w="100%"
                 p={3}
-                bg="rgba(236, 201, 75, 0.1)"
+                bg="orange.50"
                 borderRadius="lg"
                 border="1px solid"
-                borderColor="yellow.600"
+                borderColor="orange.200"
                 spacing={3}
               >
-                <FiAlertTriangle color="#ECC94B" size={18} style={{ flexShrink: 0 }} />
-                <Text fontSize="sm" color="yellow.200">
+                <FiAlertTriangle color="#9c4221" size={18} style={{ flexShrink: 0 }} />
+                <Text fontSize="sm" color="orange.900">
                   Your wallet is connected to {walletChain?.name || 'a different network'}.
                   Please switch to <strong>{networkName}</strong> to deposit.
                 </Text>
@@ -138,17 +139,17 @@ const GasPoolDepositModal = ({ isOpen, onClose, paymasterHubAddress, executeWith
             {/* Amount input */}
             <Box w="100%">
               <HStack justify="space-between" flexWrap="wrap" mb={2}>
-                <Text as="label" htmlFor="fees-amount" fontSize="sm" fontWeight="medium" color="gray.300">
+                <Text as="label" htmlFor="fees-amount" fontSize="sm" fontWeight="600" color="var(--commons-ink)">
                   Amount
                 </Text>
                 <HStack spacing={1}>
-                  <Text fontSize="xs" color="gray.400">
+                  <Text fontSize="xs" color="var(--commons-muted)">
                     {funds.balance != null ? `Balance: ${formatExactAmount(funds.balance, 18)} ${nativeSymbol}` : funds.loading ? 'Checking balance…' : ''}
                   </Text>
                   <Button
                     size="xs"
                     variant="ghost"
-                    colorScheme="purple"
+                    color="var(--commons-link)" minH="36px"
                     onClick={() => setAmount(formatExactAmount(max, 18))}
                     isDisabled={max <= 0n}
                   >
@@ -168,7 +169,7 @@ const GasPoolDepositModal = ({ isOpen, onClose, paymasterHubAddress, executeWith
                   onChange={(e) => setAmount(e.target.value)}
                 />
                 <InputRightElement w="auto" pr={3} pointerEvents="none">
-                  <Text fontSize="sm" color="gray.400" fontWeight="medium">
+                  <Text fontSize="sm" color="var(--commons-muted)" fontWeight="medium">
                     {nativeSymbol}
                   </Text>
                 </InputRightElement>
@@ -181,12 +182,12 @@ const GasPoolDepositModal = ({ isOpen, onClose, paymasterHubAddress, executeWith
       </ModalBody>
 
       {step === 'form' && (
-        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
-          <Button variant="ghost" color="gray.200" onClick={onClose} isDisabled={isLoading}>
+        <ModalFooter borderTop="1px solid" borderColor="var(--commons-line)" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
+          <Button variant="ghost" minH="44px" px={{ base: 2, sm: 4 }} color="var(--commons-muted)" onClick={onClose} isDisabled={isLoading}>
             Cancel
           </Button>
           <Button
-            colorScheme="purple"
+            {...commonsPrimaryProps}
             onClick={handleDeposit}
             isDisabled={!canDeposit}
             isLoading={isLoading}

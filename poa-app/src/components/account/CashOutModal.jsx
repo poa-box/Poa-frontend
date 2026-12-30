@@ -12,7 +12,8 @@ import {
   VStack, HStack, Text, Input, InputGroup, InputRightElement, Button,
   Alert, AlertIcon, Spinner, Box, Badge, Progress, Select,
 } from '@chakra-ui/react';
-import { FiCheck, FiDollarSign } from 'react-icons/fi';
+import { commonsDialogProps, commonsPrimaryProps } from '@/components/shared/commonsDialog';
+import { FiCheck } from 'react-icons/fi';
 import { useAuth } from '@/context/authState';
 import { formatExactAmount } from '@/util/formatToken';
 import { parseDecimalAmountToRaw } from '@poa-box/core/amounts';
@@ -36,11 +37,6 @@ const PLATFORM_HINTS = {
 };
 
 const STEPS = { form: 'form', processing: 'processing', complete: 'complete', error: 'error' };
-
-const glassStyle = {
-  position: 'absolute', height: '100%', width: '100%', zIndex: -1,
-  borderRadius: 'inherit', backgroundColor: 'rgba(0, 0, 0, .85)',
-};
 
 const PROGRESS_BY_STEP = {
   registering: 15,
@@ -205,12 +201,9 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
   return (
     <Modal isOpen={isOpen} onClose={onClose} isCentered size="md"
       closeOnOverlayClick={!isProcessing} closeOnEsc={!isProcessing} scrollBehavior="inside">
-      <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent bg="transparent" boxShadow="xl" borderRadius="2xl" position="relative" color="whitesmoke">
-        <div style={glassStyle} />
-        <ModalHeader borderBottom="1px solid" borderColor="whiteAlpha.100">
-          <HStack spacing={2}><FiDollarSign /><Text>Cash Out</Text></HStack>
-        </ModalHeader>
+      <ModalOverlay bg="rgba(15,21,40,.42)" />
+      <ModalContent {...commonsDialogProps} overflow="hidden">
+        <ModalHeader bg="#e6f8f3" pr={14}>Cash out</ModalHeader>
         <ModalCloseButton isDisabled={isProcessing} />
 
         <ModalBody py={6}>
@@ -220,7 +213,7 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
                 <FiCheck size={32} color="white" />
               </Box>
               <Text fontSize="xl" fontWeight="bold">Cashout submitted</Text>
-              <Text color="gray.400" textAlign="center" fontSize="sm">
+              <Text color="var(--commons-muted)" textAlign="center" fontSize="sm">
                 You submitted {amount} USDC. If a buyer accepts the order, expect about
                 {' '}${estimatedReceive} through {platformLabel}. Track your order at peer.xyz.
                 You can recover unclaimed funds from your account page when available.
@@ -228,7 +221,7 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
             </VStack>
           ) : step === STEPS.error ? (
             <VStack spacing={4} py={4}>
-              <Alert status="error" borderRadius="lg" bg="red.900" color="white">
+              <Alert status="error" borderRadius="lg" bg="red.50" color="red.800">
                 <AlertIcon /><Text fontSize="sm">{error}</Text>
               </Alert>
               <Button size="sm" variant="outline" onClick={() => { setStep(STEPS.form); setError(null); }}>
@@ -247,22 +240,22 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
                   </Badge>
                 ))}
               </HStack>
-              <Text fontSize="sm" color="gray.300">
+              <Text fontSize="sm" color="var(--commons-muted)">
                 Closing won’t cancel a submitted cashout. Check its status before trying again.
               </Text>
-              <Button variant="ghost" color="gray.300" onClick={onClose}>Stop waiting</Button>
+              <Button variant="ghost" color="var(--commons-muted)" onClick={onClose}>Stop waiting</Button>
             </VStack>
           ) : (
             <VStack spacing={5}>
-              <Text fontSize="sm" color="gray.400">
+              <Text fontSize="sm" color="var(--commons-muted)">
                 Offer your USDC for sale. Once a buyer accepts, they’ll send money to your payment app.
               </Text>
               {pending && (
-                <Text role="status" color="gray.300" fontSize="sm">Still waiting for your earlier cashout. Check its status before trying again.</Text>
+                <Text role="status" color="var(--commons-muted)" fontSize="sm">Still waiting for your earlier cashout. Check its status before trying again.</Text>
               )}
 
               {isPasskeyUser && (
-                <Alert status="warning" borderRadius="lg" bg="yellow.900" color="yellow.200" fontSize="sm">
+                <Alert status="warning" borderRadius="lg" bg="yellow.50" color="orange.900" fontSize="sm">
                   <AlertIcon />
                   <VStack align="start" spacing={1}>
                     <Text fontWeight="bold">Passkey cashout coming soon</Text>
@@ -280,7 +273,7 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
               </Alert>}
 
               {token && token.chainId !== ARBITRUM_CHAIN_ID && (
-                <Alert status="warning" borderRadius="lg" bg="yellow.900" color="yellow.200" fontSize="sm">
+                <Alert status="warning" borderRadius="lg" bg="yellow.50" color="orange.900" fontSize="sm">
                   <AlertIcon />Cash out only supports USDC on Arbitrum right now.
                 </Alert>
               )}
@@ -289,30 +282,28 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
                 <HStack w="100%" justify="space-between">
                   <HStack>
                     <Badge colorScheme="blue" fontSize="xs">{token.chainName}</Badge>
-                    <Text fontSize="sm" color="gray.300">{token.symbol}</Text>
+                    <Text fontSize="sm" color="var(--commons-muted)">{token.symbol}</Text>
                   </HStack>
-                  <Text fontSize="xs" color="gray.400">
+                  <Text fontSize="xs" color="var(--commons-muted)">
                     Balance: {balanceBigInt === null ? 'Unavailable' : formatExactAmount(token.balance, token.decimals)}
                   </Text>
                 </HStack>
               )}
 
               <Box w="100%">
-                <Text as="label" display="block" htmlFor="cashout-method" mb={1} fontSize="sm" fontWeight="medium" color="gray.300">Payment method</Text>
+                <Text as="label" display="block" htmlFor="cashout-method" mb={1} fontSize="sm" fontWeight="medium" color="var(--commons-muted)">Payment method</Text>
                 <Select id="cashout-method"
                   value={platform}
                   onChange={(e) => { setPlatform(e.target.value); setPayeeId(''); }}
-                  bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
-                  _hover={{ borderColor: 'purple.400' }}
                 >
                   {Object.entries(PAYMENT_PLATFORMS).map(([id, p]) => (
-                    <option key={id} value={id} style={{ background: '#1a1a2e' }}>{p.label}</option>
+                    <option key={id} value={id}>{p.label}</option>
                   ))}
                 </Select>
               </Box>
 
               <Box w="100%">
-                <Text as="label" htmlFor="cashout-payee" display="block" mb={1} fontSize="sm" fontWeight="medium" color="gray.300">
+                <Text as="label" htmlFor="cashout-payee" display="block" mb={1} fontSize="sm" fontWeight="medium" color="var(--commons-muted)">
                   {platformLabel} {emailOnly ? 'email' : emailOrPhone ? 'email or phone' : 'username'}
                 </Text>
                 <Input
@@ -322,22 +313,16 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
                   // registerPayee passes paypalEmail and zelleEmail through verbatim.
                   onChange={(e) => setPayeeId(e.target.value.replace(emailOnly || emailOrPhone ? /\s/g : /[@$\s]/g, ''))}
                   autoCapitalize="none" autoCorrect="off" spellCheck={false}
-                  bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
-                  _hover={{ borderColor: 'purple.400' }}
-                  _focus={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
                 />
-                <Text fontSize="xs" color="gray.400" mt={1}>{platformHint?.hint}</Text>
+                <Text fontSize="xs" color="var(--commons-muted)" mt={1}>{platformHint?.hint}</Text>
               </Box>
 
               <Box w="100%">
-                <Text as="label" display="block" htmlFor="cashout-amount" mb={1} fontSize="sm" fontWeight="medium" color="gray.300">Amount (USDC)</Text>
+                <Text as="label" display="block" htmlFor="cashout-amount" mb={1} fontSize="sm" fontWeight="medium" color="var(--commons-muted)">Amount (USDC)</Text>
                 <InputGroup>
                   <Input
                     id="cashout-amount" inputMode="decimal" type="number" placeholder="0.00" value={amount}
                     onChange={(e) => setAmount(e.target.value)} step="any"
-                    bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
-                    _hover={{ borderColor: 'purple.400' }}
-                    _focus={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
                   />
                   <InputRightElement pr={1}>
                     <Button size="xs" variant="ghost" colorScheme="purple" isDisabled={!canUseBalance} onClick={handleMax}>MAX</Button>
@@ -346,29 +331,29 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
               </Box>
 
               {amount && balanceBigInt !== null && parsedAmount > balanceBigInt && (
-                <Text fontSize="xs" color="red.300">Amount exceeds your balance</Text>
+                <Text fontSize="xs" color="red.700">Amount exceeds your balance</Text>
               )}
 
               {estimatedReceive && canUseBalance && parsedAmount > 0n && parsedAmount <= balanceBigInt && (
-                <Box w="100%" p={3} bg="rgba(0,0,0,0.3)" borderRadius="lg">
+                <Box w="100%" p={3} bg="#f6f7fb" borderRadius="lg">
                   <VStack spacing={1} align="stretch">
                     <HStack justify="space-between">
-                      <Text fontSize="xs" color="gray.400">You send</Text>
-                      <Text fontSize="xs" color="white">{amount} USDC</Text>
+                      <Text fontSize="xs" color="var(--commons-muted)">You send</Text>
+                      <Text fontSize="sm" color="var(--commons-ink)">{amount} USDC</Text>
                     </HStack>
                     <HStack justify="space-between">
-                      <Text fontSize="xs" color="gray.400">Bridge fee</Text>
-                      <Text fontSize="xs" color="gray.400">~{BRIDGE_FEE_PCT}%</Text>
+                      <Text fontSize="xs" color="var(--commons-muted)">Bridge fee</Text>
+                      <Text fontSize="xs" color="var(--commons-muted)">~{BRIDGE_FEE_PCT}%</Text>
                     </HStack>
                     <HStack justify="space-between">
-                      <Text fontSize="xs" color="gray.400">P2P spread</Text>
-                      <Text fontSize="xs" color="gray.400">~{VENMO_SPREAD_PCT}%</Text>
+                      <Text fontSize="xs" color="var(--commons-muted)">P2P spread</Text>
+                      <Text fontSize="xs" color="var(--commons-muted)">~{VENMO_SPREAD_PCT}%</Text>
                     </HStack>
-                    <HStack justify="space-between" pt={1} borderTop="1px solid" borderColor="whiteAlpha.100">
-                      <Text fontSize="xs" color="gray.300" fontWeight="bold">You receive (est.)</Text>
-                      <Text fontSize="xs" color="green.300" fontWeight="bold">~${estimatedReceive}</Text>
+                    <HStack justify="space-between" pt={1} borderTop="1px solid" borderColor="var(--commons-line)">
+                      <Text fontSize="xs" color="var(--commons-muted)" fontWeight="bold">You receive (est.)</Text>
+                      <Text fontSize="xs" color="green.700" fontWeight="bold">~${estimatedReceive}</Text>
                     </HStack>
-                    <Text fontSize="xs" color="gray.400">
+                    <Text fontSize="xs" color="var(--commons-muted)">
                       The final payment amount and timing may vary.
                     </Text>
                   </VStack>
@@ -379,16 +364,16 @@ function CashOutModal({ isOpen, onClose, token, accountAddress, onSuccess, onBac
         </ModalBody>
 
         {step === STEPS.form && (
-          <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.100" gap={3}>
+          <ModalFooter borderTop="1px solid" borderColor="var(--commons-line)" gap={3}>
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button colorScheme="green" onClick={handleCashOut} isDisabled={!isValid}>
+            <Button {...commonsPrimaryProps} onClick={handleCashOut} isDisabled={!isValid}>
               Cash Out
             </Button>
           </ModalFooter>
         )}
         {step === STEPS.complete && (
-          <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.100">
-            <Button colorScheme="purple" onClick={onClose}>Done</Button>
+          <ModalFooter borderTop="1px solid" borderColor="var(--commons-line)">
+            <Button {...commonsPrimaryProps} onClick={onClose}>Done</Button>
           </ModalFooter>
         )}
       </ModalContent>

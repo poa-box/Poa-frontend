@@ -42,7 +42,7 @@ import RoleContinuationPanel from '@/components/accessV2/RoleContinuationPanel';
 import { defaultRoleForm } from '@/lib/accessV2/roleFormBatch';
 import { estimateBatchGas } from "@/lib/accessV2/proposalBuilders";
 import { recheckGovernanceSubmission } from '@/lib/voting/governanceSubmission';
-import { votingLaneForBatches, isBindingType } from "./create/wizardSteps";
+import { votingLaneForBatches, isBindingType, proposalReads, STEP_INTENT } from "./create/wizardSteps";
 import { TRANSFER_DESTINATION, FUND_BOUNTIES_DEEP_LINK } from "@/lib/voting/treasuryBatches";
 import { resolveSetterTemplate } from "@/lib/voting/setterAvailability";
 import { getBountyTokenOptions } from "@/util/tokens";
@@ -62,6 +62,7 @@ import { useTour } from "@/features/tour";
 const VotingPage = () => {
   const router = useRouter();
   const [showCreatePoll, setShowCreatePoll] = useState(false);
+  const [creationStep, setCreationStep] = useState(STEP_INTENT);
   const { currentStepDef, isActive: isTourActive } = useTour();
   const tourOpenedModalRef = useRef(false);
 
@@ -91,6 +92,7 @@ const VotingPage = () => {
     paymentManagerAddress,
     orgChainId,
     orgId,
+    subgraphUrl,
     eligibilityModuleAddress,
     participationTokenAddress,
     zkEmailInvitesAddress,
@@ -106,7 +108,6 @@ const VotingPage = () => {
   const authority = useOrgAuthority();
   const authoritySubjects = useAuthoritySubjects();
   const authorityMemberships = useAuthorityMemberships();
-  const roleCreation = useRoleCreationContext({ enabled: authority.enabled && showCreatePoll, authority: authority.address });
 
   const {
     hybridVotingOngoing,
@@ -117,6 +118,7 @@ const VotingPage = () => {
     resolveMissingPoll,
     hasMoreProposals,
     votingClasses,
+    ddVotingHats,
     hybridThresholdPct,
     hybridQuorum,
     ddThresholdPct,
@@ -125,7 +127,7 @@ const VotingPage = () => {
   } = useVotingContext();
 
   const { hasMemberRole, userDataLoading } = useUserContext();
-  const { accountAddress, isAuthHydrated } = useAuth();
+  const { accountAddress, authType, isAuthHydrated } = useAuth();
   const isConnected = !!accountAddress;
 
   // On-chain creator-hat gate: membership alone is NOT enough to create votes —
@@ -307,8 +309,16 @@ const VotingPage = () => {
     handleSetterChange,
     handleSubmit,
     restoreProposal,
+    resetForm,
   } = useProposalForm({
     onSubmit: handleProposalSubmit,
+  });
+
+  // Keep existing continuation rows available on the page, but only request
+  // the infrastructure needed for a new role while editing one.
+  const roleCreation = useRoleCreationContext({
+    enabled: proposalReads({ isOpen: showCreatePoll, step: creationStep, type: proposal.type, authorityEnabled: authority.enabled }).roleCreation,
+    authority: authority.address,
   });
 
   // Keys here must cover every CONTRACT_MAP contextKey a setter template can
@@ -380,6 +390,19 @@ const VotingPage = () => {
   // "Create vote" click must always start at the intent gallery — even when a
   // previous, abandoned attempt left the form fully configured.
   const [deepLinkedOpen, setDeepLinkedOpen] = useState(false);
+
+  // Reset before the new owner can see or autosave the previous form.
+  // The old dialog's cleanup flushes its draft under its original scope.
+  const creator = JSON.stringify([orgChainId, orgId, subgraphUrl, accountAddress?.toLowerCase(), authType]);
+  const [formOwner, setFormOwner] = useState(creator);
+  if (formOwner !== creator) {
+    setFormOwner(creator);
+    setShowCreatePoll(false);
+    setCreateMounted(false);
+    setCreationStep(STEP_INTENT);
+    setDeepLinkedOpen(false);
+    resetForm();
+  }
 
   const handleCreatePollClick = useCallback(() => {
     setDeepLinkedOpen(false);
@@ -672,6 +695,8 @@ const VotingPage = () => {
           <DialogLoadingContext.Provider value={{ isOpen: showCreatePoll, onClose: handleCreatePollClick, title: "Create vote" }}>
           {(showCreatePoll || createMounted) && <CreateVoteModal
             isOpen={showCreatePoll}
+            step={creationStep}
+            setStep={setCreationStep}
             deepLinkedOpen={deepLinkedOpen}
             onClose={handleCreatePollClick}
             proposal={proposal}
@@ -689,12 +714,15 @@ const VotingPage = () => {
             loadingSubmit={loadingSubmit}
             roleNames={roleNames}
             votingClasses={votingClasses}
+            pollRoles={ddVotingHats}
             currentValues={currentRuleValues}
             leaderboardData={leaderboardData}
             ongoingProposals={hybridVotingOngoing}
             contractAddresses={contractAddresses}
             canCreatePoll={canCreatePoll}
             canCreateProposal={canCreateProposal}
+            creatorGateLoading={creatorGateLoading}
+            creatorGateReadFailed={voteGate.bindingReadFailed || voteGate.pollReadFailed}
             // The same object the builders get, so the configurators and the batch can never
             // disagree about what this org's roles actually are.
             accessV2={accessV2}

@@ -25,13 +25,11 @@ import {
   FormHelperText,
   Switch,
   Checkbox,
-  Tooltip,
   IconButton,
   InputGroup,
   InputLeftElement,
   Alert,
   AlertIcon,
-  Badge,
   NumberInput,
   NumberInputField,
   NumberInputStepper,
@@ -45,9 +43,8 @@ import {
   FiSearch,
   FiUserPlus,
 } from 'react-icons/fi';
-import { AddIcon, DeleteIcon, InfoOutlineIcon } from '@chakra-ui/icons';
+import { AddIcon, DeleteIcon } from '@chakra-ui/icons';
 import { utils } from 'ethers';
-import { inputStyles } from '@/components/shared/glassStyles';
 import { applyAutoCopy } from '@/components/voting/create/autoCopy';
 
 import { CREATE_ROLE_TITLE_PREFIX as TITLE_PREFIX, CREATE_ROLE_DESCRIPTION_PREFIX as DESCRIPTION_PREFIX, defaultRoleConfig } from '@/lib/voting/proposalDefaults';
@@ -145,10 +142,10 @@ const EmptyBox = ({ children }) => (
   <Box
     p={4}
     borderRadius="md"
-    border="1px dashed rgba(148, 115, 220, 0.3)"
-    bg="whiteAlpha.30"
+    border="1px dashed var(--commons-line)"
+    bg="gray.50"
   >
-    <Text fontSize="sm" color="gray.400" textAlign="center">
+    <Text fontSize="sm" color="var(--commons-muted)" textAlign="center">
       {children}
     </Text>
   </Box>
@@ -157,12 +154,12 @@ const EmptyBox = ({ children }) => (
 const StepHeader = ({ step, title, subtitle, onBack }) => (
   <HStack justify="space-between" align="center">
     <VStack align="start" spacing={0}>
-      <Text fontSize="xs" color="purple.300" textTransform="uppercase" letterSpacing="wide">
+      <Text fontSize="xs" color="var(--commons-violet)">
         Step {step} of 3
       </Text>
-      <Text fontSize="md" fontWeight="bold" color="white">{title}</Text>
+      <Text fontSize="md" fontWeight="bold" color="var(--commons-ink)">{title}</Text>
       {subtitle ? (
-        <Text fontSize="xs" color="gray.400">{subtitle}</Text>
+        <Text fontSize="xs" color="var(--commons-muted)">{subtitle}</Text>
       ) : null}
     </VStack>
     {onBack ? (
@@ -170,8 +167,8 @@ const StepHeader = ({ step, title, subtitle, onBack }) => (
         size="sm"
         variant="ghost"
         leftIcon={<FiArrowLeft />}
-        color="gray.300"
-        _hover={{ color: 'white', bg: 'whiteAlpha.100' }}
+        color="var(--commons-ink)"
+        _hover={{ color: 'var(--commons-link)', bg: 'blue.50' }}
         onClick={onBack}
       >
         Back
@@ -180,13 +177,11 @@ const StepHeader = ({ step, title, subtitle, onBack }) => (
   </HStack>
 );
 
-/** Eyebrow header that groups the Step-2 permission sections. */
+/** Heading for a permission group. */
 const SectionLabel = ({ children }) => (
   <Text
     fontSize="xs"
-    color="purple.300"
-    textTransform="uppercase"
-    letterSpacing="wide"
+    color="var(--commons-violet)"
     fontWeight="bold"
     mt={1}
   >
@@ -208,7 +203,7 @@ const PermissionMaskCheckboxes = ({ mask, onToggle }) => (
         size="sm"
         onChange={() => onToggle(opt.value)}
       >
-        <Text fontSize="xs" color="gray.200">{opt.label}</Text>
+        <Text fontSize="xs" color="var(--commons-ink)">{opt.label}</Text>
       </Checkbox>
     ))}
   </VStack>
@@ -374,59 +369,49 @@ const RoleConfigurator = ({
       <StepHeader step={1} title="Role basics" subtitle="Name and place in the hierarchy" />
 
       <FormControl isRequired>
-        <FormLabel color="gray.200" fontSize="sm">Role Name</FormLabel>
+        <FormLabel color="var(--commons-ink)" fontSize="sm">Role name</FormLabel>
         <Input
           placeholder="e.g. Treasurer"
           value={rc.name}
           onChange={(e) => update({ name: e.target.value })}
-          {...inputStyles}
         />
       </FormControl>
 
       <FormControl>
-        <FormLabel color="gray.200" fontSize="sm">Description (optional)</FormLabel>
+        <FormLabel color="var(--commons-ink)" fontSize="sm">Description (optional)</FormLabel>
         <Textarea
           placeholder="What does this role do?"
           value={rc.description}
           onChange={(e) => update({ description: e.target.value })}
-          {...inputStyles}
         />
       </FormControl>
 
       {!accessV2Enabled && (
       <FormControl isRequired>
-        <FormLabel color="gray.200" fontSize="sm">
-          Parent Role
-          <Tooltip
-            label="Members of the parent role become admins of the new role's wearers — they can revoke or transfer the hat."
-            placement="top"
-            hasArrow
-          >
-            <Icon as={InfoOutlineIcon} color="gray.400" boxSize={3} ml={1} mb={0.5} />
-          </Tooltip>
+        <FormLabel color="var(--commons-ink)" fontSize="sm">
+          Parent role
         </FormLabel>
         <Select
           placeholder="Select parent role"
           value={rc.parentHatId || ''}
           onChange={(e) => update({ parentHatId: e.target.value })}
-          {...inputStyles}
         >
           {parentRoleOptions.map(role => (
-            <option key={role.hatId} value={role.hatId} style={{ background: '#1a1a2e' }}>
+            <option key={role.hatId} value={role.hatId}>
               {role.name}
             </option>
           ))}
         </Select>
-        <FormHelperText color="gray.500">
-          The new role becomes a child hat in the Hats tree under this role.
+        <FormHelperText color="var(--commons-muted)">
+          Members of the parent role can revoke or transfer this role.
         </FormHelperText>
       </FormControl>
       )}
 
       <HStack spacing={4}>
         <FormControl>
-          <FormLabel color="gray.200" fontSize="sm">
-            {accessV2Enabled ? 'Seat limit' : 'Max Wearers'}
+          <FormLabel color="var(--commons-ink)" fontSize="sm">
+            Seat limit
           </FormLabel>
           <NumberInput
             min={accessV2Enabled ? 0 : 1}
@@ -434,24 +419,23 @@ const RoleConfigurator = ({
             value={rc.maxSupply}
             onChange={(_, value) => update({ maxSupply: Number.isFinite(value) ? value : rc.maxSupply })}
           >
-            <NumberInputField {...inputStyles} />
+            <NumberInputField />
             <NumberInputStepper>
-              <NumberIncrementStepper color="gray.300" />
-              <NumberDecrementStepper color="gray.300" />
+              <NumberIncrementStepper color="var(--commons-ink)" />
+              <NumberDecrementStepper color="var(--commons-ink)" />
             </NumberInputStepper>
           </NumberInput>
           {accessV2Enabled && (
-            <FormHelperText color="gray.500">0 means no limit.</FormHelperText>
+            <FormHelperText color="var(--commons-muted)">0 means no limit.</FormHelperText>
           )}
         </FormControl>
 
         <FormControl>
-          <FormLabel color="gray.200" fontSize="sm">Image URL (optional)</FormLabel>
+          <FormLabel color="var(--commons-ink)" fontSize="sm">Image URL (optional)</FormLabel>
           <Input
             placeholder="https://…"
             value={rc.imageURI}
             onChange={(e) => update({ imageURI: e.target.value })}
-            {...inputStyles}
           />
         </FormControl>
       </HStack>
@@ -459,10 +443,10 @@ const RoleConfigurator = ({
       {!accessV2Enabled && (
       <HStack justify="space-between">
         <Box>
-          <Text color="gray.200" fontSize="sm" fontWeight="medium">Mutable hat</Text>
-          <Text color="gray.500" fontSize="xs">Can the hat's details / supply be changed after creation?</Text>
+          <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Allow edits</Text>
+          <Text color="var(--commons-muted)" fontSize="xs">Allow changes to the role details and seat limit later.</Text>
         </Box>
-        <Switch
+        <Switch aria-label="Allow edits"
           colorScheme="purple"
           isChecked={Boolean(rc.mutable)}
           onChange={(e) => update({ mutable: e.target.checked })}
@@ -529,21 +513,19 @@ const RoleConfigurator = ({
       <Box
         p={4}
         borderRadius="md"
-        bg="whiteAlpha.50"
-        border="1px solid rgba(148, 115, 220, 0.2)"
+        bg="gray.50"
+        border="1px solid var(--commons-line)"
       >
         <HStack justify="space-between">
           <Box>
-            <Text color="gray.200" fontSize="sm" fontWeight="medium">
+            <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">
               Members can create governance proposals
             </Text>
-            <Text color="gray.500" fontSize="xs">
-              {accessV2Enabled
-                ? 'Lets members of this role open a binding vote.'
-                : "Adds the new role to HybridVoting's creator-hat allowlist."}
+            <Text color="var(--commons-muted)" fontSize="xs">
+              Members of this role can open a binding vote.
             </Text>
           </Box>
-          <Switch
+          <Switch aria-label="Create governance proposals"
             colorScheme="purple"
             isChecked={Boolean(rc.canVote)}
             onChange={(e) => update({ canVote: e.target.checked })}
@@ -556,18 +538,18 @@ const RoleConfigurator = ({
       <Box
         p={4}
         borderRadius="md"
-        bg="whiteAlpha.50"
-        border="1px solid rgba(148, 115, 220, 0.2)"
+        bg="gray.50"
+        border="1px solid var(--commons-line)"
       >
         <VStack align="stretch" spacing={2}>
           <Box>
-            <Text color="gray.200" fontSize="sm" fontWeight="medium">Global task permissions</Text>
-            <Text color="gray.500" fontSize="xs">
+            <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Global task permissions</Text>
+            <Text color="var(--commons-muted)" fontSize="xs">
               Applies to every project, including ones created later. Per-project grants below override these.
             </Text>
           </Box>
           <PermissionMaskCheckboxes mask={rc.globalPerms} onToggle={handleGlobalPermToggle} />
-          <Text color="gray.500" fontSize="2xs">
+          <Text color="var(--commons-muted)" fontSize="2xs">
             EDIT_FULL already includes EDIT_META. SELF_REVIEW only applies alongside REVIEW.
           </Text>
         </VStack>
@@ -576,16 +558,16 @@ const RoleConfigurator = ({
       <Box
         p={4}
         borderRadius="md"
-        bg="whiteAlpha.50"
-        border="1px solid rgba(148, 115, 220, 0.2)"
+        bg="gray.50"
+        border="1px solid var(--commons-line)"
       >
         <VStack align="stretch" spacing={3}>
           <HStack justify="space-between">
             <Box>
-              <Text color="gray.200" fontSize="sm" fontWeight="medium">Can create projects &amp; tasks</Text>
-              <Text color="gray.500" fontSize="xs">Org-wide permission to create new projects and tasks.</Text>
+              <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Can create projects &amp; tasks</Text>
+              <Text color="var(--commons-muted)" fontSize="xs">Org-wide permission to create new projects and tasks.</Text>
             </Box>
-            <Switch
+            <Switch aria-label="Create projects and tasks"
               colorScheme="purple"
               isChecked={Boolean(rc.canCreateTasks)}
               onChange={(e) => update({ canCreateTasks: e.target.checked })}
@@ -593,10 +575,10 @@ const RoleConfigurator = ({
           </HStack>
           <HStack justify="space-between">
             <Box>
-              <Text color="gray.200" fontSize="sm" fontWeight="medium">Can organize the folder tree</Text>
-              <Text color="gray.500" fontSize="xs">Group and reorder projects by publishing folder-tree updates.</Text>
+              <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Can organize the folder tree</Text>
+              <Text color="var(--commons-muted)" fontSize="xs">Group and reorder projects by publishing folder-tree updates.</Text>
             </Box>
-            <Switch
+            <Switch aria-label="Organize folders"
               colorScheme="purple"
               isChecked={Boolean(rc.canOrganizeFolders)}
               onChange={(e) => update({ canOrganizeFolders: e.target.checked })}
@@ -608,14 +590,14 @@ const RoleConfigurator = ({
       <Box
         p={4}
         borderRadius="md"
-        bg="whiteAlpha.50"
-        border="1px solid rgba(148, 115, 220, 0.2)"
+        bg="gray.50"
+        border="1px solid var(--commons-line)"
       >
         <VStack align="stretch" spacing={3}>
           <HStack justify="space-between" align="center">
             <Box>
-              <Text color="gray.200" fontSize="sm" fontWeight="medium">Per-project permissions (optional)</Text>
-              <Text color="gray.500" fontSize="xs">
+              <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Per-project permissions (optional)</Text>
+              <Text color="var(--commons-muted)" fontSize="xs">
                 Override the global permissions above for a specific project.
               </Text>
             </Box>
@@ -623,7 +605,7 @@ const RoleConfigurator = ({
               size="xs"
               leftIcon={<AddIcon boxSize={2.5} />}
               variant="ghost"
-              color="purple.300"
+              color="var(--commons-violet)"
               onClick={handleAddProjectPerm}
               isDisabled={(allProjects || []).length === 0}
             >
@@ -642,8 +624,8 @@ const RoleConfigurator = ({
                   key={idx}
                   p={3}
                   borderRadius="md"
-                  bg="whiteAlpha.50"
-                  border="1px solid rgba(148, 115, 220, 0.15)"
+                  bg="gray.50"
+                  border="1px solid var(--commons-line)"
                 >
                   <VStack align="stretch" spacing={2}>
                     <HStack>
@@ -652,10 +634,9 @@ const RoleConfigurator = ({
                         value={p.projectId || ''}
                         onChange={(e) => handleProjectPickerChange(idx, e.target.value)}
                         placeholder="Select project"
-                        {...inputStyles}
                       >
                         {(allProjects || []).map(proj => (
-                          <option key={proj.id} value={proj.id} style={{ background: '#1a1a2e' }}>
+                          <option key={proj.id} value={proj.id}>
                             {proj.name || proj.title || proj.id.slice(0, 10)}
                           </option>
                         ))}
@@ -665,8 +646,8 @@ const RoleConfigurator = ({
                         icon={<DeleteIcon boxSize={3} />}
                         size="sm"
                         variant="ghost"
-                        color="gray.400"
-                        _hover={{ color: 'red.300', bg: 'whiteAlpha.100' }}
+                        color="var(--commons-muted)"
+                        _hover={{ color: 'red.700', bg: 'blue.50' }}
                         onClick={() => handleRemoveProjectPerm(idx)}
                       />
                     </HStack>
@@ -688,18 +669,18 @@ const RoleConfigurator = ({
       <Box
         p={4}
         borderRadius="md"
-        bg="whiteAlpha.50"
-        border="1px solid rgba(148, 115, 220, 0.2)"
+        bg="gray.50"
+        border="1px solid var(--commons-line)"
       >
         <HStack justify="space-between">
           <Box>
-            <Text color="gray.200" fontSize="sm" fontWeight="medium">Anyone in the group can join</Text>
-            <Text color="gray.500" fontSize="xs">
+            <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Anyone in the group can join</Text>
+            <Text color="var(--commons-muted)" fontSize="xs">
               Leave this off and people join only when a vote adds them, they accept an invitation,
               or they collect enough vouches.
             </Text>
           </Box>
-          <Switch
+          <Switch aria-label="Anyone can join"
             colorScheme="purple"
             isChecked={Boolean(rc.openRole)}
             onChange={(e) => update({ openRole: e.target.checked })}
@@ -710,16 +691,16 @@ const RoleConfigurator = ({
       <Box
         p={4}
         borderRadius="md"
-        bg="whiteAlpha.50"
-        border="1px solid rgba(148, 115, 220, 0.2)"
+        bg="gray.50"
+        border="1px solid var(--commons-line)"
       >
         <VStack align="stretch" spacing={3}>
           <HStack justify="space-between">
             <Box>
-              <Text color="gray.200" fontSize="sm" fontWeight="medium">Default eligible</Text>
-              <Text color="gray.500" fontSize="xs">Wearers start eligible to hold the hat.</Text>
+              <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Default eligible</Text>
+              <Text color="var(--commons-muted)" fontSize="xs">Members are eligible for this role by default.</Text>
             </Box>
-            <Switch
+            <Switch aria-label="Default eligibility"
               colorScheme="purple"
               isChecked={Boolean(rc.defaultEligible)}
               onChange={(e) => update({ defaultEligible: e.target.checked })}
@@ -727,10 +708,10 @@ const RoleConfigurator = ({
           </HStack>
           <HStack justify="space-between">
             <Box>
-              <Text color="gray.200" fontSize="sm" fontWeight="medium">Default in good standing</Text>
-              <Text color="gray.500" fontSize="xs">Wearers start with good standing flag set.</Text>
+              <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Default in good standing</Text>
+              <Text color="var(--commons-muted)" fontSize="xs">Members start in good standing.</Text>
             </Box>
-            <Switch
+            <Switch aria-label="Default good standing"
               colorScheme="purple"
               isChecked={Boolean(rc.defaultStanding)}
               onChange={(e) => update({ defaultStanding: e.target.checked })}
@@ -743,18 +724,18 @@ const RoleConfigurator = ({
       <Box
         p={4}
         borderRadius="md"
-        bg="whiteAlpha.50"
-        border="1px solid rgba(148, 115, 220, 0.2)"
+        bg="gray.50"
+        border="1px solid var(--commons-line)"
       >
         <VStack align="stretch" spacing={3}>
           <HStack justify="space-between">
             <Box>
-              <Text color="gray.200" fontSize="sm" fontWeight="medium">Enable vouching</Text>
-              <Text color="gray.500" fontSize="xs">
-                New wearers must collect vouches from a chosen role before claiming.
+              <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Enable vouching</Text>
+              <Text color="var(--commons-muted)" fontSize="xs">
+                New members must collect vouches from a chosen role before claiming.
               </Text>
             </Box>
-            <Switch
+            <Switch aria-label="Enable vouching"
               colorScheme="purple"
               isChecked={Boolean(rc.vouching?.enabled)}
               onChange={(e) => updateVouching({ enabled: e.target.checked })}
@@ -764,23 +745,23 @@ const RoleConfigurator = ({
           {rc.vouching?.enabled ? (
             <VStack align="stretch" spacing={3} pt={2}>
               <FormControl>
-                <FormLabel color="gray.200" fontSize="sm">Vouches required (quorum)</FormLabel>
+                <FormLabel color="var(--commons-ink)" fontSize="sm">Vouches required (quorum)</FormLabel>
                 <NumberInput
                   min={1}
                   max={1000}
                   value={rc.vouching.quorum}
                   onChange={(_, value) => updateVouching({ quorum: Number.isFinite(value) ? value : rc.vouching.quorum })}
                 >
-                  <NumberInputField {...inputStyles} />
+                  <NumberInputField />
                   <NumberInputStepper>
-                    <NumberIncrementStepper color="gray.300" />
-                    <NumberDecrementStepper color="gray.300" />
+                    <NumberIncrementStepper color="var(--commons-ink)" />
+                    <NumberDecrementStepper color="var(--commons-ink)" />
                   </NumberInputStepper>
                 </NumberInput>
               </FormControl>
 
               <FormControl>
-                <FormLabel color="gray.200" fontSize="sm">Voucher role</FormLabel>
+                <FormLabel color="var(--commons-ink)" fontSize="sm">Voucher role</FormLabel>
                 <Select
                   value={rc.vouching.selfVouch ? SENTINEL_SELF_VOUCH : (rc.vouching.voucherHatId || '')}
                   onChange={(e) => {
@@ -792,31 +773,30 @@ const RoleConfigurator = ({
                     }
                   }}
                   placeholder="Select voucher role"
-                  {...inputStyles}
                 >
-                  <option value={SENTINEL_SELF_VOUCH} style={{ background: '#1a1a2e' }}>
+                  <option value={SENTINEL_SELF_VOUCH}>
                     This role vouches for itself
                   </option>
                   {allRoles.map(role => (
-                    <option key={role.hatId} value={role.hatId} style={{ background: '#1a1a2e' }}>
+                    <option key={role.hatId} value={role.hatId}>
                       {role.name}
                     </option>
                   ))}
                 </Select>
-                <FormHelperText color="gray.500">
-                  Whose vouches count toward the quorum. Self-vouch means existing wearers vouch.
+                <FormHelperText color="var(--commons-muted)">
+                  Whose vouches count toward the quorum. Self-vouch means current role holders vouch.
                 </FormHelperText>
               </FormControl>
 
               {!accessV2Enabled && (
               <HStack justify="space-between">
                 <Box>
-                  <Text color="gray.200" fontSize="sm" fontWeight="medium">Combine with hierarchy</Text>
-                  <Text color="gray.500" fontSize="xs">
-                    OR vouching with the existing hat-admin chain (recommended off).
+                  <Text color="var(--commons-ink)" fontSize="sm" fontWeight="medium">Combine with hierarchy</Text>
+                  <Text color="var(--commons-muted)" fontSize="xs">
+                    Either vouches or administrative eligibility can qualify a member.
                   </Text>
                 </Box>
-                <Switch
+                <Switch aria-label="Combine with hierarchy"
                   colorScheme="purple"
                   isChecked={Boolean(rc.vouching.combineWithHierarchy)}
                   onChange={(e) => updateVouching({ combineWithHierarchy: e.target.checked })}
@@ -839,7 +819,7 @@ const RoleConfigurator = ({
           size="sm"
           onClick={() => setStep(3)}
         >
-          Next: Initial wearers
+          Next: Initial members
         </Button>
       </HStack>
     </VStack>
@@ -850,20 +830,19 @@ const RoleConfigurator = ({
     <VStack align="stretch" spacing={4}>
       <StepHeader
         step={3}
-        title="Initial wearers"
+        title="Initial members"
         subtitle="People who get the role immediately (optional)"
         onBack={() => setStep(2)}
       />
 
       <InputGroup>
         <InputLeftElement pointerEvents="none">
-          <Icon as={FiSearch} color="gray.400" />
+          <Icon as={FiSearch} color="var(--commons-muted)" />
         </InputLeftElement>
         <Input
-          placeholder="Search members by name or address"
+          aria-label="Find initial members" placeholder="Search members by name or address"
           value={memberSearch}
           onChange={(e) => setMemberSearch(e.target.value)}
-          {...inputStyles}
         />
       </InputGroup>
 
@@ -877,23 +856,24 @@ const RoleConfigurator = ({
         <VStack align="stretch" spacing={1} maxH="200px" overflowY="auto">
           {availableMembers.map(member => (
             <HStack
+              as="button" type="button" textAlign="left" flexShrink={0}
               key={member.address}
               p={2}
               borderRadius="md"
-              bg="whiteAlpha.50"
-              border="1px solid rgba(148, 115, 220, 0.15)"
+              bg="gray.50"
+              border="1px solid var(--commons-line)"
               justify="space-between"
               cursor="pointer"
-              _hover={{ bg: 'whiteAlpha.100', borderColor: 'purple.400' }}
+              _hover={{ bg: 'blue.50', borderColor: 'purple.400' }}
               onClick={() => handleAddMember(member)}
             >
               <VStack align="start" spacing={0}>
-                <Text fontSize="sm" color="white" fontWeight="medium">{member.name}</Text>
-                <Text fontSize="xs" color="gray.400" fontFamily="mono">
+                <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium">{member.name}</Text>
+                <Text fontSize="xs" color="var(--commons-muted)" fontFamily="mono">
                   {member.address.slice(0, 6)}…{member.address.slice(-4)}
                 </Text>
               </VStack>
-              <Icon as={FiUserPlus} color="purple.300" />
+              <Icon as={FiUserPlus} color="var(--commons-violet)" />
             </HStack>
           ))}
         </VStack>
@@ -906,26 +886,24 @@ const RoleConfigurator = ({
             spacing={2}
             p={3}
             borderRadius="md"
-            bg="whiteAlpha.50"
-            border="1px solid rgba(148, 115, 220, 0.2)"
+            bg="gray.50"
+            border="1px solid var(--commons-line)"
           >
-            <Text fontSize="xs" color="gray.300" fontWeight="medium">Add by address</Text>
+            <Text fontSize="xs" color="var(--commons-ink)" fontWeight="medium">Add by address</Text>
             <HStack>
               <Input
-                placeholder="Display name (optional)"
+                aria-label="Display name" placeholder="Display name (optional)"
                 value={manualName}
                 onChange={(e) => setManualName(e.target.value)}
-                {...inputStyles}
               />
               <Input
-                placeholder="0x…"
+                aria-label="Member address" placeholder="0x…"
                 value={manualAddress}
                 onChange={(e) => setManualAddress(e.target.value)}
-                {...inputStyles}
               />
             </HStack>
             <HStack justify="flex-end">
-              <Button size="xs" variant="ghost" color="gray.300" onClick={() => {
+              <Button size="xs" variant="ghost" color="var(--commons-ink)" onClick={() => {
                 setShowManualEntry(false);
                 setManualName('');
                 setManualAddress('');
@@ -938,7 +916,7 @@ const RoleConfigurator = ({
                 onClick={handleAddManualWearer}
                 isDisabled={!utils.isAddress(manualAddress.trim())}
               >
-                Add wearer
+                Add member
               </Button>
             </HStack>
           </VStack>
@@ -947,7 +925,7 @@ const RoleConfigurator = ({
             size="xs"
             leftIcon={<AddIcon boxSize={2.5} />}
             variant="ghost"
-            color="purple.300"
+            color="var(--commons-violet)"
             onClick={() => setShowManualEntry(true)}
           >
             Add by address
@@ -956,12 +934,12 @@ const RoleConfigurator = ({
       </Box>
 
       <Box>
-        <Text fontSize="xs" color="gray.400" mb={2} textTransform="uppercase" letterSpacing="wide">
-          Initial wearers ({(rc.initialWearers || []).length})
+        <Text fontSize="xs" color="var(--commons-muted)" mb={2}>
+          Initial members ({(rc.initialWearers || []).length})
         </Text>
         {(rc.initialWearers || []).length === 0 ? (
           <EmptyBox>
-            No initial wearers. The role will be created empty — members can be added later via mint proposals or by claiming if vouching is configured.
+            No initial members. Members can join later by vote or through vouching if enabled.
           </EmptyBox>
         ) : (
           <VStack align="stretch" spacing={1}>
@@ -970,26 +948,25 @@ const RoleConfigurator = ({
                 key={`${w.address}-${idx}`}
                 p={2}
                 borderRadius="md"
-                bg="whiteAlpha.50"
-                border="1px solid rgba(148, 115, 220, 0.2)"
+                bg="gray.50"
+                border="1px solid var(--commons-line)"
                 justify="space-between"
               >
                 <VStack align="start" spacing={0}>
-                  <Text fontSize="sm" color="white" fontWeight="medium">
+                  <Text fontSize="sm" color="var(--commons-ink)" fontWeight="medium">
                     {w.name || 'Unnamed'}
-                    <Badge ml={2} colorScheme="purple" fontSize="2xs">wearer</Badge>
                   </Text>
-                  <Text fontSize="xs" color="gray.400" fontFamily="mono">
+                  <Text fontSize="xs" color="var(--commons-muted)" fontFamily="mono">
                     {w.address.slice(0, 6)}…{w.address.slice(-4)}
                   </Text>
                 </VStack>
                 <IconButton
-                  aria-label="Remove wearer"
+                  aria-label="Remove member"
                   icon={<DeleteIcon boxSize={3} />}
                   size="sm"
                   variant="ghost"
-                  color="gray.400"
-                  _hover={{ color: 'red.300', bg: 'whiteAlpha.100' }}
+                  color="var(--commons-muted)"
+                  _hover={{ color: 'red.700', bg: 'blue.50' }}
                   onClick={() => handleRemoveWearer(idx)}
                 />
               </HStack>
@@ -1001,8 +978,8 @@ const RoleConfigurator = ({
       {/* Last sub-step, so deliberately no button here: the wizard footer's
           Next carries on to the vote details. This used to be a lone Back,
           which made the sub-step look like a dead end. */}
-      <Text fontSize="xs" color="gray.500" textAlign="right">
-        Initial wearers are optional — use Next below when you're done.
+      <Text fontSize="xs" color="var(--commons-muted)" textAlign="right">
+        Initial members are optional — use Next below when you're done.
       </Text>
     </VStack>
   );
@@ -1012,49 +989,49 @@ const RoleConfigurator = ({
     if (!rc.name || !rc.parentHatId) return null;
     const lines = [];
     lines.push(
-      <Text key="create" fontSize="sm" color="green.300">
-        ✓ Create role <b>{rc.name}</b> under <b>{parentRoleName || `hat ${rc.parentHatId.slice?.(0, 8) || rc.parentHatId}`}</b> (max {rc.maxSupply})
+      <Text key="create" fontSize="sm" color="green.700">
+        ✓ Create role <b>{rc.name}</b> under <b>{parentRoleName || `role ${rc.parentHatId.slice?.(0, 8) || rc.parentHatId}`}</b> (max {rc.maxSupply})
       </Text>
     );
     if (rc.vouching?.enabled) {
       const q = Number(rc.vouching.quorum) || 1;
       lines.push(
-        <Text key="vouch" fontSize="sm" color="green.300">
+        <Text key="vouch" fontSize="sm" color="green.700">
           ✓ Require <b>{q}</b> vouch{q > 1 ? 'es' : ''} from <b>{voucherRoleName || 'selected role'}</b> to claim
         </Text>
       );
     }
     if (rc.canVote) {
       lines.push(
-        <Text key="canvote" fontSize="sm" color="green.300">
+        <Text key="canvote" fontSize="sm" color="green.700">
           ✓ Members of <b>{rc.name}</b> can create governance proposals
         </Text>
       );
     }
     if (Number(rc.globalPerms) > 0) {
       lines.push(
-        <Text key="globalperms" fontSize="sm" color="green.300">
+        <Text key="globalperms" fontSize="sm" color="green.700">
           ✓ Grant <b>{maskLabels(rc.globalPerms).join(', ')}</b> on <b>all projects</b> (org-wide)
         </Text>
       );
     }
     if (rc.canCreateTasks) {
       lines.push(
-        <Text key="cancreate" fontSize="sm" color="green.300">
+        <Text key="cancreate" fontSize="sm" color="green.700">
           ✓ Members of <b>{rc.name}</b> can create projects &amp; tasks
         </Text>
       );
     }
     if (rc.canOrganizeFolders) {
       lines.push(
-        <Text key="canorganize" fontSize="sm" color="green.300">
+        <Text key="canorganize" fontSize="sm" color="green.700">
           ✓ Members can reorganize the task folder tree
         </Text>
       );
     }
     if (rc.description?.trim() && rc.mutable) {
       lines.push(
-        <Text key="desc" fontSize="sm" color="green.300">
+        <Text key="desc" fontSize="sm" color="green.700">
           ✓ Save role description on-chain (Hats metadata via IPFS)
         </Text>
       );
@@ -1062,8 +1039,8 @@ const RoleConfigurator = ({
     const wearerCount = (rc.initialWearers || []).length;
     if (wearerCount > 0) {
       lines.push(
-        <Text key="mint" fontSize="sm" color="green.300">
-          ✓ Mint to <b>{wearerCount}</b> initial wearer{wearerCount > 1 ? 's' : ''}
+        <Text key="mint" fontSize="sm" color="green.700">
+          ✓ Add <b>{wearerCount}</b> initial member{wearerCount > 1 ? 's' : ''}
         </Text>
       );
     }
@@ -1073,7 +1050,7 @@ const RoleConfigurator = ({
         const labels = maskLabels(p.mask);
         if (labels.length > 0) {
           lines.push(
-            <Text key={`proj-${i}`} fontSize="sm" color="green.300">
+            <Text key={`proj-${i}`} fontSize="sm" color="green.700">
               ✓ Grant <b>{labels.join(', ')}</b> on project <b>{p.projectName || p.projectId?.slice(0, 10)}</b>
             </Text>
           );
@@ -1085,11 +1062,11 @@ const RoleConfigurator = ({
       <Box
         p={4}
         borderRadius="md"
-        bg="whiteAlpha.50"
+        bg="gray.50"
         border="1px solid rgba(56, 178, 172, 0.4)"
       >
-        <Text fontSize="xs" color="teal.300" fontWeight="bold" textTransform="uppercase" letterSpacing="wide" mb={2}>
-          If this vote passes:
+        <Text fontSize="sm" color="teal.800" fontWeight="600" mb={2}>
+          If this vote passes
         </Text>
         <VStack align="stretch" spacing={1}>
           {lines}

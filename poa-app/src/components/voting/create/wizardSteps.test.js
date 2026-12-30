@@ -7,6 +7,7 @@ import {
   CONFIG_TYPES,
   STEP_ERROR_KEYS,
   stepsForType,
+  proposalReads,
   resolveEntryStep,
 } from './wizardSteps';
 import { isComplete } from '@/lib/voting/proposalChecks';
@@ -278,5 +279,22 @@ describe('supportsVotingRestrictions', () => {
       expect(supportsVotingRestrictions(type)).toBe(false);
     }
     expect(supportsVotingRestrictions('normal')).toBe(true);
+  });
+});
+
+describe('intent-specific proposal reads', () => {
+  it.each([
+    ['normal', []], ['setter', []], ['createRole', ['roleCreation']],
+    ['transferFunds', ['pots']], ['election', ['governance']], ['removeRoleMembers', ['governance']],
+  ])('only enables the required reads while editing %s', (type, expected) => {
+    const enabled = overrides => Object.entries(proposalReads({ isOpen: true, type, authorityEnabled: true, step: STEP_DETAILS, ...overrides }))
+      .filter(([, active]) => active).map(([key]) => key);
+    expect(enabled({})).toEqual(expected);
+    expect(enabled({ step: undefined })).toEqual([]);
+    expect(enabled({ step: STEP_CONFIG })).toEqual(expected);
+    expect(enabled({ step: STEP_REVIEW })).toEqual(expected);
+    expect(enabled({ isOpen: false })).toEqual([]);
+    expect(enabled({ step: STEP_INTENT })).toEqual([]);
+    expect(enabled({ authorityEnabled: false })).toEqual(type === 'transferFunds' ? ['pots'] : []);
   });
 });
