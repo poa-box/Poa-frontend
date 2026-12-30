@@ -1,32 +1,16 @@
 /** Live governance view adapters. Protocol encoding and planning are core-owned. */
 import { planRoleRemovals } from '@poa-box/core/governance/elections';
-import { projectContext } from '@poa-box/core/tx/authority';
-import { parseProjectId } from '@/services/web3/utils/encoding';
+import { projectCtx } from '@/lib/accessV2/projectCtx';
 import { buildSetPerm, buildClearPerm } from '@/lib/accessV2/txBuilders';
 import { PERM_KEYS, GLOBAL_CTX, boolPermWord, maskPermWord, foldTag, FOLD_TAG } from '@/lib/accessV2/permKeys';
 import { buildRoleRemovalSummaries, roleRemovalConfigError } from '@/lib/accessV2/roleRemoval';
+
+export { projectCtx };
 
 export function estimateBatchGas(batch = []) {
   const BASE = 400_000;
   const PER_CALL = 250_000;
   return BASE + PER_CALL * (batch || []).length;
-}
-
-export function projectCtx(projectId) {
-  if (projectId === null || projectId === undefined) return GLOBAL_CTX;
-  const s = String(projectId).trim();
-  if (s === '') return GLOBAL_CTX;
-  // Composite subgraph id. Narrowly detected so the plain forms below keep their exact behaviour:
-  // parseProjectId's last resort is to KECCAK an unrecognised string, which would turn a short hex
-  // id like '0xabc' into an unrelated ctx.
-  const raw = /^0x[0-9a-fA-F]{40}-/.test(s) ? parseProjectId(s) : s;
-  let pid;
-  try {
-    pid = BigInt(raw);
-  } catch {
-    throw new Error(`accessV2: "${projectId}" is not a project id`);
-  }
-  return projectContext(pid.toString());
 }
 
 export function buildPermRows(perms = {}, projectPerms = []) {

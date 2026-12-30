@@ -22,7 +22,8 @@ export function useFolderDoc(foldersRoot) {
   const [doc, setDoc] = useState(makeEmptyFolderDoc());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [loadedRoot, setLoadedRoot] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [loadedRoot, setLoadedRoot] = useState(() => foldersRoot != null && isZeroRoot(foldersRoot) ? ZERO_FOLDER_ROOT : null);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,8 +68,9 @@ export function useFolderDoc(foldersRoot) {
     return () => {
       cancelled = true;
     };
-  }, [foldersRoot, fetchFromIpfs]);
+  }, [foldersRoot, fetchFromIpfs, attempt]);
 
   const current = loadedRoot === foldersRoot || (foldersRoot != null && isZeroRoot(foldersRoot) && loadedRoot === ZERO_FOLDER_ROOT);
-  return { doc: current ? doc : null, loading, error, loadedRoot: current ? loadedRoot : null };
+  return { doc: current ? doc : null, loading, error, loadedRoot: current ? loadedRoot : null,
+    retry: () => setAttempt(previous => previous + 1) };
 }

@@ -2,8 +2,8 @@
  * VotingPage — the lifecycle voting board.
  *
  * Wave 2: replaces the old tabbed VotingTabs/VotingPanel surface with a single
- * lifecycle board (VotingBoard) fed by useVoteLanes, one GovernanceStrip
- * education header on top, and ONE PollDetail (replacing pollModal +
+ * lifecycle board (VotingBoard) fed by useVoteLanes, a voting guide
+ * alongside the board, and ONE PollDetail (replacing pollModal +
  * CompletedPollModal) driven by usePollNavigation.
  *
  * Container responsibilities (kept out of the presentation components):
@@ -14,15 +14,15 @@
 
 import dynamic from 'next/dynamic';
 import { shouldWaitForAccount } from '@/lib/services/accountReadiness';
-import React, { useState, useCallback, useEffect, useRef, useMemo, createContext, useContext } from "react";
+import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/router";
-import { Box, Container, Center, Flex, Heading, Button, Icon, Link, Tooltip, useToast, Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalCloseButton } from "@chakra-ui/react";
-import { PiPlusCircle, PiScales } from "react-icons/pi";
+import { Box, Center, Flex, Button, Icon, Tooltip, useToast } from "@chakra-ui/react";
+import { PiPlusCircle } from "react-icons/pi";
 import {
   isContractAvailable, CONTRACT_MAP, buildSetterCopy,
 } from "@/config/setterDefinitions";
 import CommunityLoadingState from "@/components/shared/CommunityLoadingState";
-import GlassBack from "./GlassBack";
+import styles from "@/components/voting/Voting.module.css";
 import { useOrgGate } from "@/components/shared/OrgDeadEnd";
 import { usePOContext } from "@/context/POContext";
 import { useVotingContext } from "@/context/VotingContext";
@@ -50,30 +50,7 @@ import { getBountyTokenOptions } from "@/util/tokens";
 import Navbar from "@/templateComponents/studentOrgDAO/NavBar";
 import VotingEducationHeader from "./VotingEducationHeader";
 import { VotingBoard } from "./VotingBoard";
-const DialogLoadingContext = createContext(null);
-
-function DialogLoading({ error, retry }) {
-  const dialog = useContext(DialogLoadingContext);
-  if (!dialog?.isOpen) return null;
-  return (
-    <Modal isOpen onClose={dialog.onClose} isCentered>
-      <ModalOverlay />
-      <ModalContent bg="gray.800" color="white">
-        <ModalHeader>{dialog.title}</ModalHeader>
-        <ModalCloseButton />
-        <ModalBody role={error ? 'alert' : 'status'} aria-live="polite">
-          {error ? 'This form could not finish loading.' : 'Getting this form ready…'}
-        </ModalBody>
-        <ModalFooter gap={3}>
-          <Button variant="ghost" onClick={dialog.onClose}>Close</Button>
-          {error && <Button onClick={retry}>Try again</Button>}
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
-  );
-}
-
-const PollDetail = dynamic(() => import("@/components/voting/PollDetail").then((module) => module.PollDetail), { loading: DialogLoading });
+import { DeferredPollDetail, DialogLoading, DialogLoadingContext } from '@/components/voting/DeferredPollDetail';
 const CreateVoteModal = dynamic(() => import("@/components/voting/CreateVoteModal"), { loading: DialogLoading });
 import OrgConstitution from "./OrgConstitution";
 
@@ -138,6 +115,7 @@ const VotingPage = () => {
     hybridVotingCompleted,
     votingType: PTVoteType,
     resolveMissingPoll,
+    hasMoreProposals,
     votingClasses,
     hybridThresholdPct,
     hybridQuorum,
@@ -181,9 +159,7 @@ const VotingPage = () => {
   // Keep dialog state after its first opening, without mounting closed forms
   // during board startup. The open flag also covers first-render deep links.
   const [createMounted, setCreateMounted] = useState(false);
-  const [detailMounted, setDetailMounted] = useState(false);
   useEffect(() => { if (showCreatePoll) setCreateMounted(true); }, [showCreatePoll]);
-  useEffect(() => { if (isDetailOpen) setDetailMounted(true); }, [isDetailOpen]);
 
   // Cast + finalize handlers shared with the /votes archive.
   // `voting`/`executeWithNotification` come from here too — proposal creation
@@ -620,71 +596,28 @@ const VotingPage = () => {
           <CommunityLoadingState label="Loading community decisions…" />
         </Center>
       ) : (
-        <Container maxW="container.2xl" py={4} px={{ base: "1%", md: "3%" }} minH="100vh" background={pageBackground()}>
-          {/* GovernanceStrip — the one-line education header. `modalOpen` holds
-              its first-visit coach-mark back while a modal owns the screen. */}
-          <Box data-tour="voting-header" mb={6}>
-            <VotingEducationHeader
-              selectedTab={0}
-              PTVoteType={PTVoteType}
-              modalOpen={isDetailOpen || showCreatePoll}
-            />
-          </Box>
-
-          {/* Board panel — the dark glass container the whole board lives in.
-              Lane headers, chips, and cards are unreadable directly on themed
-              org backgrounds (e.g. Test6 mint), so everything sits on glass,
-              matching the /votes archive panels and the old VotingPanel. */}
-          <Box
-            position="relative"
-            zIndex={1}
-            borderRadius="3xl"
-            p={{ base: 4, md: 8 }}
-            mb={8}
-            w="100%"
-            maxW="1400px"
-            mx="auto"
-            boxShadow="lg"
-          >
-            <GlassBack />
-
-            {/* Board header row: title + Create Vote CTA (top-right). */}
-            <Flex justify="space-between" align="center" mb={5} gap={3} flexWrap="wrap">
+        <main className={`poa-commons ${styles.page}`}>
+          <header className={styles.header}>
+            <div className={styles.pageTitle}>
+              <h1>Voting</h1>
+              <a className={styles.jump} href="#voting-guide">How voting works</a>
+            </div>
+            {(hasMemberRole || canCreate) && (
               <Flex align="center" gap={3} flexWrap="wrap">
-                <Heading as="h1" size="lg" color="white" fontWeight="800">
-                  Votes
-                </Heading>
-                <Link
-                  display="inline-flex"
-                  alignItems="center"
-                  gap={1}
-                  fontSize="sm"
-                  fontWeight="600"
-                  color="gray.300"
-                  _hover={{ color: "white", textDecoration: "none" }}
-                  onClick={() => {
-                    if (typeof document !== "undefined") {
-                      document.getElementById("our-rules")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }
-                  }}
-                >
-                  <Icon as={PiScales} boxSize={4} />
-                  Our rules
-                </Link>
-              </Flex>
-              {hasMemberRole && (
                 <Tooltip
                   isDisabled={canCreate}
                   hasArrow
-                  label="Only members holding a vote-creator role can start votes. Ask an admin to grant you one."
+                  label="You need a role that can start votes. Check Our rules to see who can create them."
                 >
                   <Box display="inline-block">
                     <Button
+                      id="create-vote"
+                      scrollMarginTop="6rem"
                       leftIcon={<Icon as={PiPlusCircle} boxSize={5} />}
-                      minH="44px"
-                      bg="#9473DC"
+                      minH="42px"
+                      bg="var(--commons-violet)"
                       color="white"
-                      _hover={{ bg: "#B79BF0" }}
+                      _hover={{ bg: "purple.800" }}
                       isDisabled={!canCreate}
                       onClick={handleCreatePollClick}
                     >
@@ -692,18 +625,26 @@ const VotingPage = () => {
                     </Button>
                   </Box>
                 </Tooltip>
-              )}
-            </Flex>
+                {!canCreate && !creatorGateLoading && (
+                  <a className={styles.link} href="#our-rules">Who can create a vote?</a>
+                )}
+              </Flex>
+            )}
+          </header>
 
+          <div className={styles.continuation}>
             <RoleContinuationPanel ctx={roleCreation}
               completedVotes={hybridVotingCompleted}
               onResume={form => {
                 restoreProposal({ type: 'createRole', name: `Configure ${form.name}`, description: `Apply the saved settings for ${form.name}.`, roleFormV2: form });
                 setDeepLinkedOpen(true); setShowCreatePoll(true);
               }} />
+          </div>
 
+          <div className={styles.columns}>
             <VotingBoard
               lanes={lanes}
+              hasMore={hasMoreProposals}
               loading={loading}
               error={error}
               onRetry={refetch}
@@ -712,20 +653,21 @@ const VotingPage = () => {
               poMembers={poMembers}
               isConnected={isConnected}
               isMember={hasMemberRole}
-              canCreate={canCreate}
-              onCreate={handleCreatePollClick}
               orgName={userDAO}
             />
-          </Box>
-
-          {/* Constitution — "Our rules" (collapsible, below the board). Takes
-              the whole gate: the propose rows follow the proposal-creator hat
-              rather than bare membership, and the "who can open a vote" section
-              describes the same creator sets that enable the Create button. */}
-          <OrgConstitution
-            voteGate={voteGate}
-            onProposeRuleChange={handleProposeRuleChange}
-          />
+            <aside aria-label="Voting guide" id="voting-guide" tabIndex={-1} className={styles.guide}>
+              <div data-tour="voting-header">
+                <VotingEducationHeader
+                  selectedTab={0}
+                  PTVoteType={PTVoteType}
+                  modalOpen={isDetailOpen || showCreatePoll}
+                  voteGate={voteGate}
+                />
+              </div>
+              <OrgConstitution voteGate={voteGate} onProposeRuleChange={handleProposeRuleChange} />
+              <a href="#vote-list" className={styles.jump}>Back to votes</a>
+            </aside>
+          </div>
 
           <DialogLoadingContext.Provider value={{ isOpen: showCreatePoll, onClose: handleCreatePollClick, title: "Create vote" }}>
           {(showCreatePoll || createMounted) && <CreateVoteModal
@@ -760,8 +702,7 @@ const VotingPage = () => {
           </DialogLoadingContext.Provider>
 
           {/* ONE detail surface for ongoing AND completed polls. */}
-          <DialogLoadingContext.Provider value={{ isOpen: isDetailOpen, onClose: onDetailClose, title: "Vote details" }}>
-          {(isDetailOpen || detailMounted) && <PollDetail
+          <DeferredPollDetail
             poll={livePoll}
             isOpen={isDetailOpen}
             onClose={onDetailClose}
@@ -771,9 +712,8 @@ const VotingPage = () => {
               directDemocracyVotingContractAddress,
               votingContractAddress
             )}
-          />}
-          </DialogLoadingContext.Provider>
-        </Container>
+          />
+        </main>
       )}
     </>
   );

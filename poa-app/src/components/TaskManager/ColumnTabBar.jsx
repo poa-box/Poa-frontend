@@ -41,19 +41,19 @@ const ColumnTabBar = ({ taskColumns, activeIndex, onSelect }) => {
               position="relative"
               bg="transparent"
               transition="background 0.15s ease"
-              _active={{ bg: 'whiteAlpha.100' }}
-              _hover={{ bg: 'whiteAlpha.50' }}
+              _active={{ bg: 'gray.100' }}
+              _hover={{ bg: 'gray.50' }}
               _focusVisible={{
                 outline: 'none',
                 boxShadow: 'inset 0 0 0 2px rgba(159, 122, 234, 0.7)',
               }}
             >
               <Flex direction="column" align="center" gap={0.5}>
-                <Flex align="center" gap={1.5}>
+                <Flex align="center" gap={1} minW={0} maxW="100%">
                   <Text
                     fontSize="0.72rem"
                     fontWeight={isActive ? '700' : '500'}
-                    color={isActive ? 'white' : 'whiteAlpha.600'}
+                    color={isActive ? 'var(--commons-ink)' : 'var(--commons-muted)'}
                     noOfLines={1}
                     textAlign="center"
                   >
@@ -61,13 +61,13 @@ const ColumnTabBar = ({ taskColumns, activeIndex, onSelect }) => {
                   </Text>
                   {count > 0 && (
                     <Box
-                      bg={isActive ? accent : 'whiteAlpha.200'}
-                      color={isActive ? 'gray.900' : 'whiteAlpha.700'}
+                      bg={isActive ? accent : 'gray.100'}
+                      color="gray.900"
                       fontSize="0.6rem"
                       fontWeight="700"
                       px={1.5}
                       borderRadius="full"
-                      minW="18px"
+                      minW="16px" flexShrink={0}
                       lineHeight="14px"
                       textAlign="center"
                     >

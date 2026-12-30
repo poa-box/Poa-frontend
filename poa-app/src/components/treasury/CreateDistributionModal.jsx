@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalFooter,
-  ModalCloseButton, VStack, HStack, Text, Button, Select, Input,
-  InputGroup, InputRightElement, Box, Divider, Alert, AlertIcon,
+  ModalBody, ModalFooter, VStack, HStack, Text, Button, Select, Input,
+  InputGroup, InputRightElement, Box, Alert, AlertIcon,
 } from '@chakra-ui/react';
+import TreasuryDialog from '@/components/treasury/TreasuryDialog';
 import PulseLoader from "@/components/shared/PulseLoader";
 import { FiCheck } from 'react-icons/fi';
 import { BigNumber } from '@ethersproject/bignumber';
@@ -46,11 +46,6 @@ const FETCH_PT_HOLDERS = gql`
     }
   }
 `;
-
-const glassLayerStyle = {
-  position: 'absolute', height: '100%', width: '100%',
-  zIndex: -1, borderRadius: 'inherit', backgroundColor: 'rgba(0, 0, 0, .85)',
-};
 
 const CreateDistributionModal = ({
   isOpen, onClose, paymentManagerAddress, orgChainId,
@@ -203,8 +198,8 @@ const CreateDistributionModal = ({
           return voting.createHybridProposal(votingContractAddress, proposalData);
         },
         {
-          pendingMessage: 'Creating distribution proposal...',
-          successMessage: 'Distribution proposal created! Members can now vote.',
+          pendingMessage: 'Creating payout proposal…',
+          successMessage: 'Payout proposal created. Members can now vote.',
         }
       );
 
@@ -227,171 +222,160 @@ const CreateDistributionModal = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} isCentered size="lg" closeOnOverlayClick={!isLoading}>
-      <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent bg="transparent" boxShadow="xl" borderRadius="2xl" position="relative" color="whitesmoke">
-        <div style={glassLayerStyle} />
-        <ModalHeader borderBottom="1px solid" borderColor="whiteAlpha.100">
-          Create Distribution Proposal
-        </ModalHeader>
-        <ModalCloseButton isDisabled={isLoading} />
-
-        <ModalBody py={6}>
-          {step === 'success' ? (
-            <VStack spacing={4} py={8}>
-              <Box w="64px" h="64px" borderRadius="full" bg="green.500" display="flex" alignItems="center" justifyContent="center">
-                <FiCheck size={32} color="white" />
-              </Box>
-              <Text fontSize="xl" fontWeight="bold">Proposal Created!</Text>
-              <Text color="gray.400" textAlign="center">
-                Members can now vote on distributing {amount} {selectedToken?.symbol} to members.
-              </Text>
-            </VStack>
-          ) : step === 'building' || step === 'submitting' ? (
-            <VStack spacing={4} py={8}>
-              <PulseLoader size="xl" color="purple.400" />
-              <Text fontSize="lg" fontWeight="bold">
-                {step === 'building' ? 'Preparing member payouts...' : 'Creating proposal...'}
-              </Text>
-              <Text color="gray.400" textAlign="center" fontSize="sm">
-                {step === 'building'
-                  ? `Computing proportional shares for ${holders.length} holders`
-                  : 'Please confirm the transaction in your wallet.'}
-              </Text>
-            </VStack>
-          ) : (
-            <VStack spacing={5}>
-              <Alert status="info" borderRadius="md" bg="whiteAlpha.100" color="gray.300">
-                <AlertIcon color="purple.300" />
-                <Text fontSize="sm">
-                  This creates a governance proposal. Members vote to approve the distribution.
-                </Text>
-              </Alert>
-              {(preparationError || pots.error || (selectedToken && !pots.loading && availability.status !== 'ready')) && <Alert status="warning" borderRadius="md">
+    <TreasuryDialog isOpen={isOpen} onClose={onClose} size="lg" busy={isLoading} title="Propose a payout">
+      <ModalBody py={6}>
+        {step === 'success' ? (
+          <VStack role="status" spacing={4} py={8}>
+            <Box w="64px" h="64px" borderRadius="full" bg="green.500" display="flex" alignItems="center" justifyContent="center">
+              <FiCheck size={32} color="white" />
+            </Box>
+            <Text fontSize="xl" fontWeight="bold">Proposal Created!</Text>
+            <Text color="gray.400" textAlign="center">
+              Members can now vote on the {amount} {selectedToken?.symbol} payout.
+            </Text>
+          </VStack>
+        ) : step === 'building' || step === 'submitting' ? (
+          <VStack role="status" spacing={4} py={8}>
+            <PulseLoader size="xl" color="purple.400" />
+            <Text fontSize="lg" fontWeight="bold">
+              {step === 'building' ? 'Preparing member payouts...' : 'Creating proposal...'}
+            </Text>
+            <Text color="gray.400" textAlign="center" fontSize="sm">
+              {step === 'building'
+                ? 'Checking eligible members and their balances…'
+                : 'Confirm the request when prompted.'}
+            </Text>
+          </VStack>
+        ) : (
+          <VStack spacing={5}>
+            <Text fontSize="sm" color="gray.300">
+              Members vote on the payout. If approved, eligible members can claim an amount based on their {tokenLabel} balance.
+            </Text>
+            {(preparationError || pots.error || (selectedToken && !pots.loading && availability.status !== 'ready')) && (
+              <Alert status="warning" borderRadius="md" alignItems="start">
                 <AlertIcon />
-                <Text fontSize="sm">{preparationError || 'Treasury details are unavailable. Refresh before creating a proposal.'}</Text>
-                <Button size="xs" onClick={() => { setPreparationError(null); void pots.refetch(); }} isDisabled={pots.loading}>Refresh treasury details</Button>
-              </Alert>}
+                <Box>
+                  <Text fontSize="sm">{preparationError || 'Treasury details are unavailable. Refresh before creating a proposal.'}</Text>
+                  <Button mt={2} size="sm" onClick={() => { setPreparationError(null); void pots.refetch(); }} isDisabled={pots.loading}>Refresh treasury details</Button>
+                </Box>
+              </Alert>
+            )}
 
-              {/* Token selector */}
-              <Box w="100%">
-                <Text mb={2} fontSize="sm" fontWeight="medium" color="gray.300">Asset</Text>
-                <Select
-                  placeholder="Select asset"
-                  value={selectedToken?.address || ''}
-                  onChange={(e) => {
-                    const token = tokens.find(t => t.address === e.target.value) || null;
-                    setSelectedToken(token);
-                    setAmount('');
-                  }}
-                  bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
-                  _hover={{ borderColor: 'purple.400' }}
-                  _focus={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
-                >
-                  {tokens.map(t => (
-                    <option key={t.address} value={t.address} style={{ background: '#1a1a2e' }}>
-                      {t.symbol} · {t.name}
-                    </option>
-                  ))}
-                </Select>
-              </Box>
+            {/* Token selector */}
+            <Box w="100%">
+              <Text as="label" htmlFor="payout-asset" display="block" mb={2} fontSize="sm" fontWeight="medium" color="gray.300">Asset</Text>
+              <Select
+                id="payout-asset"
+                placeholder="Select asset"
+                value={selectedToken?.address || ''}
+                onChange={(e) => {
+                  const token = tokens.find(t => t.address === e.target.value) || null;
+                  setSelectedToken(token);
+                  setAmount('');
+                }}
+              >
+                {tokens.map(t => (
+                  <option key={t.address} value={t.address} style={{ background: '#1a1a2e' }}>
+                    {t.symbol} · {t.name}
+                  </option>
+                ))}
+              </Select>
+            </Box>
 
-              {/* Amount */}
-              <Box w="100%">
-                <HStack justify="space-between" mb={2}>
-                  <Text fontSize="sm" fontWeight="medium" color="gray.300">Amount</Text>
-                  {selectedToken && (
-                    <Text fontSize="xs" color="gray.500">
-                      Treasury: {formattedBalance} {selectedToken.symbol}
-                    </Text>
-                  )}
-                </HStack>
-                <InputGroup>
-                  <Input
-                    type="number" placeholder="0.00" value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    isDisabled={!selectedToken}
-                    bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
-                    _hover={{ borderColor: 'purple.400' }}
-                    _focus={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
-                    step="any"
-                  />
-                  {selectedToken && (
-                    <InputRightElement pr={3} pointerEvents="none">
-                      <Text fontSize="sm" color="gray.400" fontWeight="medium">{selectedToken.symbol}</Text>
-                    </InputRightElement>
-                  )}
-                </InputGroup>
-                {amount && selectedToken && !isAmountValid() && (
-                  <Text fontSize="xs" color="red.300" mt={1}>
-                    {Number(amount) <= 0 ? 'Must be greater than 0' : availability.status !== 'ready'
-                      ? 'Refresh the treasury details before proposing a payout.' : 'Exceeds available treasury balance'}
+            {/* Amount */}
+            <Box w="100%">
+              <HStack justify="space-between" flexWrap="wrap" mb={2}>
+                <Text as="label" htmlFor="payout-amount" fontSize="sm" fontWeight="medium" color="gray.300">Total payout</Text>
+                {selectedToken && (
+                  <Text fontSize="xs" color="gray.400">
+                    Treasury: {pots.loading ? 'Checking…' : formattedBalance} {selectedToken.symbol}
                   </Text>
                 )}
-              </Box>
-
-              {/* Voting duration */}
-              <Box w="100%">
-                <Text mb={2} fontSize="sm" fontWeight="medium" color="gray.300">Voting Duration</Text>
-                <Select
-                  value={durationMinutes}
-                  onChange={(e) => setDurationMinutes(e.target.value)}
-                  bg="rgba(0,0,0,0.4)" border="1px solid" borderColor="whiteAlpha.200"
-                  _hover={{ borderColor: 'purple.400' }}
-                  _focus={{ borderColor: 'purple.400', boxShadow: '0 0 0 1px var(--chakra-colors-purple-400)' }}
-                >
-                  <option value="60" style={{ background: '#1a1a2e' }}>1 hour</option>
-                  <option value="720" style={{ background: '#1a1a2e' }}>12 hours</option>
-                  <option value="1440" style={{ background: '#1a1a2e' }}>24 hours</option>
-                  <option value="4320" style={{ background: '#1a1a2e' }}>3 days</option>
-                  <option value="10080" style={{ background: '#1a1a2e' }}>7 days</option>
-                </Select>
-              </Box>
-
-              <Divider borderColor="whiteAlpha.100" />
-
-              {/* Holder preview */}
-              <Box w="100%" bg="rgba(0,0,0,0.3)" borderRadius="md" p={3}>
-                <Text fontSize="sm" color="gray.300" fontWeight="medium" mb={1}>Distribution Preview</Text>
-                <Text fontSize="xs" color="gray.400">
-                  {holders.length > 0
-                    ? `${holders.length} ${tokenLabel} holders in the preview. Eligible members and balances are checked when you create the proposal.`
-                    : 'Eligible members and balances will be checked when you create the proposal.'}
+              </HStack>
+              <InputGroup>
+                <Input
+                  id="payout-amount" inputMode="decimal" pr={selectedToken ? 20 : 4}
+                  type="number" placeholder="0.00" value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  isDisabled={!selectedToken}
+                  step="any"
+                />
+                {selectedToken && (
+                  <InputRightElement w="auto" pr={3} pointerEvents="none">
+                    <Text fontSize="sm" color="gray.400" fontWeight="medium">{selectedToken.symbol}</Text>
+                  </InputRightElement>
+                )}
+              </InputGroup>
+              {selectedToken && !pots.loading && availability.status === 'ready' && availability.spendable !== pots.paymentManager && (
+                <Text fontSize="sm" color="gray.300" mt={1}>
+                  Available after existing commitments: {formatTokenAmount(availability.spendable, selectedToken.decimals, 4)} {selectedToken.symbol}
                 </Text>
-                {holders.length > 0 && amount && Number(amount) > 0 && selectedToken && (
-                  <Text fontSize="xs" color="gray.500" mt={1}>
-                    Top holder gets ~{(() => {
-                      try {
-                        const maxBal = holders.reduce((max, h) =>
-                          BigNumber.from(h.balance).gt(BigNumber.from(max.balance)) ? h : max, holders[0]);
-                        const totalSupply = holders.reduce((s, h) => s.add(BigNumber.from(h.balance)), BigNumber.from(0));
-                        const share = BigNumber.from(maxBal.balance).mul(parseUnits(amount, selectedToken.decimals)).div(totalSupply);
-                        return formatTokenAmount(share.toString(), selectedToken.decimals, 4);
-                      } catch { return '?'; }
-                    })()} {selectedToken.symbol}
-                    {holders[0]?.username ? ` (${holders.reduce((max, h) => BigNumber.from(h.balance).gt(BigNumber.from(max.balance)) ? h : max, holders[0]).username})` : ''}
-                  </Text>
-                )}
-              </Box>
-            </VStack>
-          )}
-        </ModalBody>
+              )}
+              {amount && selectedToken && !pots.loading && !isAmountValid() && (
+                <Text role="alert" fontSize="sm" color="red.300" mt={1}>
+                  {Number(amount) <= 0 ? 'Must be greater than 0' : availability.status !== 'ready'
+                    ? 'Refresh the treasury details before proposing a payout.' : 'Exceeds available treasury balance'}
+                </Text>
+              )}
+            </Box>
 
-        {step === 'form' && (
-          <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.100" gap={3}>
-            <Button variant="ghost" onClick={onClose} isDisabled={isLoading}>Cancel</Button>
-            <Button
-              colorScheme="purple"
-              onClick={handleSubmit}
-              isDisabled={!isAmountValid() || isLoading || !isReady || !accountAddress || isAuthHydrated === false || !votingContractAddress}
-              isLoading={isLoading}
-            >
-              Create Proposal
-            </Button>
-          </ModalFooter>
+            {/* Voting duration */}
+            <Box w="100%">
+              <Text as="label" htmlFor="payout-duration" display="block" mb={2} fontSize="sm" fontWeight="medium" color="gray.300">Voting duration</Text>
+              <Select
+                id="payout-duration"
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(e.target.value)}
+              >
+                <option value="60" style={{ background: '#1a1a2e' }}>1 hour</option>
+                <option value="720" style={{ background: '#1a1a2e' }}>12 hours</option>
+                <option value="1440" style={{ background: '#1a1a2e' }}>24 hours</option>
+                <option value="4320" style={{ background: '#1a1a2e' }}>3 days</option>
+                <option value="10080" style={{ background: '#1a1a2e' }}>7 days</option>
+              </Select>
+            </Box>
+
+            {/* Holder preview */}
+            <Box w="100%" bg="whiteAlpha.100" borderRadius="md" p={3}>
+              <Text fontSize="sm" color="gray.100" fontWeight="medium" mb={1}>Payout preview</Text>
+              <Text fontSize="sm" color="gray.300">
+                {holders.length > 0
+                  ? `${holders.length} ${tokenLabel} holders in the preview. Eligible members and balances are checked when you create the proposal.`
+                  : 'Eligible members and balances will be checked when you create the proposal.'}
+              </Text>
+              {holders.length > 0 && amount && Number(amount) > 0 && selectedToken && (
+                <Text fontSize="sm" color="gray.300" mt={1}>
+                  Largest estimated payout: {(() => {
+                    try {
+                      const maxBal = holders.reduce((max, h) =>
+                        BigNumber.from(h.balance).gt(BigNumber.from(max.balance)) ? h : max, holders[0]);
+                      const totalSupply = holders.reduce((s, h) => s.add(BigNumber.from(h.balance)), BigNumber.from(0));
+                      const share = BigNumber.from(maxBal.balance).mul(parseUnits(amount, selectedToken.decimals)).div(totalSupply);
+                      return formatTokenAmount(share.toString(), selectedToken.decimals, 4);
+                    } catch { return '?'; }
+                  })()} {selectedToken.symbol}
+                  {holders[0]?.username ? ` (${holders.reduce((max, h) => BigNumber.from(h.balance).gt(BigNumber.from(max.balance)) ? h : max, holders[0]).username})` : ''}
+                </Text>
+              )}
+            </Box>
+          </VStack>
         )}
-      </ModalContent>
-    </Modal>
+      </ModalBody>
+
+      {step === 'form' && (
+        <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
+          <Button variant="ghost" color="gray.200" onClick={onClose} isDisabled={isLoading}>Cancel</Button>
+          <Button
+            colorScheme="purple"
+            onClick={handleSubmit}
+            isDisabled={!isAmountValid() || isLoading || !isReady || !accountAddress || isAuthHydrated === false || !votingContractAddress}
+            isLoading={isLoading}
+          >
+            Create Proposal
+          </Button>
+        </ModalFooter>
+      )}
+    </TreasuryDialog>
   );
 };
 

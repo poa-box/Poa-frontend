@@ -26,7 +26,6 @@ import {
   SliderThumb,
   useDisclosure,
   useToast,
-  Spinner,
 } from '@chakra-ui/react';
 import { EditIcon, CloseIcon } from '@chakra-ui/icons';
 import { FiCamera } from 'react-icons/fi';
@@ -88,10 +87,10 @@ function loadImage(src) {
 
 function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled }) {
   const { addToIpfs } = useIPFScontext();
-  const resolvedAvatarSrc = useIpfsImage(avatarCid);
+  const resolvedAvatarSrc = useIpfsImage(localPreview ? null : avatarCid);
   const toast = useToast();
   const fileInputRef = useRef(null);
-  const prevPreviewRef = useRef(null);
+  const mounted = useRef(true);
   const { isOpen, onOpen, onClose } = useDisclosure();
 
   const [isUploading, setIsUploading] = useState(false);
@@ -100,15 +99,12 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
   const [zoom, setZoom] = useState(1);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
 
-  // Revoke previous blob URL when localPreview changes to prevent memory leaks
   React.useEffect(() => {
-    if (prevPreviewRef.current && prevPreviewRef.current !== localPreview) {
-      URL.revokeObjectURL(prevPreviewRef.current);
-    }
-    prevPreviewRef.current = localPreview;
-    return () => {
-      if (prevPreviewRef.current) URL.revokeObjectURL(prevPreviewRef.current);
-    };
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  React.useEffect(() => () => {
+    if (localPreview) URL.revokeObjectURL(localPreview);
   }, [localPreview]);
 
   const previewSrc = localPreview || resolvedAvatarSrc;
@@ -117,6 +113,7 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
   const onFileSelected = useCallback((e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
 
     const check = validateImageFile(file, MAX_AVATAR_SIZE_BYTES);
     if (!check.valid) {
@@ -126,15 +123,17 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
 
     const reader = new FileReader();
     reader.onload = () => {
+      if (!mounted.current) return;
       setRawImage(reader.result);
+      setCroppedAreaPixels(null);
       setCrop({ x: 0, y: 0 });
       setZoom(1);
       onOpen();
     };
+    reader.onerror = () => {
+      if (mounted.current) toast({ title: 'We couldn’t read this photo. Try another image.', status: 'error' });
+    };
     reader.readAsDataURL(file);
-
-    // Reset input so the same file can be re-selected
-    e.target.value = '';
   }, [onOpen, toast]);
 
   const onCropComplete = useCallback((_, croppedPixels) => {
@@ -142,27 +141,25 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
   }, []);
 
   const handleCropConfirm = useCallback(async () => {
-    if (!rawImage || !croppedAreaPixels) return;
+    if (!rawImage || !croppedAreaPixels || isUploading || isDisabled) return;
 
     setIsUploading(true);
     try {
       const croppedBlob = await getCroppedBlob(rawImage, croppedAreaPixels, 256);
+      if (!mounted.current) return;
       const result = await addToIpfs(croppedBlob);
-
-      if (result?.path) {
-        const blobUrl = URL.createObjectURL(croppedBlob);
-        onUpload(result.path, blobUrl);
-        toast({ title: 'Avatar uploaded', status: 'success', duration: 2000 });
-      }
-    } catch (err) {
-      console.error('[AvatarUpload] Error:', err);
-      toast({ title: 'Upload failed', description: err.message, status: 'error', duration: 3000 });
-    } finally {
-      setIsUploading(false);
+      if (!mounted.current) return;
+      if (!result?.path) throw new Error('Missing photo');
+      onUpload(result.path, URL.createObjectURL(croppedBlob));
       setRawImage(null);
       onClose();
+      toast({ title: 'Photo ready', description: 'Save changes to update your profile.', status: 'info', duration: 3000 });
+    } catch {
+      if (mounted.current) toast({ title: 'Photo upload failed', description: 'Try again or choose another image.', status: 'error' });
+    } finally {
+      if (mounted.current) setIsUploading(false);
     }
-  }, [rawImage, croppedAreaPixels, addToIpfs, onUpload, toast, onClose]);
+  }, [rawImage, croppedAreaPixels, addToIpfs, onUpload, toast, onClose, isUploading, isDisabled]);
 
   const handleRemove = useCallback((e) => {
     e.stopPropagation();
@@ -172,7 +169,8 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
   return (
     <>
       <VStack spacing={3}>
-        <Box position="relative" cursor={isDisabled ? 'default' : 'pointer'}>
+        <Box as="button" type="button" position="relative" aria-label={hasAvatar ? 'Change profile photo' : 'Upload profile photo'}
+          disabled={isDisabled || isUploading} onClick={() => fileInputRef.current?.click()}>
           <Avatar
             size="xl"
             src={previewSrc || undefined}
@@ -189,7 +187,6 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
               borderRadius="full"
               p={1.5}
               cursor="pointer"
-              onClick={() => fileInputRef.current?.click()}
               _hover={{ bg: 'purple.600' }}
               transition="background 0.15s"
             >
@@ -198,7 +195,7 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
           )}
         </Box>
 
-        <HStack spacing={2}>
+        <HStack spacing={1} flexWrap="wrap" justify="center" maxW={{ base: '96px', sm: 'none' }}>
           <Button
             size="xs"
             variant="ghost"
@@ -233,10 +230,11 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
       />
 
       {/* Crop Modal */}
-      <Modal isOpen={isOpen} onClose={onClose} size="md" isCentered closeOnOverlayClick={!isUploading}>
+      <Modal isOpen={isOpen} onClose={onClose} size="md" isCentered closeOnOverlayClick={!isUploading}
+        closeOnEsc={!isUploading} scrollBehavior="inside">
         <ModalOverlay bg="blackAlpha.800" />
         <ModalContent bg="gray.900" borderRadius="2xl">
-          <ModalHeader color="white">Crop Avatar</ModalHeader>
+          <ModalHeader color="white">Crop photo</ModalHeader>
           {!isUploading && <ModalCloseButton color="white" />}
 
           <ModalBody>
@@ -260,6 +258,7 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
             <VStack spacing={1} mt={4}>
               <Text fontSize="xs" color="gray.400">Zoom</Text>
               <Slider
+                aria-label="Photo zoom"
                 min={1}
                 max={3}
                 step={0.05}
@@ -282,10 +281,11 @@ function AvatarUpload({ avatarCid, localPreview, onUpload, onRemove, isDisabled 
             <Button
               colorScheme="purple"
               onClick={handleCropConfirm}
+              isDisabled={isDisabled || !croppedAreaPixels}
               isLoading={isUploading}
               loadingText="Uploading..."
             >
-              Save
+              Use photo
             </Button>
           </ModalFooter>
         </ModalContent>

@@ -4,7 +4,6 @@ import { Box, Flex, HStack, Text, Icon } from '@chakra-ui/react';
 import { ChevronDownIcon } from '@chakra-ui/icons';
 import { FiLayers, FiBriefcase } from 'react-icons/fi';
 import ViewSwitcher from './ViewSwitcher';
-import { mobileNavGlassStyle } from './styles/taskBoardStyles';
 
 const MobileTopBar = ({ variant, projectName, onOpen, allowBoard, newTaskAction }) => {
   const isAllTasks = variant === 'allTasks';
@@ -13,10 +12,10 @@ const MobileTopBar = ({ variant, projectName, onOpen, allowBoard, newTaskAction 
 
   return (
     <Box
-      sx={mobileNavGlassStyle}
-      mx={2}
-      mt={1}
-      mb={2}
+      bg="white"
+      px={2}
+      pt={3}
+      pb={1}
       position="sticky"
       top={0}
       zIndex={5}
@@ -40,10 +39,10 @@ const MobileTopBar = ({ variant, projectName, onOpen, allowBoard, newTaskAction 
           flex="1"
           minW={0}
           h="100%"
-          px={2}
+          px={1}
           borderRadius="md"
-          _hover={{ bg: 'whiteAlpha.100' }}
-          _active={{ bg: 'whiteAlpha.200' }}
+          _hover={{ bg: 'gray.50' }}
+          _active={{ bg: 'gray.100' }}
           aria-label={
             isMyWork
               ? 'Switch from My Work'
@@ -52,40 +51,13 @@ const MobileTopBar = ({ variant, projectName, onOpen, allowBoard, newTaskAction 
               : `Switch project (${projectName || 'no project'})`
           }
         >
-          {isSystemView ? (
-            <HStack
-              spacing={1.5}
-              minW={0}
-              px={2}
-              py={0.5}
-              borderRadius="full"
-              bgGradient="linear(135deg, rgba(159,122,234,0.35) 0%, rgba(66,153,225,0.25) 100%)"
-              border="1px solid rgba(159,122,234,0.45)"
-            >
-              <Icon as={isMyWork ? FiBriefcase : FiLayers} color="whiteAlpha.900" boxSize="12px" flexShrink={0} />
-              <Text
-                fontSize="sm"
-                fontWeight="700"
-                color="white"
-                lineHeight="1"
-                isTruncated
-              >
-                {isMyWork ? 'My Work' : 'All Tasks'}
-              </Text>
-            </HStack>
-          ) : (
-            <Text
-              fontSize="sm"
-              fontWeight="600"
-              color="white"
-              noOfLines={1}
-              flex="1"
-              textAlign="left"
-            >
-              {projectName || 'Select a project'}
+          <HStack spacing={1.5} minW={0} flex={1}>
+            {isSystemView && <Icon as={isMyWork ? FiBriefcase : FiLayers} aria-hidden boxSize={4} flexShrink={0} />}
+            <Text fontSize="md" fontWeight="600" noOfLines={1} textAlign="left">
+              {isMyWork ? 'My Work' : isAllTasks ? 'All Tasks' : projectName || 'Select a project'}
             </Text>
-          )}
-          <ChevronDownIcon color="whiteAlpha.800" boxSize="16px" flexShrink={0} />
+          </HStack>
+          <ChevronDownIcon boxSize={4} flexShrink={0} />
         </Flex>
 
         {/* Only projects need visible tabs on mobile. Keep the All Tasks

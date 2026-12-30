@@ -1,7 +1,8 @@
 import { useMemo, useRef, useEffect, useState } from 'react';
 import { Box, Flex, Text, useBreakpointValue, IconButton, HStack } from '@chakra-ui/react';
 import PulseLoader from '@/components/shared/PulseLoader';
-import EmptyState from '@/components/voting/EmptyState';
+import { taskInset } from '@/components/TaskManager/styles/taskBoardStyles';
+import { COLUMN_COLORS, COLUMN_TITLES, getDifficultyColor } from '@/util/taskUtils';
 import { useDataBaseContext } from '@/context/dataBaseContext';
 import { useFlatTasks } from '../useFlatTasks';
 import { useTaskFilters } from '../useTaskFilters';
@@ -22,14 +23,6 @@ import TaskBar from './TaskBar';
 import GanttControls from './GanttControls';
 import { useNow } from '@/hooks/useNow';
 import { ChevronRightIcon, ChevronDownIcon } from '@chakra-ui/icons';
-
-// Apply the dark glass directly to the container (matching the Board's
-// `taskBoardStyles.glassLayerStyle` pattern). The older inner-layer
-// `position:absolute; zIndex:-1` approach lets the page background bleed
-// through the corners when the parent has no own background.
-const glassContainerStyle = {
-  backgroundColor: 'rgba(0, 0, 0, 0.82)',
-};
 
 const ZOOM_KEY = 'poa.tasks.gantt.zoom';
 const LABEL_COL_WIDTH = 200;
@@ -175,7 +168,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
   if (isMobile) {
     return (
       <Box p={4}>
-        <EmptyState text="Gantt view requires a larger screen." />
+        <Text>Gantt view requires a larger screen.</Text>
       </Box>
     );
   }
@@ -186,15 +179,14 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
     <Box
       w="100%"
       h="100%"
-      px={{ base: 2, md: 3 }}
+      px={taskInset}
       pt={{ base: 1, md: 2 }}
       pb={{ base: 3, md: 3 }}
       overflow="hidden"
     >
       <Box
-        sx={glassContainerStyle}
-        borderRadius="xl"
-        boxShadow="lg"
+        border="1px solid var(--commons-line)"
+        borderRadius="lg"
         h="100%"
         display="flex"
         flexDirection="column"
@@ -209,14 +201,14 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
           gap={3}
           wrap="wrap"
           borderBottom="1px solid"
-          borderColor="whiteAlpha.150"
+          borderColor="var(--commons-line)"
         >
           <GanttControls
             zoom={zoom}
             onZoomChange={setZoomPersist}
             onJumpToday={jumpToToday}
           />
-          <Text fontSize="sm" color="whiteAlpha.700">
+          <Text fontSize="sm" color="var(--commons-muted)">
             {tasks.length} task{tasks.length !== 1 ? 's' : ''}
           </Text>
         </Flex>
@@ -232,7 +224,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
             </Box>
           ) : (
             <Box maxW="540px" mx="auto" my={6}>
-              <EmptyState text="No tasks yet — create one from the Board to get started." />
+              <Text>No tasks yet.</Text>
             </Box>
           )
         ) : (
@@ -251,7 +243,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
             sx={{
               '&::-webkit-scrollbar': { height: '8px', width: '8px' },
               '&::-webkit-scrollbar-thumb': {
-                background: 'rgba(255,255,255,0.2)',
+                background: '#ccd0dc',
                 borderRadius: '4px',
               },
             }}
@@ -263,9 +255,9 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                 top="0"
                 zIndex={3}
                 h={`${HEADER_HEIGHT}px`}
-                bg="rgba(0,0,0,0.92)"
+                bg="#f6f7fc"
                 borderBottom="1px solid"
-                borderColor="whiteAlpha.200"
+                borderColor="var(--commons-line)"
               >
                 {/* Top-left corner — sticks to both top and left */}
                 <Box
@@ -274,15 +266,15 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                   position="sticky"
                   left="0"
                   zIndex={4}
-                  bg="rgba(0,0,0,0.95)"
+                  bg="#f6f7fc"
                   borderRight="1px solid"
-                  borderColor="whiteAlpha.150"
+                  borderColor="var(--commons-line)"
                   display="flex"
                   alignItems="flex-end"
                   px={3}
                   pb={1}
                 >
-                  <Text fontSize="xs" color="whiteAlpha.500" fontWeight="600" letterSpacing="wide">
+                  <Text fontSize="xs" color="var(--commons-muted)" fontWeight="600" letterSpacing="wide">
                     TASK
                   </Text>
                 </Box>
@@ -298,7 +290,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                           left={`${m.startX + 6}px`}
                           top="2px"
                           fontSize="xs"
-                          color="whiteAlpha.700"
+                          color="var(--commons-muted)"
                           fontWeight="600"
                           letterSpacing="wide"
                         >
@@ -311,7 +303,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                     h={`${HEADER_HEIGHT - 20}px`}
                     position="relative"
                     borderTop="1px solid"
-                    borderColor="whiteAlpha.100"
+                    borderColor="var(--commons-line)"
                   >
                     {dayCells.map((c) => {
                       const d = new Date(c.ms);
@@ -325,7 +317,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                           w={`${PER_DAY}px`}
                           textAlign="center"
                           fontSize="2xs"
-                          color={isToday ? 'red.300' : 'whiteAlpha.500'}
+                          color={isToday ? 'red.700' : 'var(--commons-muted)'}
                           fontWeight={isToday ? '700' : '400'}
                         >
                           {d.getUTCDate()}
@@ -359,12 +351,12 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                       top="0"
                       w={`${PER_DAY}px`}
                       h="100%"
-                      bg={c.weekend ? 'rgba(255,255,255,0.025)' : 'transparent'}
+                      bg={c.weekend ? '#f8f9fc' : 'transparent'}
                       borderRight="1px solid"
                       borderColor={
                         new Date(c.ms).getUTCDate() === 1
-                          ? 'whiteAlpha.150'
-                          : 'whiteAlpha.50'
+                          ? 'var(--commons-line)'
+                          : 'gray.100'
                       }
                     />
                   ))}
@@ -387,9 +379,9 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                       {/* Group header — full-width strip with sticky label */}
                       <Flex
                         h={`${ROW_HEIGHT}px`}
-                        bg="whiteAlpha.50"
+                        bg="#eee9fc"
                         borderBottom="1px solid"
-                        borderColor="whiteAlpha.100"
+                        borderColor="var(--commons-line)"
                       >
                         <Box
                           w={`${LABEL_COL_WIDTH}px`}
@@ -397,9 +389,9 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                           position="sticky"
                           left="0"
                           zIndex={2}
-                          bg="rgba(20,20,20,0.97)"
+                          bg="#eee9fc"
                           borderRight="1px solid"
-                          borderColor="whiteAlpha.150"
+                          borderColor="var(--commons-line)"
                           display="flex"
                           alignItems="center"
                           px={2}
@@ -412,24 +404,24 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                               return next;
                             });
                           }}
-                          _hover={{ bg: 'rgba(35,35,35,0.97)' }}
+                          _hover={{ bg: '#e6defa' }}
                         >
                           {isCollapsed ? (
-                            <ChevronRightIcon color="whiteAlpha.700" mr={1} />
+                            <ChevronRightIcon color="var(--commons-muted)" mr={1} />
                           ) : (
-                            <ChevronDownIcon color="whiteAlpha.700" mr={1} />
+                            <ChevronDownIcon color="var(--commons-muted)" mr={1} />
                           )}
                           <Text
                             fontSize="sm"
                             fontWeight="600"
-                            color="white"
+                            color="var(--commons-ink)"
                             noOfLines={1}
                             title={g.title}
                             flex="1"
                           >
                             {g.title}
                           </Text>
-                          <Text fontSize="xs" color="whiteAlpha.500" ml={2}>
+                          <Text fontSize="xs" color="var(--commons-muted)" ml={2}>
                             {g.tasks.length}
                           </Text>
                         </Box>
@@ -441,7 +433,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                             key={t.id}
                             h={`${ROW_HEIGHT}px`}
                             borderBottom="1px solid"
-                            borderColor="whiteAlpha.100"
+                            borderColor="var(--commons-line)"
                           >
                             <Box
                               w={`${LABEL_COL_WIDTH}px`}
@@ -449,9 +441,9 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                               position="sticky"
                               left="0"
                               zIndex={1}
-                              bg="rgb(15,15,15)"
+                              bg="white"
                               borderRight="1px solid"
-                              borderColor="whiteAlpha.150"
+                              borderColor="var(--commons-line)"
                               display="flex"
                               alignItems="center"
                               gap={2}
@@ -460,7 +452,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                               <DifficultyDot diff={t.difficulty} />
                               <Text
                                 fontSize="xs"
-                                color="whiteAlpha.900"
+                                color="var(--commons-ink)"
                                 noOfLines={1}
                                 title={t.name || t.id}
                                 flex="1"
@@ -498,18 +490,17 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
             px={4}
             py={2.5}
             borderTop="1px solid"
-            borderColor="whiteAlpha.150"
+            borderColor="var(--commons-line)"
             gap={4}
             wrap="wrap"
             fontSize="xs"
-            color="whiteAlpha.600"
+            color="var(--commons-muted)"
           >
-            <LegendSwatch color="#68D391" label="Open" />
-            <LegendSwatch color="#9F7AEA" label="In Progress" />
-            <LegendSwatch color="#F6E05E" label="In Review" />
-            <LegendSwatch color="#A0AEC0" label="Completed" />
+            {Object.entries(COLUMN_TITLES).map(([id, title]) => (
+              <LegendSwatch key={id} color={COLUMN_COLORS[id]} label={title} />
+            ))}
             <Flex align="center" gap={1.5}>
-              <Box w="7px" h="7px" transform="rotate(45deg)" bg="whiteAlpha.800" borderRadius="1px" />
+              <Box w="7px" h="7px" transform="rotate(45deg)" bg="var(--commons-muted)" borderRadius="1px" />
               <Text>Due date</Text>
             </Flex>
             <Flex align="center" gap={1.5}>
@@ -521,7 +512,7 @@ const GanttView = ({ projectName, tasks: tasksOverride }) => {
                 w="14px"
                 h="10px"
                 borderRadius="2px"
-                bg="repeating-linear-gradient(45deg, #9F7AEA 0 3px, transparent 3px 6px)"
+                bg={`repeating-linear-gradient(45deg, ${COLUMN_COLORS.inProgress} 0 3px, transparent 3px 6px)`}
                 opacity={0.7}
               />
               <Text>Claim window</Text>
@@ -555,17 +546,8 @@ const LegendSwatch = ({ color, label }) => (
   </Flex>
 );
 
-const DIFFICULTY_PALETTE = {
-  easy: '#68D391',
-  medium: '#F6E05E',
-  hard: '#F6AD55',
-  veryhard: '#FC8181',
-};
-
-const DifficultyDot = ({ diff }) => {
-  const key = diff ? String(diff).toLowerCase().replace(' ', '') : '';
-  const c = DIFFICULTY_PALETTE[key] || '#CBD5E0';
-  return <Box w="6px" h="6px" borderRadius="full" bg={c} flexShrink={0} />;
-};
+const DifficultyDot = ({ diff }) => (
+  <Box w="6px" h="6px" borderRadius="full" bg={getDifficultyColor(diff)} flexShrink={0} />
+);
 
 export default GanttView;

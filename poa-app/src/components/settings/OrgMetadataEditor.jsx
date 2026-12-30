@@ -4,9 +4,8 @@ import { useAccount, useSwitchChain } from '@/context/WalletContext';
  * Allows admins to update name, description, logo, and links
  */
 
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
-  Box,
   VStack,
   HStack,
   FormControl,
@@ -16,21 +15,20 @@ import {
   Textarea,
   Button,
   Text,
-  Image,
   IconButton,
   useToast,
-  Icon,
   Card,
   CardBody,
-  CardHeader,
-  Heading,
-  Divider,
   Alert,
   AlertIcon,
   Switch,
 } from '@chakra-ui/react';
 import { CloseIcon, AddIcon } from '@chakra-ui/icons';
-import { PiImage } from 'react-icons/pi';
+import { FiUpload } from 'react-icons/fi';
+import OrgLogo from '@/components/common/OrgLogo';
+import { validOrganizationLink, validHourlyRate } from '@/components/settings/settingsValidation';
+import { IdentityPreview, RewardsPreview } from '@/components/settings/SettingsGuide';
+import styles from '@/components/settings/Settings.module.css';
 import { useDropzone } from 'react-dropzone';
 import PulseLoader from "@/components/shared/PulseLoader";
 import { useQuery } from '@apollo/client';
@@ -48,24 +46,20 @@ import {
   MAX_LOGO_SIZE_BYTES,
   ACCEPTED_IMAGE_MIME,
 } from '@/util/imageUpload';
-import { resolveTokenLabel } from '@/util/tokenLabel';
+import { DEFAULT_TOKEN_LABEL, resolveTokenLabel } from '@/util/tokenLabel';
 import { normalizeHourlyRate, DEFAULT_HOURLY_RATE } from '@/util/taskUtils';
 import { RefreshEvent } from '@/context/RefreshContext';
 import { getSubgraphUrl, getNetworkByChainId } from '@/config/networks';
 
-// IPFS gateway - matches pattern used elsewhere in codebase
-const IPFS_GATEWAY = 'https://ipfs.io/ipfs/';
-
 /**
  * Logo Upload Component
  */
-function LogoUpload({ logoURL, localPreview, onUpload, onRemove, onUploadingChange, captureScope }) {
+function LogoUpload({ name, disabled, logoURL, localPreview, onUpload, onRemove, onUploadingChange, captureScope }) {
   const [isUploading, setIsUploading] = useState(false);
   const { addToIpfs } = useIPFScontext();
   const toast = useToast();
 
-  // Use local blob preview (instant) if available, otherwise IPFS gateway (may have propagation delay)
-  const previewSrc = localPreview || (logoURL ? `${IPFS_GATEWAY}${logoURL}` : null);
+  const previewSrc = localPreview || logoURL;
 
   const onDrop = useCallback(async (acceptedFiles) => {
     const scope = captureScope();
@@ -88,21 +82,20 @@ function LogoUpload({ logoURL, localPreview, onUpload, onRemove, onUploadingChan
     try {
       const result = await addToIpfs(file);
       if (!scope.isCurrent()) return;
-      if (result && result.path) {
-        const blobUrl = URL.createObjectURL(file);
-        onUpload(result.path, blobUrl);
-        toast({
-          title: 'Logo uploaded',
-          status: 'success',
-          duration: 2000,
-        });
-      }
+      if (!result?.path) throw new Error('Missing uploaded logo');
+      const blobUrl = URL.createObjectURL(file);
+      onUpload(result.path, blobUrl);
+      toast({
+        title: 'Logo ready. Save changes to apply it.',
+        status: 'success',
+        duration: 2000,
+      });
     } catch (error) {
       if (!scope.isCurrent()) return;
       console.error('Logo upload error:', error);
       toast({
         title: 'Upload failed',
-        description: error.message,
+        description: 'We couldn’t upload this logo. Please try again.',
         status: 'error',
         duration: 3000,
       });
@@ -118,142 +111,63 @@ function LogoUpload({ logoURL, localPreview, onUpload, onRemove, onUploadingChan
     onDrop,
     accept: ACCEPTED_IMAGE_MIME,
     maxFiles: 1,
-    disabled: isUploading,
+    disabled: disabled || isUploading,
   });
 
   return (
-    <Box
-      {...getRootProps()}
-      border="2px dashed"
-      borderColor={isDragActive ? 'coral.400' : 'warmGray.200'}
-      borderRadius="xl"
-      p={6}
-      textAlign="center"
-      cursor="pointer"
-      bg={isDragActive ? 'coral.50' : 'warmGray.50'}
-      transition="all 0.2s ease"
-      _hover={{ borderColor: 'coral.300', bg: 'coral.50' }}
-    >
-      <input {...getInputProps()} />
-      {isUploading ? (
-        <PulseLoader size="lg" color="coral.500" />
-      ) : previewSrc ? (
-        <VStack spacing={3}>
-          <Image
-            src={previewSrc}
-            alt="Logo"
-            boxSize="80px"
-            objectFit="cover"
-            borderRadius="xl"
-          />
-          <Button
-            size="sm"
-            variant="ghost"
-            colorScheme="red"
-            leftIcon={<CloseIcon boxSize={2} />}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove();
-            }}
-            fontWeight="400"
-          >
-            Remove
-          </Button>
-        </VStack>
-      ) : (
-        <VStack spacing={2}>
-          <Icon as={PiImage} boxSize={8} color="warmGray.300" />
-          <Text color="warmGray.400" fontSize="sm">
-            {isDragActive ? 'Drop logo here' : 'Click or drag to upload logo'}
-          </Text>
-          <Text color="warmGray.400" fontSize="xs">
-            PNG, JPG, GIF, WebP — up to 2MB
-          </Text>
-        </VStack>
+    <div className={styles.upload}>
+      <input {...getInputProps({ 'aria-label': 'Organization logo file', disabled: disabled || isUploading })} />
+      <div {...getRootProps({ className: styles.drop, role: 'button', 'aria-label': previewSrc ? 'Change logo' : 'Upload logo' })}
+        data-dragging={isDragActive} aria-busy={isUploading} aria-disabled={disabled || isUploading}>
+        <OrgLogo name={name} logoUrl={previewSrc} className={styles.logo} />
+        <div>
+          <span><FiUpload aria-hidden />{isUploading ? 'Uploading…' : isDragActive ? 'Drop logo here' : previewSrc ? 'Change logo' : 'Upload logo'}</span>
+          <p>Choose or drop a PNG, JPG, GIF or WebP up to 2 MB.</p>
+        </div>
+      </div>
+      {previewSrc && (
+        <Button isDisabled={isUploading} variant="ghost" color="red.700" onClick={onRemove} size="sm">Remove logo</Button>
       )}
-    </Box>
+    </div>
   );
 }
 
-/**
- * Links Editor Component
- */
 function LinksEditor({ links, onChange }) {
-  const handleAddLink = () => {
-    onChange([...links, { name: '', url: '' }]);
-  };
-
-  const handleRemoveLink = (index) => {
-    onChange(links.filter((_, i) => i !== index));
-  };
-
-  const handleUpdateLink = (index, field, value) => {
-    const updated = [...links];
-    updated[index] = { ...updated[index], [field]: value };
-    onChange(updated);
-  };
-
+  const id = React.useId();
+  const update = (index, key, value) => onChange(links.map((item, i) => i === index ? { ...item, [key]: value } : item));
   return (
-    <VStack spacing={3} align="stretch">
+    <fieldset className={styles.links}>
+      <legend>Links</legend>
       {links.map((link, index) => (
-        <HStack key={index} spacing={2}>
-          <Input
-            placeholder="Name (e.g., Twitter)"
-            value={link.name}
-            onChange={(e) => handleUpdateLink(index, 'name', e.target.value)}
-            size="sm"
-            bg="white"
-            borderColor="warmGray.200"
-            borderRadius="lg"
-            color="warmGray.800"
-            _placeholder={{ color: 'warmGray.400' }}
-            _focus={{ borderColor: 'coral.400', boxShadow: '0 0 0 1px var(--chakra-colors-coral-400)' }}
-            flex={1}
-          />
-          <Input
-            placeholder="URL"
-            value={link.url}
-            onChange={(e) => handleUpdateLink(index, 'url', e.target.value)}
-            size="sm"
-            bg="white"
-            borderColor="warmGray.200"
-            borderRadius="lg"
-            color="warmGray.800"
-            _placeholder={{ color: 'warmGray.400' }}
-            _focus={{ borderColor: 'coral.400', boxShadow: '0 0 0 1px var(--chakra-colors-coral-400)' }}
-            flex={2}
-          />
-          <IconButton
-            icon={<CloseIcon boxSize={2} />}
-            size="sm"
-            variant="ghost"
-            color="warmGray.400"
-            _hover={{ color: 'red.500', bg: 'red.50' }}
-            onClick={() => handleRemoveLink(index)}
-            aria-label="Remove link"
-            borderRadius="lg"
-          />
-        </HStack>
+        <div key={index} className={styles.linkRow}>
+          <Input id={`${id}-name-${index}`} aria-label={`Link ${index + 1} name`} placeholder="Link name"
+            value={link.name} onChange={e => update(index, 'name', e.target.value)} />
+          <Input id={`${id}-url-${index}`} aria-label={`Link ${index + 1} URL`} placeholder="https://"
+            inputMode="url" value={link.url} onChange={e => update(index, 'url', e.target.value)} />
+          <IconButton icon={<CloseIcon boxSize={2.5} />} variant="ghost" color="gray.600"
+            _hover={{ color: 'red.700', bg: 'red.50' }}
+            onClick={() => onChange(links.filter((_, i) => i !== index))}
+            aria-label={`Remove link ${index + 1}`} />
+        </div>
       ))}
-      <Button
-        leftIcon={<AddIcon boxSize={3} />}
-        size="sm"
-        variant="ghost"
-        color="coral.500"
-        _hover={{ bg: 'coral.50' }}
-        onClick={handleAddLink}
-        fontWeight="500"
-      >
-        Add Link
+      <Button leftIcon={<AddIcon boxSize={3} />} variant="outline" color="var(--commons-link)"
+        size="sm" minH="38px" onClick={() => onChange([...links, { name: '', url: '' }])}>
+        Add link
       </Button>
-    </VStack>
+    </fieldset>
   );
 }
 
-/**
- * Main OrgMetadataEditor Component
- */
+const asLinks = value => Array.isArray(value) ? value : Object.entries(value || {}).map(([name, url]) => ({ name, url }));
+
+function fieldChanges(fields, original) {
+  return Object.fromEntries(Object.entries(fields).filter(([key, value]) => key === 'links'
+    ? JSON.stringify(value) !== JSON.stringify(original.links)
+    : value !== original[key]));
+}
+
 function OrgMetadataForm({
+  section = 'profile',
   orgId,
   orgChainId,
   currentName,
@@ -268,6 +182,7 @@ function OrgMetadataForm({
   currentTaskPayoutHourlyRate,
 }) {
   const toast = useToast();
+  const pickerId = React.useId();
   const { addToIpfs, safeFetchFromIpfs } = useIPFScontext();
   const { factory, txManager, isReady } = useWeb3Services();
   const { executeWithNotification } = useTransactionWithNotification();
@@ -291,38 +206,40 @@ function OrgMetadataForm({
   // Extract OrgRegistry address from infrastructure data
   const orgRegistryAddress = infraData?.poaManagerContracts?.[0]?.orgRegistryProxy || null;
 
-  const draftEdited = useRef(false);
-
-  // Form state
-  const [name, setName] = useState(currentName || '');
-  const [description, setDescription] = useState(currentDescription || '');
-  const [logoURL, setLogoURL] = useState(currentLogoHash || '');
-  const [logoEdited, setLogoEdited] = useState(false);
-  const [logoPreview, setLogoPreview] = useState(null); // Local blob URL for instant preview
+  // Payout and appearance settings can arrive after the profile. Keep only
+  // actual edits in local state, so late reads still fill untouched fields.
+  const indexed = useMemo(() => ({
+    name: currentName || '',
+    description: currentDescription || '',
+    links: asLinks(currentLinks),
+    logoCid: currentLogoHash || '',
+    backgroundColor: currentBackgroundColor || '',
+    hideTreasury: currentHideTreasury === true,
+    useTokenSymbol: currentUseTokenSymbol === true,
+    taskPayoutHoursOnly: currentTaskPayoutHoursOnly === true,
+    taskPayoutHourlyRate: String(currentTaskPayoutHourlyRate ?? DEFAULT_HOURLY_RATE),
+  }), [currentName, currentDescription, currentLinks, currentLogoHash, currentBackgroundColor,
+    currentHideTreasury, currentUseTokenSymbol, currentTaskPayoutHoursOnly, currentTaskPayoutHourlyRate]);
+  const [draft, setDraft] = useState({});
+  const [confirmed, setConfirmed] = useState({});
+  const [logoPreview, setLogoPreview] = useState(null);
   const [logoUploading, setLogoUploading] = useState(false);
-  const [links, setLinks] = useState(
-    Array.isArray(currentLinks)
-      ? currentLinks
-      : Object.entries(currentLinks || {}).map(([name, url]) => ({ name, url }))
-  );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [hideTreasury, setHideTreasury] = useState(currentHideTreasury || false);
-  const [bgColor, setBgColor] = useState(currentBackgroundColor || '');
-  const [useTokenSymbol, setUseTokenSymbol] = useState(currentUseTokenSymbol === true);
-  const [taskPayoutHoursOnly, setTaskPayoutHoursOnly] = useState(currentTaskPayoutHoursOnly === true);
-  const [taskPayoutHourlyRate, setTaskPayoutHourlyRate] = useState(
-    String(currentTaskPayoutHourlyRate ?? DEFAULT_HOURLY_RATE)
-  );
+  const original = { ...indexed, ...confirmed };
+  const {
+    name, description, links, logoCid: logoURL, backgroundColor: bgColor, hideTreasury,
+    useTokenSymbol, taskPayoutHoursOnly, taskPayoutHourlyRate,
+  } = { ...original, ...draft };
+  const tokenLabel = resolveTokenLabel({ useTokenSymbol, symbol: currentTokenSymbol });
 
+  // A successful write can be ahead of its indexed read. Release each
+  // optimistic value as soon as that field catches up.
   useEffect(() => {
-    setLogoURL(currentLogoHash || '');
-    setLogoEdited(false);
-    setLogoPreview(null);
-    setLogoUploading(false);
-    setIsSubmitting(false);
-    // Indexed logo changes must not replace an in-progress same-org draft.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgId, orgChainId]);
+    setConfirmed(previous => {
+      const pending = fieldChanges(previous, indexed);
+      return Object.keys(pending).length === Object.keys(previous).length ? previous : pending;
+    });
+  }, [indexed]);
 
   useEffect(() => () => {
     if (logoPreview) URL.revokeObjectURL(logoPreview);
@@ -333,32 +250,21 @@ function OrgMetadataForm({
     setLogoUploading(false);
   }, [orgId, orgChainId, accountAddress, factory, txManager]);
 
-  const tokenLabel = resolveTokenLabel({ useTokenSymbol, symbol: currentTokenSymbol });
-
-  // Update form when props change (e.g., after successful save + subgraph re-index).
-  // Do NOT reset logoURL here — it's set by user actions (upload/remove) only.
-  // Resetting it would clobber an in-progress upload with the old CID.
-  useEffect(() => {
-    if (draftEdited.current) return;
-    setName(currentName || '');
-    setDescription(currentDescription || '');
-    setLinks(
-      Array.isArray(currentLinks)
-        ? currentLinks
-        : Object.entries(currentLinks || {}).map(([name, url]) => ({ name, url }))
-    );
-    setHideTreasury(currentHideTreasury || false);
-    setBgColor(currentBackgroundColor || '');
-    setUseTokenSymbol(currentUseTokenSymbol === true);
-    setTaskPayoutHoursOnly(currentTaskPayoutHoursOnly === true);
-    setTaskPayoutHourlyRate(String(currentTaskPayoutHourlyRate ?? DEFAULT_HOURLY_RATE));
-  }, [currentName, currentDescription, currentLinks, currentHideTreasury, currentBackgroundColor, currentUseTokenSymbol, currentTaskPayoutHoursOnly, currentTaskPayoutHourlyRate]);
+  const edit = (key, value) => setDraft(previous => fieldChanges({ ...previous, [key]: value }, original));
+  const changes = fieldChanges(draft, original);
+  const invalidRate = !validHourlyRate(taskPayoutHourlyRate);
+  if (!taskPayoutHoursOnly && invalidRate) delete changes.taskPayoutHourlyRate;
+  const changed = Object.keys(changes).length > 0;
+  const invalidLink = changes.links?.some(item => !validOrganizationLink(item));
+  const issue = !name.trim() ? 'Enter an organization name in Profile.'
+    : invalidLink ? 'Give each link a name and a URL starting with https:// or http://, or remove it in Profile.'
+    : taskPayoutHoursOnly && invalidRate ? 'Enter an hourly rate greater than zero in Work & rewards.' : '';
 
   const handleSubmit = async () => {
     const scope = captureScope();
-    if (!name.trim()) {
+    if (issue) {
       toast({
-        title: 'Name is required',
+        title: issue,
         status: 'error',
         duration: 3000,
       });
@@ -378,42 +284,26 @@ function OrgMetadataForm({
     setIsSubmitting(true);
 
     try {
-      // 1. Prepare metadata JSON
-      const validLinks = links.filter(l => l.name && l.url);
-
-      // Validate link URLs to prevent XSS
-      const invalidLink = validLinks.find(l => !/^https?:\/\//i.test(l.url));
-      if (invalidLink) {
-        toast({
-          title: 'Invalid URL',
-          description: `"${invalidLink.name}" has an invalid URL. Links must start with http:// or https://`,
-          status: 'error',
-          duration: 4000,
-        });
-        return;
-      }
+      // The adapter re-reads the original document at save time. Omitting
+      // untouched values (including the name) preserves newer remote changes.
+      const { name: editedName, ...updates } = changes;
+      if (updates.description !== undefined) updates.description = updates.description.trim();
+      if (updates.logoCid === '') updates.logoCid = null;
+      if (updates.backgroundColor !== undefined) updates.backgroundColor = updates.backgroundColor.trim() || null;
+      if (updates.taskPayoutHourlyRate !== undefined) updates.taskPayoutHourlyRate = normalizeHourlyRate(updates.taskPayoutHourlyRate);
 
       const { intent } = await prepareOrganizationMetadataUpdate({
         client: orgClient,
         orgId,
         orgRegistryAddress,
-        name,
-        updates: {
-          description: description.trim(),
-          links: validLinks,
-          ...(logoEdited ? { logoCid: logoURL || null } : {}),
-          backgroundColor: bgColor.trim() || null,
-          hideTreasury,
-          useTokenSymbol,
-          taskPayoutHoursOnly,
-          taskPayoutHourlyRate: normalizeHourlyRate(taskPayoutHourlyRate),
-        },
+        name: editedName,
+        updates,
         fetchMetadata: safeFetchFromIpfs,
         uploadMetadata: addToIpfs,
         assertCurrent: scope.assertCurrent,
       });
 
-      // 5b. Switch EOA wallet to org's chain if needed
+      // Switch EOA wallet to org's chain if needed
       if (!isPasskeyUser && orgChainId && connectedChain?.id !== orgChainId) {
         const networkName = getNetworkByChainId(orgChainId)?.name || 'the correct network';
         toast({
@@ -426,24 +316,29 @@ function OrgMetadataForm({
       }
 
       scope.assertCurrent();
-      await executeWithNotification(
+      const result = await executeWithNotification(
         () => {
           scope.assertCurrent();
           return executeCoreIntent(factory, txManager, intent);
         },
         {
-          pendingMessage: 'Updating organization metadata...',
-          successMessage: 'Organization metadata updated successfully!',
-          errorMessage: 'Failed to update metadata',
+          pendingMessage: 'Saving organization settings…',
+          successMessage: 'Organization settings saved',
+          errorMessage: 'Could not save organization settings',
           refreshEvent: RefreshEvent.METADATA_UPDATED,
         }
       );
+      if (result?.success && scope.isCurrent()) {
+        setConfirmed(previous => ({ ...previous, ...changes }));
+        setDraft({});
+        setLogoPreview(null);
+      }
     } catch (error) {
       if (!scope.isCurrent()) return;
       console.error('Error updating metadata:', error);
       toast({
         title: 'Error',
-        description: error.message || 'Failed to update metadata',
+        description: error.message || 'Could not save organization settings',
         status: 'error',
         duration: 5000,
       });
@@ -459,7 +354,7 @@ function OrgMetadataForm({
         <CardBody>
           <VStack spacing={4} py={8}>
             <PulseLoader size="lg" color="coral.500" />
-            <Text color="warmGray.500">Loading infrastructure...</Text>
+            <Text color="warmGray.600">Loading organization settings…</Text>
           </VStack>
         </CardBody>
       </Card>
@@ -473,7 +368,7 @@ function OrgMetadataForm({
         <CardBody>
           <Alert status="error" borderRadius="xl" bg="red.50">
             <AlertIcon />
-            <Text>Failed to load infrastructure addresses: {infraError.message}</Text>
+            <Text>Could not load organization settings. Refresh the page to try again.</Text>
           </Alert>
         </CardBody>
       </Card>
@@ -487,7 +382,7 @@ function OrgMetadataForm({
         <CardBody>
           <Alert status="warning" borderRadius="xl" bg="orange.50">
             <AlertIcon />
-            <Text>OrgRegistry contract not found. Infrastructure may not be fully deployed.</Text>
+            <Text>Organization settings are unavailable. Setup may still be in progress.</Text>
           </Alert>
         </CardBody>
       </Card>
@@ -495,279 +390,132 @@ function OrgMetadataForm({
   }
 
   return (
-    <Card variant="elevated" borderRadius="2xl" overflow="hidden">
-      <CardBody px={{ base: 5, md: 8 }} py={8}>
-        <VStack spacing={7} align="stretch" onChangeCapture={() => { draftEdited.current = true; }}>
-          <Box>
-            <Heading size="md">Organization details</Heading>
-            <Text fontSize="sm" color="warmGray.600" mt={2}>
-              Edit the sections below, then save all changes together. Admin saves update these
-              settings without a group vote once confirmed.
-            </Text>
-          </Box>
-          <Box as="details" open>
-          <Box as="summary" cursor="pointer" fontWeight="semibold" mb={4}>About your organization</Box>
-          <VStack spacing={5} align="stretch">
-          {/* Name */}
-          <FormControl isRequired>
-            <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>
-              Organization Name
-            </FormLabel>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Enter organization name"
-              bg="white"
-              borderColor="warmGray.200"
-              borderRadius="xl"
-              color="warmGray.800"
-              _placeholder={{ color: 'warmGray.400' }}
-              _focus={{ borderColor: 'coral.400', boxShadow: '0 0 0 1px var(--chakra-colors-coral-400)' }}
-              maxLength={64}
-              size="lg"
-            />
-            <FormHelperText color="warmGray.400" fontSize="xs">
-              {name.length}/64 characters
-            </FormHelperText>
-          </FormControl>
-
-          {/* Description */}
-          <FormControl>
-            <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>
-              Description
-            </FormLabel>
-            <Textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe your organization..."
-              bg="white"
-              borderColor="warmGray.200"
-              borderRadius="xl"
-              color="warmGray.800"
-              _placeholder={{ color: 'warmGray.400' }}
-              _focus={{ borderColor: 'coral.400', boxShadow: '0 0 0 1px var(--chakra-colors-coral-400)' }}
-              rows={4}
-              maxLength={500}
-            />
-            <FormHelperText color="warmGray.400" fontSize="xs">
-              {description.length}/500 characters
-            </FormHelperText>
-          </FormControl>
-
-          {/* Links */}
-          <FormControl>
-            <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>Links</FormLabel>
-            <LinksEditor links={links} onChange={(value) => { draftEdited.current = true; setLinks(value); }} />
-          </FormControl>
-          </VStack>
-          </Box>
-          <Box as="details">
-          <Box as="summary" cursor="pointer" fontWeight="semibold" mb={4}>Appearance</Box>
-          <VStack spacing={5} align="stretch">
-          {/* Logo */}
-          <FormControl>
-            <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>
-              Logo
-            </FormLabel>
-            <LogoUpload
-              key={`${orgId}:${orgChainId}:${accountAddress}`}
-              captureScope={captureScope}
-              logoURL={logoURL}
-              localPreview={logoPreview}
-              onUpload={(cid, blobUrl) => {
-                draftEdited.current = true;
-                setLogoURL(cid);
-                setLogoEdited(true);
-                setLogoPreview(blobUrl);
-              }}
-              onRemove={() => {
-                draftEdited.current = true;
-                setLogoURL('');
-                setLogoEdited(true);
-                setLogoPreview(null);
-              }}
-              onUploadingChange={setLogoUploading}
-            />
-          </FormControl>
-
-          {/* Background Color */}
-          <FormControl>
-            <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2}>
-              Background Color
-            </FormLabel>
-            <HStack spacing={3}>
-              <Input
-                type="color"
-                value={bgColor && bgColor.startsWith('#') ? bgColor : '#1a1a2e'}
-                onChange={(e) => setBgColor(e.target.value)}
-                w="60px"
-                h="40px"
-                p={1}
-                cursor="pointer"
-                borderColor="warmGray.200"
-              />
-              <Input
-                value={bgColor}
-                onChange={(e) => setBgColor(e.target.value)}
-                placeholder="#1a1a2e or linear-gradient(...)"
-                bg="white"
-                borderColor="warmGray.200"
-                flex={1}
-              />
-              {bgColor && (
-                <IconButton
-                  icon={<CloseIcon />}
-                  size="sm"
-                  variant="ghost"
-                  colorScheme="red"
-                  onClick={() => { draftEdited.current = true; setBgColor(''); }}
-                  aria-label="Clear background color"
-                />
-              )}
-            </HStack>
-            <FormHelperText color="warmGray.400" fontSize="xs">
-              CSS color (hex, rgba) or gradient. Leave empty for default.
-            </FormHelperText>
-            {bgColor && (
-              <Box
-                mt={2}
-                h="40px"
-                borderRadius="md"
-                background={bgColor}
-                border="1px solid"
-                borderColor="warmGray.200"
-              />
-            )}
-          </FormControl>
-
-          <Divider borderColor="warmGray.100" />
-
-          {/* Hide Treasury Toggle */}
-          <FormControl display="flex" alignItems="center" justifyContent="space-between">
-            <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={0} htmlFor="hide-treasury">
-              Hide Treasury
-            </FormLabel>
-            <Switch
-              id="hide-treasury"
-              isChecked={hideTreasury}
-              onChange={(e) => setHideTreasury(e.target.checked)}
-              colorScheme="coral"
-            />
-          </FormControl>
-
-          {/* Use Token Symbol Toggle */}
-          <FormControl>
-            <HStack justifyContent="space-between" alignItems="center">
-              <Box>
-                <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={0} htmlFor="use-token-symbol">
-                  Use the short name instead of &quot;Shares&quot;
-                </FormLabel>
-                <FormHelperText color="warmGray.400" fontSize="xs" mt={1}>
-                  {currentTokenSymbol
-                    ? `When on, the UI shows "${currentTokenSymbol}" wherever it currently says "Shares".`
-                    : 'When on, the UI shows your Shares short name wherever it currently says "Shares".'}
-                </FormHelperText>
-              </Box>
-              <Switch
-                id="use-token-symbol"
-                isChecked={useTokenSymbol}
-                onChange={(e) => setUseTokenSymbol(e.target.checked)}
-                colorScheme="coral"
-              />
-            </HStack>
-          </FormControl>
-
-          </VStack>
-          </Box>
-          <Box as="details">
-          <Box as="summary" cursor="pointer" fontWeight="semibold" mb={4}>Work and rewards</Box>
-          <VStack spacing={5} align="stretch">
-          <Text fontSize="sm" color="warmGray.600">Set how task rewards are calculated.</Text>
-          {/* Pay by Hours Only Toggle */}
-          <Box>
-            <FormControl>
-              <HStack justifyContent="space-between" alignItems="center">
-                <Box>
-                  <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={0} htmlFor="task-payout-hours-only">
-                    Pay by hours only (ignore difficulty)
-                  </FormLabel>
-                  <FormHelperText color="warmGray.400" fontSize="xs" mt={1}>
-                    When on, task payout is rate × estimated hours — difficulty no longer affects the amount.
-                  </FormHelperText>
-                </Box>
-                <Switch
-                  id="task-payout-hours-only"
-                  isChecked={taskPayoutHoursOnly}
-                  onChange={(e) => setTaskPayoutHoursOnly(e.target.checked)}
-                  colorScheme="coral"
-                />
-              </HStack>
-            </FormControl>
-            {taskPayoutHoursOnly && (
-              <FormControl mt={4}>
-                <FormLabel color="warmGray.600" fontSize="sm" fontWeight="500" mb={2} htmlFor="task-payout-hourly-rate">
-                  {tokenLabel} per hour
-                </FormLabel>
-                <Input
-                  id="task-payout-hourly-rate"
-                  type="number"
-                  min="0.5"
-                  step="0.5"
-                  value={taskPayoutHourlyRate}
-                  onChange={(e) => setTaskPayoutHourlyRate(e.target.value)}
-                  onBlur={(e) => {
-                    const val = parseFloat(e.target.value);
-                    setTaskPayoutHourlyRate(String(val > 0 ? val : DEFAULT_HOURLY_RATE));
-                  }}
-                  bg="white"
-                  borderColor="warmGray.200"
-                  borderRadius="xl"
-                  color="warmGray.800"
-                  _focus={{ borderColor: 'coral.400', boxShadow: '0 0 0 1px var(--chakra-colors-coral-400)' }}
-                  maxW="160px"
-                  size="lg"
-                />
-                <FormHelperText color="warmGray.400" fontSize="xs">
-                  e.g. 10 → a 2-hour task pays 20.
-                </FormHelperText>
+    <div className={styles.columns}>
+      <div>
+        <fieldset className={styles.form} disabled={isSubmitting}>
+          <section hidden={section !== 'profile'}>
+            <h2>Organization profile</h2>
+            <div className={styles.fields}>
+              <FormControl isRequired>
+                <div className={styles.labelRow}>
+                  <FormLabel>Organization name</FormLabel>
+                  <FormHelperText>{name.length}/64</FormHelperText>
+                </div>
+                <Input value={name} onChange={e => edit('name', e.target.value)} placeholder="Organization name" maxLength={64} />
               </FormControl>
-            )}
-          </Box>
+              <FormControl>
+                <div className={styles.labelRow}>
+                  <FormLabel>Description</FormLabel>
+                  <FormHelperText>{description.length}/500</FormHelperText>
+                </div>
+                <Textarea value={description} onChange={e => edit('description', e.target.value)}
+                  placeholder="What does your organization do, and who is it for?" rows={4} maxLength={500} />
+              </FormControl>
+              <LinksEditor links={links} onChange={value => edit('links', value)} />
+            </div>
+          </section>
 
-          <Divider borderColor="warmGray.100" />
+          <section hidden={section !== 'appearance'}>
+            <h2>Appearance</h2>
+            <div className={styles.fields}>
+              <div>
+                <h3>Organization logo</h3>
+                <LogoUpload
+                  key={`${orgId}:${orgChainId}:${accountAddress}`}
+                  name={name}
+                  disabled={isSubmitting}
+                  captureScope={captureScope}
+                  logoURL={logoURL}
+                  localPreview={logoPreview}
+                  onUpload={(cid, blobUrl) => {
+                    edit('logoCid', cid);
+                    setLogoPreview(blobUrl);
+                  }}
+                  onRemove={() => {
+                    edit('logoCid', '');
+                    setLogoPreview(null);
+                  }}
+                  onUploadingChange={setLogoUploading}
+                />
+              </div>
+              <FormControl>
+                <FormLabel>Background Color</FormLabel>
+                <HStack spacing={2}>
+                  <Input id={pickerId} aria-label="Choose background color" type="color"
+                    value={/^#[0-9a-f]{6}$/i.test(bgColor) ? bgColor : '#233756'}
+                    onChange={e => edit('backgroundColor', e.target.value)} w="56px" p={1} cursor="pointer" />
+                  <Input value={bgColor} onChange={e => edit('backgroundColor', e.target.value)}
+                    placeholder="#233756 or linear-gradient(...)" flex={1} />
+                  {!!bgColor && (
+                    <IconButton icon={<CloseIcon boxSize={2.5} />} variant="ghost" color="gray.600"
+                      onClick={() => edit('backgroundColor', '')} aria-label="Clear background color" />
+                  )}
+                </HStack>
+                <FormHelperText>Choose a color, enter a CSS color or gradient, or clear it to use the default.</FormHelperText>
+              </FormControl>
+              <FormControl className={styles.setting}>
+                <div>
+                  <FormLabel htmlFor="hide-treasury">Hide Treasury</FormLabel>
+                  <FormHelperText>Remove Treasury from the organization navigation.</FormHelperText>
+                </div>
+                <Switch id="hide-treasury" isChecked={hideTreasury} onChange={e => edit('hideTreasury', e.target.checked)} colorScheme="purple" />
+              </FormControl>
+            </div>
+          </section>
 
-          </VStack>
-          </Box>
-          {/* Submit */}
-          <Box
-            bg="amethyst.50"
-            borderRadius="xl"
-            px={4}
-            py={3}
-            border="1px solid"
-            borderColor="amethyst.100"
-          >
-            <Text fontSize="sm" color="amethyst.700">
-              Save all changes in About, Appearance, and Work and rewards. Your edits take effect after the save is confirmed and may take a moment to appear.
-            </Text>
-          </Box>
-
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={handleSubmit}
-            isLoading={isSubmitting}
-            loadingText="Saving..."
-            isDisabled={!name.trim() || logoUploading}
-            borderRadius="xl"
-            h="52px"
-            fontSize="md"
-          >
+          <section hidden={section !== 'rewards'}>
+            <h2>Work &amp; rewards</h2>
+            <div className={styles.fields}>
+              <FormControl className={styles.setting}>
+                <div>
+                  <FormLabel htmlFor="use-token-symbol">Use the short name for {DEFAULT_TOKEN_LABEL}</FormLabel>
+                  <FormHelperText>
+                    {currentTokenSymbol?.trim()
+                      ? `Show ${currentTokenSymbol.trim()} instead of ${DEFAULT_TOKEN_LABEL} in balances and rewards.`
+                      : `Until a short name is available, members will see ${DEFAULT_TOKEN_LABEL}.`}
+                  </FormHelperText>
+                </div>
+                <Switch id="use-token-symbol" isChecked={useTokenSymbol} onChange={e => edit('useTokenSymbol', e.target.checked)} colorScheme="purple" />
+              </FormControl>
+              <FormControl className={styles.setting}>
+                <div>
+                  <FormLabel htmlFor="task-payout-hours-only">Pay by hours only</FormLabel>
+                  <FormHelperText>
+                    {taskPayoutHoursOnly
+                      ? 'Rewards use the hourly rate and estimated hours, regardless of difficulty.'
+                      : 'Rewards currently depend on estimated hours and task difficulty.'}
+                  </FormHelperText>
+                </div>
+                <Switch id="task-payout-hours-only" isChecked={taskPayoutHoursOnly}
+                  onChange={e => edit('taskPayoutHoursOnly', e.target.checked)} colorScheme="purple" />
+              </FormControl>
+              {taskPayoutHoursOnly && (
+                <FormControl>
+                  <FormLabel htmlFor="task-payout-hourly-rate">{tokenLabel} per hour</FormLabel>
+                  <Input id="task-payout-hourly-rate" type="text" inputMode="decimal" maxW="160px" aria-invalid={invalidRate}
+                    value={taskPayoutHourlyRate}
+                    onChange={e => edit('taskPayoutHourlyRate', e.target.value)} />
+                </FormControl>
+              )}
+            </div>
+          </section>
+        </fieldset>
+        <div className={styles.save}>
+          <p role="status" data-error={!!issue}>
+            {issue || (logoUploading ? 'Uploading your logo…' : !changed && Object.keys(confirmed).length ? 'Saved. Updates may take a moment to appear.'
+              : 'Profile, appearance and rewards save together without a vote.')}
+          </p>
+          <Button bg="var(--commons-violet)" color="white" _hover={{ bg: '#4c2687' }}
+            onClick={handleSubmit} isLoading={isSubmitting} loadingText="Saving…"
+            isDisabled={!changed || !!issue || logoUploading || isSubmitting}>
             Save Changes
           </Button>
-        </VStack>
-      </CardBody>
-    </Card>
+        </div>
+      </div>
+      {section === 'rewards'
+        ? <RewardsPreview tokenLabel={tokenLabel} hoursOnly={taskPayoutHoursOnly} hourlyRate={taskPayoutHourlyRate} />
+        : <IdentityPreview name={name} description={description} links={links} logo={logoPreview || logoURL} color={bgColor} />}
+    </div>
   );
 }
 

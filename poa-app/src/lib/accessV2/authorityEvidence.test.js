@@ -43,6 +43,33 @@ function clientFixture({ signedCap = false, missingMeta = false, pageFailure = f
 }
 
 describe('host authority observation with actual core reader', () => {
+  it('shares concurrent matching project and latest reads, then checks again on refresh', async () => {
+    const client = clientFixture();
+    const count = name => client.query.mock.calls.filter(([req]) => req.query.definitions[0].name.value === name).length;
+    const [latest, project] = await Promise.all([
+      observeAuthority({ client, scope }),
+      observeAuthority({ client, scope: { ...scope }, block: { number: '123', hash: block.hash } }),
+    ]);
+    expect(latest).toBe(project);
+    expect(latest.coverage.status).toBe('complete');
+    expect(count('AuthorityObservationHead')).toBe(1);
+    expect(count('AuthorityState')).toBe(1);
+    expect(count('AuthorityTaskBindings')).toBe(1);
+    await observeAuthority({ client, scope, block });
+    expect(count('AuthorityState')).toBe(2);
+  });
+  it('never shares across clients, scopes, changed block proofs or unpinned hashes', async () => {
+    const client = clientFixture();
+    const [selected, ...others] = await Promise.all([
+      {}, { client: clientFixture() }, { scope: { ...scope, chainId: 101 } },
+      { block: { ...block, hash: `0x${'cc'.repeat(32)}` } }, { block: { ...block, number: 124 } },
+      { block: { number: 123 } }, { block: { number: 123 } },
+    ].map(options => observeAuthority({ client, scope, block, ...options })));
+    expect(new Set([selected, ...others]).size).toBe(7);
+    expect(selected.coverage.status).toBe('complete');
+    expect(others[2].coverage.status).not.toBe('complete');
+    expect(others[3].coverage.status).not.toBe('complete');
+  });
   it('paginates every flat collection including terminal pages, keeping groups and seeded activation', async () => {
     const client = clientFixture();
     const snapshot = await observeAuthority({ client, scope, pageSize: 1, now: () => 2000 });

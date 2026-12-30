@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
-import { getDefaultOrgForHost } from '@/config/hostDefaultOrg';
+import { orgEntryPath } from '@/config/hostDefaultOrg';
 import SEOHead from '@/components/common/SEOHead';
 import { getPoaSchema, POA_DESCRIPTION } from '@/lib/seo.mjs';
 import { useLandingAccount } from '@/components/marketing/LandingAccountContext';
@@ -28,19 +28,20 @@ import {
 export default function LandingPage() {
   const router = useRouter();
   const { accountNav, isSignInOpen, setIsSignInOpen } = useLandingAccount();
-  const [isWhiteLabelHost, setIsWhiteLabelHost] = useState(false);
+  // Keep the static markup, but wait for the destination before starting
+  // the marketing directory and historical inflow requests.
+  const [openingOrg, setOpeningOrg] = useState(null);
 
-  // White-label hosts (e.g. dao.kublockchain.com) skip the generic POA landing
-  // and go straight to the org home. Skipping render avoids a content flash
-  // after hydration.
+  // The initial query can be empty in a static export. Read the browser URL
+  // on mount and again when navigating between root URLs client-side.
   useEffect(() => {
-    if (getDefaultOrgForHost()) {
-      setIsWhiteLabelHost(true);
-      router.replace('/home');
-    }
-  }, [router]);
+    if (!router.isReady) return;
+    const path = orgEntryPath(window.location);
+    setOpeningOrg(Boolean(path));
+    if (path) router.replace(path);
+  }, [router, router.asPath]);
 
-  if (isWhiteLabelHost) {
+  if (openingOrg) {
     return <div style={{ minHeight: "100vh", background: "#ffffff" }} />;
   }
 
@@ -88,8 +89,8 @@ export default function LandingPage() {
           <TheSay />
           <TheMoney />
           <ThePeople />
-          <LedgerStrip />
-          <Ethos />
+          <LedgerStrip enabled={openingOrg === false} />
+          <Ethos enabled={openingOrg === false} />
           <StartClose />
         </main>
 

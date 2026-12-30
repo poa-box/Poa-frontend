@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { authorityAccountMembershipFacts, authorityAccountActivationMemberships } from '@poa-box/core/reads/authority';
 import { useAuth } from '@/context/authState';
-import { normalizeAuthoritySubjects, normalizeAuthorityMemberships, normalizeMyMemberships } from '@/lib/accessV2/normalize';
-import { authoritySubjectRows } from '@/lib/accessV2/authorityEvidence';
+import { normalizeAuthorityMemberships, normalizeMyMemberships } from '@/lib/accessV2/normalize';
+import { subjectProjection } from '@/lib/accessV2/subjectProjection';
 import { useAuthorityEvidence } from '@/hooks/accessV2/useAuthorityEvidence';
 
 /** Complete, endpoint-scoped indexed membership enumeration; no per-member RPC reads. */
@@ -10,8 +10,7 @@ export function useAuthorityMemberships() {
   const evidence = useAuthorityEvidence();
   const { snapshot, scope } = evidence;
   const value = useMemo(() => {
-    const { compositions, groups } = normalizeAuthoritySubjects(authoritySubjectRows(snapshot),
-      snapshot ? { snapshot, scope } : null);
+    const { compositions, groups } = subjectProjection(snapshot, scope);
     return normalizeAuthorityMemberships(snapshot?.data.memberships || [], compositions, groups,
       snapshot ? { snapshot, scope } : null);
   }, [snapshot, scope]);

@@ -217,8 +217,10 @@
 }
 
 /* Animations */
-.fadeIn {
-  animation: fadeIn 0.5s ease-in-out;
+@media (prefers-reduced-motion: no-preference) {
+  .fadeIn {
+    animation: fadeIn 0.5s ease-in-out;
+  }
 }
 
 @keyframes fadeIn {
@@ -608,4 +610,29 @@
   .speech-bubble:last-child {
     margin-bottom: 40px;
   }
+}
+
+/* Commons shares the existing self-hosted typefaces. Keep its page colors
+   scoped so account dialogs, tours and older dark panels retain their theme. */
+:root {
+  --commons-nav-height: 65px;
+}
+@media (max-width: 61.99em) {
+  :root { --commons-nav-height: 60px; }
+}
+.poa-commons {
+  --commons-ink: #141928;
+  --commons-muted: #565e6f;
+  --commons-line: #e1e4ea;
+  --commons-link: #044fb3;
+  --commons-violet: #6434aa;
+  --commons-heading: 'Archivo', 'Public Sans', system-ui, sans-serif;
+  --commons-mono: 'IBM Plex Mono', monospace;
+  --commons-paper: linear-gradient(128deg, #fff6f1, #fcf2f8 52%, #f5f5ff);
+  font-family: 'Public Sans', system-ui, sans-serif;
+}
+
+.poa-commons :where(a, button, summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
 }

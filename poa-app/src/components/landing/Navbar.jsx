@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, startTransition } from "react";
+import React, { useId, useRef, startTransition } from "react";
 import Link from "next/link";
 import {
   Flex,
@@ -9,7 +9,6 @@ import {
   Box,
   VStack,
   IconButton,
-  Collapse,
   useDisclosure,
 } from "@chakra-ui/react";
 import { HiMenu, HiX } from "react-icons/hi";
@@ -22,7 +21,7 @@ const NAV_LINKS = [
   { label: "Create", href: "/create" },
 ];
 
-const SCROLL_THRESHOLD = 48;
+const focusStyle = { outline: "2px solid", outlineColor: "warmGray.800", outlineOffset: "2px" };
 
 const Navbar = ({
   mounted,
@@ -33,224 +32,105 @@ const Navbar = ({
   accountMenuItem,
   onSignInOpen,
 }) => {
-  const { isOpen, onToggle } = useDisclosure();
-  const [scrolled, setScrolled] = useState(false);
-
-  const handleScroll = useCallback(() => {
-    setScrolled(window.scrollY > SCROLL_THRESHOLD);
-  }, []);
-
-  // Auth modals (SignInModal/SolidarityOnboardingModal) are dynamic-imported
-  // and do heavy context init on mount. Wrapping the open in a transition
-  // lets the click → paint loop finish before the modal mounts.
-  const handleSignInOpen = useCallback(() => {
-    startTransition(onSignInOpen);
-  }, [onSignInOpen]);
-
-  const handleAccountClick = useCallback(() => {
-    if (accountMenuItem?.onClick) {
-      startTransition(accountMenuItem.onClick);
-    }
-  }, [accountMenuItem]);
-
-  const handleMobileSignInOpen = useCallback(() => {
-    startTransition(onSignInOpen);
-    onToggle();
-  }, [onSignInOpen, onToggle]);
-
-  const handleMobileAccountClick = useCallback(() => {
-    if (accountMenuItem?.onClick) {
-      startTransition(accountMenuItem.onClick);
-    }
-    onToggle();
-  }, [accountMenuItem, onToggle]);
-
-  useEffect(() => {
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [handleScroll]);
-
+  const { isOpen, onToggle, onClose } = useDisclosure();
+  const toggleRef = useRef(null);
+  const panelId = useId();
   const showSignIn = mounted && isAuthHydrated && !isPasskeyUser && !isConnected && !isAuthenticated;
+  const action = showSignIn
+    ? { text: "Sign In", onClick: onSignInOpen }
+    : mounted && isAuthenticated
+      ? accountMenuItem
+      : !isAuthHydrated ? { text: "Account", onClick: onSignInOpen } : null;
+
+  function dismissMenu() {
+    onClose();
+    toggleRef.current?.focus();
+  }
+
+  function accountButton(mobile) {
+    if (!action) return null;
+    return (
+      <Button
+        size="sm" minH="44px" minW="88px" mt={mobile ? 2 : 0}
+        variant={showSignIn ? "solid" : "outline"}
+        bg={showSignIn ? "warmGray.900" : "white"}
+        color={showSignIn ? "white" : "warmGray.800"}
+        borderColor="warmGray.200" borderRadius="full"
+        _hover={{ bg: showSignIn ? "warmGray.800" : "warmGray.50" }}
+        _focusVisible={focusStyle}
+        isDisabled={!action.onClick}
+        onClick={() => {
+          // Give account dialogs a visible return target when the menu closes.
+          if (mobile) dismissMenu();
+          if (action.onClick) startTransition(action.onClick);
+        }}
+      >
+        {action.text}
+      </Button>
+    );
+  }
+
+  function links(mobile) {
+    return NAV_LINKS.map(({ href, label }) => (
+      <Flex
+        key={href} as={Link} href={href} align="center" minH="44px"
+        px={mobile ? 3 : 2} fontSize="sm" fontWeight="500" color="warmGray.700"
+        borderRadius="md" _hover={{ bg: "warmGray.100", color: "warmGray.900" }}
+        _focusVisible={focusStyle} onClick={mobile ? onClose : undefined}
+      >
+        {label}
+      </Flex>
+    ));
+  }
 
   return (
     <Box
-      as="nav"
-      position="fixed"
-      top={0}
-      left={0}
-      zIndex={20}
-      w="100%"
-      py={scrolled ? [1, 1.5] : [2, 3]}
-      bg="transparent"
-      pointerEvents="none"
-      transition="padding 0.35s cubic-bezier(0.4, 0, 0.2, 1)"
+      as="nav" aria-label="Main" position="fixed" top={0} left={0} zIndex={20}
+      w="100%" py={2} pointerEvents="none"
+      onKeyDown={(event) => {
+        if (isOpen && event.key === "Escape") {
+          event.preventDefault();
+          dismissMenu();
+        }
+      }}
+      onBlur={(event) => {
+        if (isOpen && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) onClose();
+      }}
     >
-      {/* Floating Pill */}
       <Flex
-        maxW={scrolled ? "container.md" : "container.lg"}
-        mx="auto"
-        px={scrolled ? [2, 3, 4] : [3, 4, 6]}
-        py={scrolled ? 1.5 : 2}
-        justify="space-between"
-        align="center"
-        borderRadius="full"
-        bg={scrolled ? "rgba(255, 255, 255, 0.75)" : "rgba(255, 255, 255, 0.9)"}
-        backdropFilter="saturate(180%) blur(16px)"
-        border="1px solid"
-        borderColor={scrolled ? "rgba(0, 0, 0, 0.04)" : "rgba(0, 0, 0, 0.06)"}
-        boxShadow={scrolled ? "0 1px 8px rgba(0, 0, 0, 0.04)" : "0 4px 16px rgba(0, 0, 0, 0.06)"}
-        pointerEvents="auto"
-        transition="all 0.35s cubic-bezier(0.4, 0, 0.2, 1)"
+        maxW="container.lg" mx="auto" px={[3, 4, 6]} py={1}
+        justify="space-between" align="center" borderRadius="full"
+        bg="white" border="1px solid" borderColor="warmGray.200" pointerEvents="auto"
       >
-        {/* Logo */}
-        <Link href="/" style={{ textDecoration: "none" }}>
-          <HStack spacing={1.5} cursor="pointer">
-            <Image
-              src="/images/poa_logo.webp"
-              alt="Poa logo"
-              h={scrolled ? ["20px", "22px", "24px"] : ["24px", "28px", "32px"]}
-              transition="height 0.35s cubic-bezier(0.4, 0, 0.2, 1)"
-            />
-            <Text
-              fontWeight="700"
-              fontSize={scrolled ? "xs" : ["sm", "md"]}
-              color="warmGray.900"
-              transition="font-size 0.35s cubic-bezier(0.4, 0, 0.2, 1)"
-            >
-              Poa
-            </Text>
-          </HStack>
-        </Link>
-
-        {/* Desktop Nav Links */}
-        <HStack spacing={scrolled ? 4 : 6} display={["none", "none", "flex"]}>
-          {NAV_LINKS.map((link) => (
-            <Link key={link.href} href={link.href} style={{ textDecoration: "none" }}>
-              <Text
-                fontWeight="500"
-                fontSize={scrolled ? "xs" : "sm"}
-                color="warmGray.500"
-                _hover={{ color: "warmGray.900" }}
-                transition="all 0.25s ease"
-              >
-                {link.label}
-              </Text>
-            </Link>
-          ))}
+        <HStack as={Link} href="/" aria-label="Poa home" spacing={1.5} minH="44px" _focusVisible={focusStyle}>
+          <Image src="/images/poa_logo.webp" alt="" h={["24px", "28px", "32px"]} />
+          <Text as="span" fontWeight="700" fontSize={["sm", "md"]} color="warmGray.900">Poa</Text>
         </HStack>
-
-        {/* Desktop Auth Button */}
-        <Box display={["none", "none", "block"]}>
-          {showSignIn ? (
-            <Button
-              size={scrolled ? "xs" : "sm"}
-              bg="warmGray.900"
-              color="white"
-              borderRadius="full"
-              fontWeight="600"
-              fontSize={scrolled ? "xs" : "sm"}
-              _hover={{ bg: "warmGray.800" }}
-              _active={{ bg: "warmGray.700" }}
-              transition="all 0.25s ease"
-              onClick={handleSignInOpen}
-            >
-              Sign In
-            </Button>
-          ) : mounted && isAuthenticated ? (
-            <Button
-              size={scrolled ? "xs" : "sm"}
-              variant="outline"
-              borderColor="warmGray.200"
-              color="warmGray.700"
-              borderRadius="full"
-              fontWeight="600"
-              fontSize={scrolled ? "xs" : "sm"}
-              _hover={{ bg: "warmGray.50", borderColor: "warmGray.300" }}
-              onClick={handleAccountClick}
-              transition="all 0.25s ease"
-            >
-              {accountMenuItem.text}
-            </Button>
-          ) : !isAuthHydrated ? <Button size="sm" minW="88px" borderRadius="full" onClick={handleSignInOpen}>Account</Button> : null}
+        <HStack spacing={1} display={["none", "none", "flex"]}>
+          {links(false)}
+        </HStack>
+        <Box display={["none", "none", "block"]} minW={onSignInOpen ? "136px" : 0} textAlign="right">
+          {accountButton(false)}
         </Box>
-
-        {/* Mobile Hamburger */}
         <IconButton
-          display={["flex", "flex", "none"]}
-          icon={isOpen ? <HiX size={scrolled ? 16 : 18} /> : <HiMenu size={scrolled ? 16 : 18} />}
-          variant="ghost"
-          size="sm"
-          color="warmGray.700"
-          aria-label="Toggle navigation"
-          onClick={onToggle}
-          _hover={{ bg: "warmGray.50" }}
-          borderRadius="full"
+          ref={toggleRef} display={["flex", "flex", "none"]}
+          icon={isOpen ? <HiX size={20} /> : <HiMenu size={20} />}
+          variant="ghost" boxSize="44px" color="warmGray.800"
+          aria-label="Toggle navigation" aria-expanded={isOpen} aria-controls={panelId}
+          onClick={onToggle} _hover={{ bg: "warmGray.100" }} _focusVisible={focusStyle} borderRadius="full"
         />
       </Flex>
-
-      {/* Mobile Dropdown */}
-      <Collapse in={isOpen} animateOpacity>
-        <Box
-          display={["block", "block", "none"]}
-          mx={[3, 4]}
-          mt={2}
-          p={3}
-          borderRadius="xl"
-          bg="rgba(255, 255, 255, 0.95)"
-          backdropFilter="saturate(180%) blur(12px)"
-          border="1px solid"
-          borderColor="warmGray.100"
-          boxShadow="0 4px 20px rgba(0, 0, 0, 0.06)"
-          pointerEvents="auto"
-        >
-          <VStack spacing={0} align="stretch">
-            {NAV_LINKS.map((link) => (
-              <Link key={link.href} href={link.href} style={{ textDecoration: "none" }}>
-                <Box
-                  py={2.5}
-                  px={3}
-                  borderRadius="lg"
-                  _hover={{ bg: "warmGray.50" }}
-                  cursor="pointer"
-                  onClick={onToggle}
-                >
-                  <Text fontWeight="500" fontSize="sm" color="warmGray.700">
-                    {link.label}
-                  </Text>
-                </Box>
-              </Link>
-            ))}
-            {showSignIn ? (
-              <Button
-                mt={2}
-                size="sm"
-                bg="warmGray.900"
-                color="white"
-                borderRadius="full"
-                fontWeight="600"
-                _hover={{ bg: "warmGray.800" }}
-                onClick={handleMobileSignInOpen}
-              >
-                Sign In
-              </Button>
-            ) : mounted && isAuthenticated ? (
-              <Button
-                mt={2}
-                size="sm"
-                variant="outline"
-                borderColor="warmGray.200"
-                color="warmGray.700"
-                borderRadius="full"
-                fontWeight="600"
-                _hover={{ bg: "warmGray.50" }}
-                onClick={handleMobileAccountClick}
-              >
-                {accountMenuItem.text}
-              </Button>
-            ) : !isAuthHydrated ? <Button size="sm" minW="88px" borderRadius="full" onClick={handleMobileSignInOpen}>Account</Button> : null}
-          </VStack>
-        </Box>
-      </Collapse>
+      <Box
+        id={panelId} hidden={!isOpen} display={{ base: isOpen ? "block" : "none", md: "none" }}
+        mx={[3, 4]} mt={2} p={3} maxH="calc(100dvh - 80px)" overflowY="auto"
+        borderRadius="xl" bg="white" border="1px solid" borderColor="warmGray.200"
+        boxShadow="md" pointerEvents="auto"
+      >
+        <VStack spacing={0} align="stretch">
+          {links(true)}
+          {accountButton(true)}
+        </VStack>
+      </Box>
     </Box>
   );
 };

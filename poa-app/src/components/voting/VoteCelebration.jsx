@@ -6,7 +6,7 @@
  * Sequence (every step gated on usePrefersReducedMotion; Chakra keyframes only;
  * no backdrop-filter):
  *   1. Amethyst radial glow scales in; an SVG checkmark strokes itself (~500ms).
- *   2. Headline "Your vote is in!" + "Counted as {X}% of this decision".
+ *   2. Confirm the ballot. Its final influence depends on the votes cast.
  *   3. "You voted:" — their choice as a pill, or the weighted split list.
  *   4. Results reveal beneath: ResultBars animate 0→current with 80ms stagger,
  *      their pick carries a "you" dot, the actual leader is highlighted, plus a
@@ -18,12 +18,11 @@
  * Props:
  *   poll          transformed proposal (post-optimistic-merge so bars include the vote)
  *   userVote      { optionIndexes:number[], optionWeights:number[] }
- *   totalSharePct number|null — useVotingPower headline share ("counted as X%")
- *   poMembers     number — turnout denominator fallback
+ *   turnout, winningIndex, tallyNote — same proposal facts as the detail view
  *   onDone        () => void — close PollDetail
  */
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import { keyframes } from '@emotion/react';
 import {
   Box,
@@ -37,13 +36,12 @@ import {
 } from '@chakra-ui/react';
 import {
   CELEBRATION_HEADLINE,
-  celebrationShare,
   CELEBRATION_YOUR_CHOICE,
   CELEBRATION_DONE,
 } from '@/config/votingVocabularyCore';
 import { TurnoutMeter } from './meters/TurnoutMeter';
 import { ResultBars } from './ResultBars';
-import { turnoutInputs, VOTE_PALETTE } from './votingDisplay';
+import { VOTE_PALETTE } from './votingDisplay';
 
 const { amethyst, amethystBright, coral, leaderText } = VOTE_PALETTE;
 
@@ -195,25 +193,12 @@ function YourChoice({ poll, userVote }) {
 export function VoteCelebration({
   poll,
   userVote,
-  totalSharePct = null,
-  poMembers = 0,
+  turnout,
+  winningIndex,
+  tallyNote,
   onDone,
 }) {
   const reduceMotion = usePrefersReducedMotion();
-
-  const turnout = useMemo(() => turnoutInputs(poll, poMembers), [poll, poMembers]);
-
-  const leaderIndex = useMemo(() => {
-    const opts = poll?.options || [];
-    if (opts.length === 0) return null;
-    let best = 0;
-    for (let i = 1; i < opts.length; i++) {
-      if ((opts[i].percentage || 0) > (opts[best].percentage || 0)) best = i;
-    }
-    return best;
-  }, [poll]);
-
-  const shareLine = celebrationShare(totalSharePct);
 
   return (
     // No inner glass panel: the celebration renders directly on PollDetail's
@@ -224,7 +209,7 @@ export function VoteCelebration({
       <VStack spacing={5} position="relative">
         <CheckmarkGlow reduceMotion={reduceMotion} />
 
-        {/* Headline + share */}
+        {/* Confirmation */}
         <VStack
           spacing={1.5}
           textAlign="center"
@@ -239,9 +224,9 @@ export function VoteCelebration({
           >
             {CELEBRATION_HEADLINE}
           </Text>
-          {shareLine && (
+          {tallyNote && (
             <Text fontSize="sm" color="gray.200" fontWeight="500">
-              {shareLine}
+              {tallyNote}
             </Text>
           )}
         </VStack>
@@ -265,7 +250,7 @@ export function VoteCelebration({
         >
           <ResultBars
             options={poll.options}
-            winningIndex={leaderIndex}
+            winningIndex={winningIndex}
             userIndexes={userVote?.optionIndexes || []}
             userWeights={userVote?.optionWeights || []}
             animate

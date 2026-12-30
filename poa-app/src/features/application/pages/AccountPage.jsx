@@ -10,33 +10,22 @@ import {
   Box,
   Container,
   VStack,
-  HStack,
-  Text,
-  Heading,
-  Button,
-  IconButton,
-  Badge,
-  Card,
-  CardBody,
-  Grid,
-  Divider,
-  useToast,
-  useColorModeValue,
   Skeleton,
-  SkeletonText,
-  Icon,
-  Tooltip,
+  useToast,
   useDisclosure,
 } from '@chakra-ui/react';
-import { SettingsIcon, CopyIcon, CheckIcon, ExternalLinkIcon } from '@chakra-ui/icons';
 import { useRouter } from 'next/router';
 import { accountReturnTarget } from '@/lib/navigation/accountReturn';
 import { useAuth } from '@/context/authState';
+import { notificationIdentity } from '@/hooks/transactionNotificationLifecycle';
+import { useOrganizationWriteScope } from '@/lib/organization/useOrganizationWriteScope';
 import { useGlobalAccount } from '@/hooks/useGlobalAccount';
 import { useProfileMemberships, usePreservedProfileMetadata, knownNativeBalance } from '@/features/application/pages/publicProfileReads';
 import { filterUserOrgsForViewedProfile } from '@/util/profileOrgFilter';
-import UserOrgCard from '@/components/profile/UserOrgCard';
-import GlobalAccountSettingsModal from '@/components/account/GlobalAccountSettingsModal';
+import CopyAddressButton from '@/components/profile/CopyAddressButton';
+import OrgLogo from '@/components/common/OrgLogo';
+import AccountMembership from '@/components/account/AccountMembership';
+import AccountMark from '@/components/account/AccountMark';
 import ProfileEditor from '@/components/account/ProfileEditor';
 import TokenBalances from '@/components/account/TokenBalances';
 import TransferModal from '@/components/account/TransferModal';
@@ -46,73 +35,88 @@ import { useTokenBalances } from '@/hooks/useTokenBalances';
 import SignInModal from '@/components/passkey/SignInModal';
 import AccountControl from '@/components/common/AccountControl';
 import Link from 'next/link';
+import Navbar from '@/templateComponents/studentOrgDAO/NavBar';
+import { useOrgName } from '@/hooks/useOrgName';
+import { FiArrowLeft, FiArrowRight, FiArrowUpRight, FiEdit3 } from 'react-icons/fi';
+import styles from '@/features/application/pages/Account.module.css';
 
 const AccountPage = () => {
+  const auth = useAuth();
+  const [isSSR, setIsSSR] = useState(true);
+  useEffect(() => { setIsSSR(false); }, []);
+  // Changing accounts must also discard the editor and any open money dialogs,
+  // even if the original account reconnects in the same tab.
+  return isSSR ? null : <AccountView key={notificationIdentity({ auth })} auth={auth} />;
+};
+
+const AccountView = ({ auth }) => {
   const router = useRouter();
   const toast = useToast();
-  const { isAuthenticated, isPasskeyUser, accountAddress, isAuthHydrated } = useAuth();
-  const { globalUsername, hasAccount, isUnavailable: accountUnavailable, isLoading: isAccountLoading, profileMetadata, refetchAccount } = useGlobalAccount();
+  const { isAuthenticated, isPasskeyUser, accountAddress, isAuthHydrated } = auth;
+  const account = useGlobalAccount();
+  const { globalUsername, hasAccount, isUnavailable: accountUnavailable, isLoading: isAccountLoading, profileMetadata, refetchAccount } = account;
   const displayedProfileMetadata = usePreservedProfileMetadata(accountAddress, profileMetadata, accountUnavailable);
   const { isOpen: isSignInOpen, onOpen: onSignInOpen, onClose: onSignInClose } = useDisclosure();
 
-  const [isSSR, setIsSSR] = useState(true);
-  const [isSettingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [copiedAddress, setCopiedAddress] = useState(false);
-  const [selectedTransferToken, setSelectedTransferToken] = useState(null);
-  const { isOpen: isTransferOpen, onOpen: onTransferOpen, onClose: onTransferClose } = useDisclosure();
-  const [selectedCashOutToken, setSelectedCashOutToken] = useState(null);
-  const { isOpen: isCashOutOpen, onOpen: onCashOutOpen, onClose: onCashOutClose } = useDisclosure();
+  const editor = useDisclosure();
+  const [selection, setSelection] = useState(null);
+  const { isOpen: isActionOpen, onOpen: openAction, onClose: closeAction } = useDisclosure();
   const resolvedAccount = isAuthenticated && isAuthHydrated !== false && hasAccount === true ? accountAddress : null;
+  const captureAccount = useOrganizationWriteScope({ account: resolvedAccount });
+  const accountScope = captureAccount();
+  const [refreshPending, setRefreshPending] = useState(false);
   const { balances, nativeBalances, errors: balanceErrors = [], coverage: balanceCoverage, isLoading: balancesLoading, refetch: refetchBalances } = useTokenBalances(resolvedAccount);
   const { organizations, isLoading: orgsLoading, isComplete: orgsComplete, isUnavailable: orgsUnavailable, refetch: refetchOrgs } = useProfileMemberships(resolvedAccount);
-  // Modal selections are scoped to the account and refreshed balance list.
-  const currentSelection = selected => selected && selected._account === resolvedAccount
-    ? balances.find(token => token.address === selected.address && token.chainId === selected.chainId) : null;
-  const transferToken = currentSelection(selectedTransferToken);
-  const cashOutToken = currentSelection(selectedCashOutToken);
-  const canOpenAssetAction = token => {
+  // A form needs live holdings. A finished receipt must survive the balance
+  // refresh, including when the member sent their entire balance.
+  const currentSelection = resolvedAccount && selection?.account === resolvedAccount ? selection : null;
+  const selectedToken = currentSelection && (currentSelection.receipt ||
+    balances.find(token => token.address === currentSelection.address && token.chainId === currentSelection.chainId));
+  const nativeBalance = knownNativeBalance(nativeBalances, selectedToken?.chainId);
+  const showAction = isActionOpen && !!selectedToken && (!!currentSelection.receipt || (!balancesLoading && nativeBalance !== null));
+  useEffect(() => {
+    // A lost balance must not reopen an unfinished form when the network recovers.
+    if (isActionOpen && !showAction) closeAction();
+  }, [isActionOpen, showAction, closeAction]);
+  const startAction = (kind, token) => {
     if (!resolvedAccount || balancesLoading || knownNativeBalance(nativeBalances, token.chainId) === null) {
       toast({ title: 'Network balance unavailable', description: 'Refresh balances before continuing.', status: 'info' });
-      return false;
+      return;
     }
-    return true;
+    setSelection({ kind, address: token.address, chainId: token.chainId, account: resolvedAccount });
+    openAction();
   };
+  const finishAction = () => {
+    setSelection({ ...currentSelection, receipt: selectedToken });
+    setRefreshPending(false);
+    refetchBalances();
+  };
+  // A dismissed submission can settle after another form has opened. Refresh
+  // this account without restoring the old receipt or clearing the new draft.
+  const finishInBackground = () => {
+    if (!accountScope.isCurrent() || auth.isSessionCurrent?.() === false) return;
+    if (currentSelection?.kind === 'cashout') {
+      toast({ title: 'Cashout submitted', description: 'Track your order at peer.xyz.', status: 'info' });
+    }
+    setRefreshPending(true);
+  };
+  useEffect(() => {
+    if (!refreshPending || !resolvedAccount || isActionOpen) return;
+    setRefreshPending(false);
+    refetchBalances();
+  }, [refreshPending, resolvedAccount, isActionOpen, refetchBalances]);
 
   const visibleOrganizations = filterUserOrgsForViewedProfile(organizations, globalUsername);
 
-  // Colors
-  const bgGradient = useColorModeValue(
-    'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-    'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)'
+  const org = useOrgName();
+  const returnTo = accountReturnTarget(router.query);
+  const navigation = org ? <Navbar /> : null;
+  const back = (
+    <Link href={returnTo} className={styles.back}>
+      <FiArrowLeft aria-hidden />{returnTo === '/' ? 'Back to Poa' : 'Back to organization'}
+    </Link>
   );
-  const cardBg = useColorModeValue('rgba(255, 255, 255, 0.95)', 'rgba(0, 0, 0, 0.73)');
-  const textColor = useColorModeValue('gray.800', 'white');
-  const subtextColor = useColorModeValue('gray.600', 'gray.400');
-
-  // Glass effect style
-  const glassStyle = {
-    backgroundColor: cardBg,
-  };
-
-  // Handle SSR
-  useEffect(() => {
-    setIsSSR(false);
-  }, []);
-
-  // Copy address to clipboard
-  const handleCopyAddress = () => {
-    if (accountAddress) {
-      navigator.clipboard.writeText(accountAddress);
-      setCopiedAddress(true);
-      toast({
-        title: 'Address copied!',
-        status: 'success',
-        duration: 2000,
-        isClosable: true,
-      });
-      setTimeout(() => setCopiedAddress(false), 2000);
-    }
-  };
+  const bio = typeof displayedProfileMetadata?.bio === 'string' ? displayedProfileMetadata.bio.trim() : '';
 
   // Format address for display
   const formatAddress = (addr) => {
@@ -122,20 +126,15 @@ const AccountPage = () => {
 
   // Redirect if authenticated but no account registered
   useEffect(() => {
-    if (!isSSR && isAuthHydrated !== false && !isAccountLoading && isAuthenticated && hasAccount === false && !accountUnavailable) {
+    if (isAuthHydrated !== false && !isAccountLoading && isAuthenticated && hasAccount === false && !accountUnavailable) {
       router.push('/');
     }
-  }, [isSSR, isAuthHydrated, isAccountLoading, isAuthenticated, hasAccount, accountUnavailable, router]);
-
-
-  if (isSSR) {
-    return null;
-  }
+  }, [isAuthHydrated, isAccountLoading, isAuthenticated, hasAccount, accountUnavailable, router]);
 
   // Loading state
   if (isAuthHydrated === false || (isAuthenticated && isAccountLoading && hasAccount !== true)) {
     return (
-      <><Box minH="100vh" bgGradient={bgGradient} p={4}>
+      <>{navigation}<Box className={`poa-commons ${styles.page}`} p={4}>
         <Container maxW="container.lg" pt={8}>
           <VStack spacing={6}>
             {isAuthHydrated === false ? <AccountLoadingState /> : (
@@ -151,273 +150,157 @@ const AccountPage = () => {
   }
 
 
-  // Not authenticated state
-  if (!isAuthenticated) {
+  if (!isAuthenticated || hasAccount !== true) {
     return (
-      <><Box
-        minH="100vh"
-        bgGradient={bgGradient}
-        display="flex"
-        alignItems="center"
-        justifyContent="center"
-        p={4}
-      >
-        <Card
-          maxW="400px"
-          w="100%"
-          borderRadius="2xl"
-          boxShadow="2xl"
-          style={glassStyle}
-        >
-          <CardBody p={8}>
-            <VStack spacing={6} align="center">
-              <Heading size="lg" color={textColor}>
-                Sign In
-              </Heading>
-              <Text color={subtextColor} textAlign="center">
-                Sign in to view your account and organizations.
-              </Text>
-              <Button
-                onClick={onSignInOpen}
-                bg="amethyst.500"
-                color="white"
-                borderRadius="xl"
-                size="lg"
-                fontWeight="600"
-                _hover={{ bg: 'amethyst.600', transform: 'translateY(-1px)', boxShadow: 'md' }}
-                _active={{ bg: 'amethyst.700', transform: 'translateY(0)' }}
-              >
-                Sign In
-              </Button>
-            </VStack>
-          </CardBody>
-        </Card>
-
-        <SignInModal
-          isOpen={isSignInOpen}
-          onClose={onSignInClose}
-          onSuccess={() => {}}
-        />
-      </Box></>
+      <>
+        {navigation}
+        <main className={`poa-commons ${styles.page} ${styles.entry}`}>
+          <section className={styles.signIn}>
+            <svg aria-hidden="true" className={styles.hat} viewBox="0 0 1200 180">
+              <g stroke="#151515" strokeWidth="10" fill="white">
+                <path d="M327 182C417 -40 824 -42 920 182" />
+                <path d="M652 181L654 17Q654 10 662 10L688 10Q698 10 698 17L695 181" />
+              </g>
+            </svg>
+            <h1>Account</h1>
+            {!isAuthenticated ? (
+              <>
+                <p>Sign in to view your account and organizations.</p>
+                <button className={styles.start} type="button" onClick={onSignInOpen}>
+                  Sign in <FiArrowRight aria-hidden />
+                </button>
+                <SignInModal isOpen={isSignInOpen} onClose={onSignInClose} onSuccess={() => {}} />
+              </>
+            ) : (
+              <>
+                <p role="status">{hasAccount === false && !accountUnavailable ? 'Opening account setup…' : 'Your account details are unavailable right now.'}</p>
+                <button type="button" className={styles.link} onClick={refetchAccount}>Try again</button>
+              </>
+            )}
+            {back}
+          </section>
+        </main>
+      </>
     );
-  }
-
-  if (hasAccount !== true) {
-    return <Box minH="100vh" bgGradient={bgGradient} p={8}><Card><CardBody>
-      <Text role="status">{hasAccount === false && !accountUnavailable ? 'Opening account setup…' : 'Your account details are unavailable right now.'}</Text>
-      <Button onClick={refetchAccount}>Try again</Button>
-    </CardBody></Card></Box>;
   }
 
   return (
     <>
-    <Box minH="100vh" bgGradient={bgGradient} pb={8}>
-      <Container maxW="container.lg" pt={8}>
-        {/* Header with back button */}
-        <HStack justify="space-between" mb={6}>
-          <Button
-            variant="ghost"
-            color="white"
-            onClick={() => router.push(accountReturnTarget(router.query))}
-            _hover={{ bg: 'whiteAlpha.200' }}
-          >
-            {accountReturnTarget(router.query) === '/' ? 'Back to Home' : 'Back to organization'}
-          </Button>
-          <AccountControl />
-        </HStack>
+      {navigation}
+      <main className={`poa-commons ${styles.page} ${styles.content}`}>
+        <div className={styles.top}>
+          {back}
+          <div className={styles.actions}>
+            <Link href={`/u/?username=${encodeURIComponent(globalUsername)}`} className={styles.link}>
+              Public profile <FiArrowUpRight aria-hidden />
+            </Link>
+            <button type="button" className={styles.edit} onClick={editor.onOpen}>
+              <FiEdit3 aria-hidden />Edit profile
+            </button>
+          </div>
+        </div>
+        {accountUnavailable && <div className={styles.notice}>
+          <p role="status">Some account details are unavailable.</p>
+          <button type="button" className={styles.link} onClick={refetchAccount}>Try again</button>
+        </div>}
+        <div className={styles.summary}>
+          <section className={styles.passport}>
+            <div className={styles.profile}>
+              <OrgLogo name={globalUsername} logoUrl={displayedProfileMetadata?.avatar} className={styles.avatar} />
+              <div>
+                <h1>{globalUsername}</h1>
+                <p>Your profile across Poa</p>
+              </div>
+            </div>
+            <AccountMark className={styles.mark} />
+          </section>
+          <section className={styles.access}>
+            <div className={styles.heading}>
+              <h2>Account access</h2>
+              <div className={styles.menu}>
+                <AccountControl label={isPasskeyUser ? 'Passkey' : 'Wallet'} />
+              </div>
+            </div>
+            <p>{isPasskeyUser ? 'Account address' : 'Wallet address'}</p>
+            <div className={styles.address}>
+              <span>{formatAddress(accountAddress)}</span>
+              <CopyAddressButton address={accountAddress} />
+            </div>
+          </section>
+        </div>
+        {bio && <p className={styles.bio}>{bio}</p>}
+        <div className={styles.columns}>
+          <section>
+            <div className={styles.heading}>
+              <h2>Your organizations</h2>
+              <span role="status">{orgsLoading ? 'Loading…' : orgsComplete ? visibleOrganizations.length : 'Unavailable'}</span>
+            </div>
+            {!orgsLoading && orgsUnavailable && <div className={styles.notice}>
+              <p role="status">Some organizations are unavailable.</p>
+              <button type="button" className={styles.link} onClick={refetchOrgs}>Try again</button>
+            </div>}
+            {orgsLoading && !visibleOrganizations.length ? (
+              <Skeleton height="110px" mt={4} borderRadius="lg" />
+            ) : !visibleOrganizations.length && orgsComplete ? (
+              <div className={styles.empty}>
+                <p>You haven't joined any organizations yet.</p>
+                <Link className={styles.link} href="/explore/">Browse organizations <FiArrowRight aria-hidden /></Link>
+              </div>
+            ) : (
+              <ul>{visibleOrganizations.map(membership => (
+                <AccountMembership key={`${membership.sourceChainId}:${membership.id}`} membership={membership} />
+              ))}</ul>
+            )}
+          </section>
+          <div className={styles.money}>
+            <TokenBalances
+              balances={balances}
+              nativeBalances={nativeBalances}
+              errors={balanceErrors}
+              coverage={balanceCoverage}
+              onRetry={() => refetchBalances()}
+              isLoading={balancesLoading}
+              onSend={token => startAction('send', token)}
+              onCashOut={token => startAction('cashout', token)}
+            />
+            <PendingCashouts
+              accountAddress={accountAddress}
+              textColor="var(--commons-ink)"
+              subtextColor="var(--commons-muted)"
+              onWithdrawSuccess={refetchBalances}
+            />
+          </div>
+        </div>
+        <ProfileEditor
+          account={{ ...account, profileMetadata: displayedProfileMetadata }}
+          isOpen={editor.isOpen}
+          onClose={editor.onClose}
+        />
 
-        <VStack spacing={6} align="stretch">
-          {accountUnavailable && <HStack><Text role="status" color="white">Some account details are unavailable.</Text><Button onClick={refetchAccount}>Try again</Button></HStack>}
-          {/* Account Info Card */}
-          <Card borderRadius="2xl" boxShadow="2xl" style={glassStyle}>
-            <CardBody p={[4, 6, 8]}>
-              <VStack spacing={4} align="stretch">
-                <HStack justify="space-between" align="start">
-                  <VStack align="start" spacing={1}>
-                    <Text color={subtextColor} fontSize="sm" fontWeight="medium">
-                      Username
-                    </Text>
-                    <Heading size="xl" color={textColor}>
-                      {globalUsername || 'Loading...'}
-                    </Heading>
-                  </VStack>
-                  <IconButton
-                    icon={<SettingsIcon />}
-                    aria-label="Account Settings"
-                    onClick={() => setSettingsModalOpen(true)}
-                    isDisabled={accountUnavailable}
-                    variant="ghost"
-                    colorScheme="gray"
-                    size="lg"
-                  />
-                </HStack>
+        {/* Transfer Modal */}
+        <TransferModal
+          isOpen={showAction && currentSelection.kind === 'send'}
+          onClose={closeAction}
+          token={currentSelection?.kind === 'send' ? selectedToken : null}
+          accountAddress={accountAddress}
+          nativeBalance={currentSelection?.kind === 'send' ? nativeBalance : null}
+          onSuccess={finishAction}
+          onBackgroundSuccess={finishInBackground}
+        />
 
-                <Divider />
-
-                <HStack justify="space-between" flexWrap="wrap" gap={4}>
-                  <VStack align="start" spacing={1}>
-                    <Text color={subtextColor} fontSize="sm">
-                      {isPasskeyUser ? 'Account Address' : 'Wallet Address'}
-                    </Text>
-                    <HStack>
-                      <Text color={textColor} fontFamily="mono" fontSize="md">
-                        {formatAddress(accountAddress)}
-                      </Text>
-                      <Tooltip label={copiedAddress ? 'Copied!' : 'Copy address'}>
-                        <IconButton
-                          icon={copiedAddress ? <CheckIcon /> : <CopyIcon />}
-                          aria-label="Copy address"
-                          size="sm"
-                          variant="ghost"
-                          onClick={handleCopyAddress}
-                          colorScheme={copiedAddress ? 'green' : 'gray'}
-                        />
-                      </Tooltip>
-                    </HStack>
-                  </VStack>
-
-                  <VStack align={["start", "end"]} spacing={1}>
-                    <Text color={subtextColor} fontSize="sm">
-                      Organizations
-                    </Text>
-                    <Badge colorScheme="purple" fontSize="lg" px={3} py={1} borderRadius="full">
-                      {orgsComplete ? visibleOrganizations.length : 'Unavailable'}
-                    </Badge>
-                  </VStack>
-                </HStack>
-              </VStack>
-            </CardBody>
-          </Card>
-
-          {/* Profile Section */}
-          <Card borderRadius="2xl" boxShadow="2xl" style={glassStyle}>
-            <CardBody p={[4, 6, 8]}>
-              <VStack spacing={4} align="stretch">
-                <Heading size="md" color={textColor}>
-                  Profile
-                </Heading>
-                <Text color={subtextColor} fontSize="sm">
-                  Your profile is visible across all organizations.
-                </Text>
-                <Box as="fieldset" disabled={accountUnavailable} border="0" p={0} minW={0}>
-                  <ProfileEditor
-                    currentMetadata={displayedProfileMetadata}
-                    onSuccess={() => refetchAccount()}
-                  />
-                </Box>
-              </VStack>
-            </CardBody>
-          </Card>
-
-          {/* Token Balances Section */}
-          <TokenBalances
-            balances={balances}
-            nativeBalances={nativeBalances}
-            errors={balanceErrors}
-            coverage={balanceCoverage}
-            onRetry={() => refetchBalances()}
-            isLoading={balancesLoading}
-            onSend={(token) => {
-              if (!canOpenAssetAction(token)) return;
-              setSelectedTransferToken({ ...token, _account: resolvedAccount });
-              onTransferOpen();
-            }}
-            onCashOut={(token) => {
-              if (!canOpenAssetAction(token)) return;
-              setSelectedCashOutToken({ ...token, _account: resolvedAccount });
-              onCashOutOpen();
-            }}
-            cardStyle={glassStyle}
-            textColor={textColor}
-            subtextColor={subtextColor}
-          />
-
-          {/* Pending Cashouts Section — only renders when the user has unfilled cashout deposits on EscrowV2/Base */}
-          <PendingCashouts
-            accountAddress={accountAddress}
-            cardStyle={glassStyle}
-            textColor={textColor}
-            subtextColor={subtextColor}
-            onWithdrawSuccess={refetchBalances}
-          />
-
-          {/* Organizations Section */}
-          <Card borderRadius="2xl" boxShadow="2xl" style={glassStyle}>
-            <CardBody p={[4, 6, 8]}>
-              <VStack spacing={6} align="stretch">
-                <Heading size="md" color={textColor}>
-                  My Organizations
-                </Heading>
-
-                {orgsUnavailable && <HStack><Text role="status" color={subtextColor}>Some organizations are unavailable.</Text><Button onClick={refetchOrgs}>Try again</Button></HStack>}
-                {orgsLoading && visibleOrganizations.length === 0 ? (
-                  <VStack spacing={4}>
-                    <SkeletonText noOfLines={3} spacing={4} width="100%" />
-                    <SkeletonText noOfLines={3} spacing={4} width="100%" />
-                  </VStack>
-                ) : visibleOrganizations.length === 0 && orgsComplete ? (
-                  <VStack spacing={4} py={8}>
-                    <Text color={subtextColor} textAlign="center">
-                      You haven't joined any organizations yet.
-                    </Text>
-                    <Button
-                      colorScheme="purple"
-                      onClick={() => router.push('/explore')}
-                      rightIcon={<ExternalLinkIcon />}
-                    >
-                      Browse Organizations
-                    </Button>
-                  </VStack>
-                ) : (
-                  <Grid
-                    templateColumns={{ base: '1fr', md: 'repeat(2, 1fr)' }}
-                    gap={4}
-                  >
-                    {visibleOrganizations.map((userOrg) => (
-                      <Link
-                        key={userOrg.id}
-                        href={`/home?org=${encodeURIComponent(userOrg.organization?.name || '')}`}
-                        style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}
-                      >
-                        <UserOrgCard userOrg={userOrg} />
-                      </Link>
-                    ))}
-                  </Grid>
-                )}
-              </VStack>
-            </CardBody>
-          </Card>
-        </VStack>
-      </Container>
-
-      {/* Account Settings Modal */}
-      <GlobalAccountSettingsModal
-        isOpen={isSettingsModalOpen && !accountUnavailable}
-        onClose={() => setSettingsModalOpen(false)}
-      />
-
-      {/* Transfer Modal */}
-      <TransferModal
-        isOpen={isTransferOpen && !!transferToken && knownNativeBalance(nativeBalances, transferToken.chainId) !== null}
-        onClose={onTransferClose}
-        token={transferToken}
-        accountAddress={accountAddress}
-        nativeBalance={transferToken ? knownNativeBalance(nativeBalances, transferToken.chainId) : null}
-        onSuccess={refetchBalances}
-      />
-
-      {/* Cash Out Modal */}
-      <CashOutModal
-        isOpen={isCashOutOpen && !!cashOutToken && knownNativeBalance(nativeBalances, cashOutToken.chainId) !== null}
-        onClose={onCashOutClose}
-        token={cashOutToken}
-        nativeBalance={cashOutToken ? knownNativeBalance(nativeBalances, cashOutToken.chainId) : null}
-        errors={balanceErrors}
-        coverage={balanceCoverage}
-        accountAddress={accountAddress}
-        onSuccess={refetchBalances}
-      />
-    </Box>
+        {/* Cash Out Modal */}
+        <CashOutModal
+          isOpen={showAction && currentSelection.kind === 'cashout'}
+          onClose={closeAction}
+          token={currentSelection?.kind === 'cashout' ? selectedToken : null}
+          nativeBalance={currentSelection?.kind === 'cashout' ? nativeBalance : null}
+          errors={balanceErrors}
+          coverage={balanceCoverage}
+          accountAddress={accountAddress}
+          onSuccess={finishAction}
+          onBackgroundSuccess={finishInBackground}
+        />
+      </main>
     </>
   );
 };

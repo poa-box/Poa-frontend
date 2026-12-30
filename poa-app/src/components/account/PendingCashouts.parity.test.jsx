@@ -55,10 +55,37 @@ beforeEach(() => {
 afterEach(async () => { await host.unmount(); expect(fetch).not.toHaveBeenCalled(); vi.unstubAllGlobals(); });
 
 describe('mounted EOA cashout recovery with real core discovery and domain service', () => {
+  it('pauses history polling in a hidden tab and coalesces repeated reads on return', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      document.visibilityState = 'hidden';
+      const listeners = vi.spyOn(document, 'addEventListener');
+      await render();
+      const [, visibilityChanged] = listeners.mock.calls.find(([type]) => type === 'visibilitychange');
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(f.apollo.query).not.toHaveBeenCalled();
+      let finish;
+      f.apollo.query.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      document.visibilityState = 'visible';
+      await act(async () => {
+        const initial = visibilityChanged();
+        await vi.advanceTimersByTimeAsync(30_000);
+        await visibilityChanged();
+        expect(f.apollo.query).toHaveBeenCalledOnce();
+        finish(await cashoutGraph()({ query: 'CashoutDiscoveryState' }));
+        await initial;
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(host.container.textContent).toContain('1.000001 USDC awaiting recovery');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([['Recover USDC', 'recoverFailed', CASHOUT_RELAY_ADDRESS, request(1)], ['Withdraw to USDC', 'withdrawDeposit', ESCROW_V2_ADDRESS, '3']])(
     'recovers a nonempty %s row and refreshes current amounts', async (label, method, target, id) => {
-      await loaded(); expect(host.container.textContent).toContain('1.00 USDC awaiting recovery');
-      expect(host.container.textContent).toContain('2.00 USDC'); expect(host.button(label).disabled).toBe(false);
+      await loaded(); expect(host.container.textContent).toContain('1.000001 USDC awaiting recovery');
+      expect(host.container.textContent).toContain('2.000002 USDC'); expect(host.button(label).disabled).toBe(false);
       await host.click(host.button(label));
       expect(f.execute).toHaveBeenCalledOnce();
       const [contract, called, args] = f.execute.mock.calls[0];
@@ -83,7 +110,7 @@ describe('mounted EOA cashout recovery with real core discovery and domain servi
     await loaded(); await host.click(host.button('Recover USDC'));
     expect(success).not.toHaveBeenCalled(); expect(host.button('Recover USDC').disabled).toBe(false);
     expect(f.toast).toHaveBeenCalledWith(expect.objectContaining({ status: 'error', description: 'You rejected the transaction in your wallet.' }));
-    expect(host.container.textContent).toContain('1.00 USDC awaiting recovery');
+    expect(host.container.textContent).toContain('1.000001 USDC awaiting recovery');
   });
 
   it('shows unavailable after a failed refresh, disables recovery, and recovers on retry', async () => {
@@ -93,7 +120,7 @@ describe('mounted EOA cashout recovery with real core discovery and domain servi
     expect(host.button('Recover USDC').disabled).toBe(true);
     f.apollo.query.mockImplementation(cashoutGraph({ failed: [failed(1)] }));
     await host.click(host.button('Refresh cashouts'));
-    expect(host.button('Recover USDC').disabled).toBe(false); expect(host.container.textContent).toContain('1.00 USDC awaiting recovery');
+    expect(host.button('Recover USDC').disabled).toBe(false); expect(host.container.textContent).toContain('1.000001 USDC awaiting recovery');
   });
 
   it('masks the previous session immediately and refuses its saved recovery callback', async () => {

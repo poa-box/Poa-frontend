@@ -28,19 +28,19 @@ const ChainStatCard = ({ chain }) => {
       <SimpleGrid columns={2} spacing={4}>
         <VStack align="flex-start" spacing={0}>
           <Text fontSize="2xl" fontWeight="bold" color="warmGray.800">{orgs}</Text>
-          <Text fontSize="xs" color="warmGray.500">Organizations</Text>
+          <Text fontSize="xs" color="warmGray.600">Organizations</Text>
         </VStack>
         <VStack align="flex-start" spacing={0}>
           <Text fontSize="2xl" fontWeight="bold" color="warmGray.800">{accounts}</Text>
-          <Text fontSize="xs" color="warmGray.500">Accounts</Text>
+          <Text fontSize="xs" color="warmGray.600">Accounts</Text>
         </VStack>
         <VStack align="flex-start" spacing={0}>
           <Text fontSize="2xl" fontWeight="bold" color="warmGray.800">{contracts}</Text>
-          <Text fontSize="xs" color="warmGray.500">Contracts</Text>
+          <Text fontSize="xs" color="warmGray.600">Contracts</Text>
         </VStack>
         <VStack align="flex-start" spacing={0}>
           <Text fontSize="2xl" fontWeight="bold" color="warmGray.800">{beacons}</Text>
-          <Text fontSize="xs" color="warmGray.500">Beacon Types</Text>
+          <Text fontSize="xs" color="warmGray.600">Beacon Types</Text>
         </VStack>
       </SimpleGrid>
     </Box>
@@ -51,7 +51,7 @@ const StatsSection = ({ chains }) => (
   <Box as="section" py={{ base: 12, md: 16 }} bg="warmGray.50">
     <Container maxW="6xl">
       <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-        <Text fontSize="sm" fontWeight="600" color="warmGray.400" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
+        <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
           Network Stats
         </Text>
         <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={6}>

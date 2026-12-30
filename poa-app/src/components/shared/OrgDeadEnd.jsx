@@ -63,9 +63,9 @@ export function OrgDeadEnd({ status = 'missing', orgName = '', notFoundTitle, no
         </Text>
         <Button
           minH="44px"
-          bg={AMETHYST}
+          bg="amethyst.600"
           color="white"
-          _hover={{ bg: '#B79BF0' }}
+          _hover={{ bg: 'amethyst.700' }}
           onClick={() => router.push('/explore/')}
         >
           Browse organizations

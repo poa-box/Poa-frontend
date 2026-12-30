@@ -128,8 +128,8 @@ function columnDescription(col, tokenLabel) {
   if (col.key === 'ParticipationToken_Approver') return `Review and approve member requests for ${tokenLabel}.`;
   if (col.key === 'EducationHub_Creator') return `Publish learning modules with rewards in ${tokenLabel}.`;
   if (col.key === 'EducationHub_Member') return `Complete learning modules and earn rewards in ${tokenLabel}.`;
-  if (col.key === 'HybridVoting_Voter') return `Vote on binding decisions. Voting power combines member voice with ${tokenLabel}.`;
-  if (col.key === 'DirectDemocracyVoting_Voter') return `Vote in community polls. Each member has one vote, regardless of ${tokenLabel} held.`;
+  if (col.key === 'HybridVoting_Voter') return 'Vote on binding decisions under the organization’s voting rules.';
+  if (col.key === 'DirectDemocracyVoting_Voter') return 'Vote in community polls. Each eligible member has one vote.';
   return FULL_DESCRIPTIONS[col.key] || col.label;
 }
 
@@ -235,7 +235,7 @@ function MobileRoleCard({ role, permissionColumns, rolePermissions, tokenLabel }
         <Box flex="1">
           <Text fontWeight="semibold" color="warmGray.900">{role.name}</Text>
           <Text color="warmGray.600" fontSize="xs">
-            {role.memberCount ?? '—'} members · {allowed} allowed · {inherited} from groups
+            {role.memberCount ?? '—'} {role.memberCount === 1 ? 'member' : 'members'} · {allowed} allowed · {inherited} from groups
             {unknown > 0 && ` · ${unknown} unavailable`}
           </Text>
         </Box>

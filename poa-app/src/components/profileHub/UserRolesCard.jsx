@@ -1,97 +1,58 @@
-/** UserRolesCard — the user's roles and a quiet summary of their access. */
-
-import React, { useMemo } from 'react';
-import { Box, VStack, HStack, Text, Icon, Button } from '@chakra-ui/react';
-import { FiShield, FiArrowRight } from 'react-icons/fi';
+import React, { useId, useState } from 'react';
 import Link from 'next/link';
-import { glassLayerStyle } from '@/components/shared/glassStyles';
+import { FiArrowRight, FiChevronDown, FiShield, FiUsers } from 'react-icons/fi';
 import { normalizeHatId, getPermissionBadges } from '@/utils/profileUtils';
+import { orgUrl } from '@/util/orgUrl';
+import styles from '@/components/profileHub/Participation.module.css';
 
-function RoleCard({ role }) {
-  const permissionBadges = getPermissionBadges(role.permissions);
+const VISIBLE_ROLES = 4;
 
+function Role({ role }) {
+  const permissions = getPermissionBadges(role.permissions);
+  const approves = role.permissions?.some(permission => permission.allowed && permission.permissionRole === 'Approver');
   return (
-    <HStack spacing={3} py={2.5} align="start">
-      <Icon as={FiShield} color="purple.300" boxSize={4} mt={1} flexShrink={0} />
-      <VStack align="start" spacing={1} flex={1} minW={0}>
-        <Text fontWeight="medium" color="white" fontSize="sm" overflowWrap="anywhere">
-          {role.name || 'Unnamed role'}
-        </Text>
-        {permissionBadges.length > 0 && (
-          <Text fontSize="xs" color="gray.400" lineHeight="tall">
-            {permissionBadges.map((badge) => badge.label).join(' · ')}
-          </Text>
-        )}
-      </VStack>
-    </HStack>
+    <li className={styles.role}>
+      <span className={approves ? styles.approver : styles.member} aria-hidden>
+        {approves ? <FiShield /> : <FiUsers />}
+      </span>
+      <div>
+        <strong>{role.name || 'Unnamed role'}</strong>
+        {permissions.length > 0 && <p>{permissions.map(badge => badge.label).join(' · ')}</p>}
+      </div>
+    </li>
   );
 }
 
 export function UserRolesCard({ userHatIds = [], roles = [], userDAO }) {
-  const userRoles = useMemo(() => {
-    if (!userHatIds.length || !roles.length) return [];
-
-    const normalizedUserHatIds = userHatIds.map((id) => normalizeHatId(id));
-
-    return roles.filter((role) => {
-      const normalizedRoleHatId = normalizeHatId(role.hatId);
-      return normalizedUserHatIds.includes(normalizedRoleHatId);
-    });
-  }, [userHatIds, roles]);
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const held = new Set(userHatIds.map(normalizeHatId));
+  const userRoles = roles.filter(role => held.has(normalizeHatId(role.hatId)));
+  const remaining = userRoles.length - VISIBLE_ROLES;
 
   return (
-    <Box
-      as="section"
-      aria-label="Your roles"
-      w="100%"
-      borderRadius="2xl"
-      border="1px solid"
-      borderColor="whiteAlpha.100"
-      position="relative"
-      zIndex={2}
-    >
-      <div style={glassLayerStyle} />
-      <VStack spacing={4} align="stretch" p={{ base: 5, md: 6 }}>
-        <Text as="h2" fontWeight="semibold" fontSize="lg" color="white" letterSpacing="-0.02em">
-          Your roles
-        </Text>
-
-        {userRoles.length === 0 ? (
-          <Text color="gray.400" fontSize="sm" lineHeight="tall">
-            Join a role to find your place in the team.
-          </Text>
-        ) : (
-          <VStack
-            spacing={0}
-            align="stretch"
-            sx={{ '& > * + *': { borderTop: '1px solid', borderColor: 'whiteAlpha.100' } }}
-          >
-            {userRoles.slice(0, 4).map((role) => (
-              <RoleCard key={role.hatId || role.id} role={role} />
-            ))}
-            {userRoles.length > 4 && (
-              <Text fontSize="xs" color="gray.400" pt={3}>
-                And {userRoles.length - 4} more {userRoles.length - 4 === 1 ? 'role' : 'roles'}
-              </Text>
-            )}
-          </VStack>
-        )}
-
-        <Button
-          as={Link}
-          href={`/team?org=${encodeURIComponent(userDAO)}`}
-          size="sm"
-          variant="link"
-          color="purple.200"
-          rightIcon={<FiArrowRight />}
-          alignSelf="flex-start"
-          fontWeight="medium"
-          whiteSpace="normal"
-        >
-          {userRoles.length === 0 ? 'Explore roles' : 'View team & roles'}
-        </Button>
-      </VStack>
-    </Box>
+    <section aria-label="Your roles">
+      <div className={styles.heading}>
+        <h2>Your roles</h2>
+        <Link href={orgUrl(userDAO, 'team')} className={styles.link}>
+          {userRoles.length ? 'View team & roles' : 'Explore roles'} <FiArrowRight aria-hidden />
+        </Link>
+      </div>
+      {userRoles.length ? (
+        <ul id={listId} className={styles.roles}>
+          {(expanded ? userRoles : userRoles.slice(0, VISIBLE_ROLES)).map(role => (
+            <Role key={role.hatId || role.id} role={role} />
+          ))}
+        </ul>
+      ) : <p className={styles.empty}>You haven’t joined a role yet.</p>}
+      {remaining > 0 && (
+        <button type="button" className={styles.link} aria-controls={listId} aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Show fewer roles' : `Show ${remaining} more ${remaining === 1 ? 'role' : 'roles'}`}
+          <FiChevronDown aria-hidden />
+        </button>
+      )}
+    </section>
   );
 }
 

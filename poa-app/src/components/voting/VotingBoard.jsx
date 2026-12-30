@@ -1,360 +1,136 @@
+import React, { useState } from 'react';
+import { useRouter } from 'next/router';
+import Link from 'next/link';
+import { orgUrl } from '@/util/orgUrl';
+import { FiArrowRight, FiCheckCircle, FiClock, FiRotateCcw } from 'react-icons/fi';
 import { useUserContext } from '@/context/UserContext';
-/**
- * VotingBoard — the lifecycle-lane presentation for /voting.
- *
- * Pure presentation: it receives the derived lanes (from useVoteLanes) plus the
- * filter state and card handlers, and renders:
- *   [All | Binding | Polls] filter chips → lanes
- *   Needs your vote (accent) / Live votes / Awaiting count / Recent outcomes.
- *
- * Empty lanes collapse entirely. Live lanes cap at 6 with a "Show all N"
- * expander. Loading shows skeleton rows (never a false-empty). Error shows the
- * "votes already cast are safe on-chain" banner with Retry.
- *
- * Product direction: per-option tallies never leak here (ProposalCard enforces
- * the visibility policy); turnout is always visible; "Blended"/"POLL" copy from
- * votingVocabulary. Every animation gates on usePrefersReducedMotion.
- */
-
-import React, { useMemo, useState } from 'react';
-import {
-  Box,
-  Flex,
-  HStack,
-  VStack,
-  SimpleGrid,
-  Text,
-  Button,
-  Badge,
-  Icon,
-} from '@chakra-ui/react';
-import { WarningTwoIcon, ArrowForwardIcon } from '@chakra-ui/icons';
-import { PiPlusCircle } from 'react-icons/pi';
-import GlassBack from './GlassBack';
 import { BINDING_BADGE, POLL_BADGE } from '@/config/votingVocabularyCore';
-import { ProposalCard } from './ProposalCard';
-import { VoteCardSkeleton } from './VoteCardSkeleton';
-import { VOTE_PALETTE } from './votingDisplay';
-
-const { amethyst, coral, leaderText } = VOTE_PALETTE;
+import { ProposalCard } from '@/components/voting/ProposalCard';
+import { VoteCardSkeleton } from '@/components/voting/VoteCardSkeleton';
+import styles from '@/components/voting/Voting.module.css';
 
 const LANE_CAP = 6;
 const FILTERS = [
   { key: 'all', label: 'All' },
-  { key: 'binding', label: 'Binding' },
-  { key: 'polls', label: 'Polls' },
+  { key: 'binding', label: 'Binding', badge: BINDING_BADGE },
+  { key: 'polls', label: 'Polls', badge: POLL_BADGE },
 ];
 
-/** Segmented filter chips (NOT tabs — no navigation, pure client filter). */
-function FilterChips({ value, onChange }) {
-  return (
-    <HStack
-      spacing={1}
-      p={1}
-      borderRadius="full"
-      bg="whiteAlpha.100"
-      border="1px solid"
-      borderColor="whiteAlpha.200"
-      role="tablist"
-      aria-label="Filter votes"
-    >
-      {FILTERS.map((f) => {
-        const active = value === f.key;
-        return (
-          <Button
-            key={f.key}
-            size="sm"
-            variant="ghost"
-            minH="40px"
-            px={4}
-            borderRadius="full"
-            role="tab"
-            aria-selected={active}
-            bg={active ? amethyst : 'transparent'}
-            color={active ? 'white' : 'gray.200'}
-            fontWeight="700"
-            _hover={{ bg: active ? amethyst : 'whiteAlpha.200' }}
-            onClick={() => onChange(f.key)}
-          >
-            {f.label}
-          </Button>
-        );
-      })}
-    </HStack>
-  );
-}
-
-/** Section wrapper for one lane; collapses entirely when empty. */
-function Lane({ title, count, accent = false, children }) {
-  if (count === 0) return null;
-  return (
-    <VStack align="stretch" spacing={3}>
-      <HStack spacing={2} align="center">
-        {accent && <Box w="8px" h="8px" borderRadius="full" bg={coral} />}
-        <Text fontSize="sm" fontWeight="800" letterSpacing="0.04em" color={accent ? '#F6B3A0' : 'gray.200'} textTransform="uppercase">
-          {title}
-        </Text>
-        <Badge
-          borderRadius="full"
-          px={2}
-          bg="whiteAlpha.200"
-          color="gray.100"
-          fontSize="2xs"
-          fontWeight="700"
-        >
-          {count}
-        </Badge>
-      </HStack>
-      {children}
-    </VStack>
-  );
-}
-
-/** Cards grid with a "Show all N" expander past the lane cap. */
-function LaneGrid({ items, cardProps, accent = false }) {
+function Lane({ title, items, cardProps, archive, accent, icon: Icon, note, limit = LANE_CAP }) {
   const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? items : items.slice(0, LANE_CAP);
-  const hidden = items.length - shown.length;
-  // Columns adapt to how many cards there are — 2 cards in a 3-column lane
-  // leaves a hole that reads as a layout bug.
-  const cols = Math.max(1, Math.min(3, shown.length));
+  if (!items.length) return null;
+  const shown = expanded ? items : items.slice(0, limit);
   return (
-    <VStack align="stretch" spacing={3}>
-      <SimpleGrid columns={{ base: 1, md: Math.min(2, cols), xl: cols }} spacing={4}>
-        {shown.map((p) => (
-          <ProposalCard
-            key={p.id}
-            proposal={p}
-            typeBadge={p.typeBadge}
-            isEligible={p._eligible}
-            accent={accent}
-            {...cardProps}
-          />
-        ))}
-      </SimpleGrid>
-      {(hidden > 0 || expanded) && items.length > LANE_CAP && (
-        <Button
-          alignSelf="center"
-          size="sm"
-          variant="ghost"
-          color={leaderText}
-          minH="40px"
-          _hover={{ bg: 'whiteAlpha.100' }}
-          onClick={() => setExpanded((v) => !v)}
-        >
+    <section className={styles.lane} data-outcomes={archive || undefined}>
+      <header className={styles.sectionTitle}>
+        <h2>{Icon && <Icon aria-hidden="true" />}{title} <span className={styles.count}>{items.length}</span></h2>
+        {note && <p className={styles.laneNote}>{note}</p>}
+      </header>
+      {shown.map(p => (
+        <ProposalCard
+          key={p.id}
+          proposal={p}
+          typeBadge={p.typeBadge}
+          accent={accent}
+          {...cardProps}
+        />
+      ))}
+      {!archive && items.length > limit && (
+        <button type="button" className={styles.action} aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
           {expanded ? 'Show less' : `Show all ${items.length}`}
-        </Button>
+        </button>
       )}
-    </VStack>
+    </section>
   );
 }
 
-function SkeletonLane({ title }) {
-  return (
-    <VStack align="stretch" spacing={3}>
-      <Text fontSize="sm" fontWeight="800" letterSpacing="0.04em" color="gray.400" textTransform="uppercase">
-        {title}
-      </Text>
-      <SimpleGrid columns={{ base: 1, md: 2, xl: 3 }} spacing={4}>
-        {[0, 1, 2].map((i) => (
-          <VoteCardSkeleton key={i} />
-        ))}
-      </SimpleGrid>
-    </VStack>
-  );
-}
-
-/** Error banner — reassures that cast votes are safe, offers Retry. */
-function ErrorBanner({ onRetry }) {
-  return (
-    <Box position="relative" borderRadius="2xl" p={6} overflow="hidden" zIndex={1}>
-      <GlassBack />
-      <VStack spacing={3} align="center" textAlign="center">
-        <Icon as={WarningTwoIcon} boxSize={7} color="#F6C177" />
-        <Text fontSize="sm" color="gray.100" maxW="480px">
-          We can&apos;t reach the vote records right now. Votes already cast are safe on-chain.
-        </Text>
-        {onRetry && (
-          <Button size="sm" minH="40px" bg={amethyst} color="white" _hover={{ bg: VOTE_PALETTE.amethystBright }} onClick={onRetry}>
-            Retry
-          </Button>
-        )}
-      </VStack>
-    </Box>
-  );
-}
-
-/** Empty-state variants: not-connected / not-member / genuinely quiet. */
-function EmptyBoard({ kind, orgName, onCreate, canCreate }) {
-  let heading;
-  let body;
-  let cta = null;
-  if (kind === 'not-connected') {
-    heading = 'Connect to see votes';
-    body = 'Connect your account to view and take part in this org’s decisions.';
-  } else if (kind === 'not-member') {
-    heading = `Join ${orgName || 'this org'} to participate`;
-    body = 'Members vote on proposals and shape how the group is run.';
-  } else {
-    heading = 'No live votes right now';
-    body = canCreate ? 'Start one to get the group deciding.' : 'New votes will appear here as members open them.';
-    if (canCreate && onCreate) {
-      cta = (
-        <Button
-          leftIcon={<Icon as={PiPlusCircle} boxSize={5} />}
-          minH="44px"
-          bg={amethyst}
-          color="white"
-          _hover={{ bg: VOTE_PALETTE.amethystBright }}
-          onClick={onCreate}
-        >
-          Create vote
-        </Button>
-      );
-    }
-  }
-  return (
-    <Box position="relative" borderRadius="2xl" p={{ base: 8, md: 12 }} overflow="hidden" zIndex={1}>
-      <GlassBack />
-      <VStack spacing={3} align="center" textAlign="center">
-        <Text fontSize="lg" fontWeight="800" color="white">
-          {heading}
-        </Text>
-        <Text fontSize="sm" color="gray.200" maxW="420px">
-          {body}
-        </Text>
-        {cta}
-      </VStack>
-    </Box>
-  );
-}
-
+/** Preserve the existing URL and proposal deep links when switching types. */
 export function VotingBoard({
-  lanes,
-  loading,
-  error,
-  onRetry,
-  onOpenPoll,
-  onFinalize,
-  poMembers = 0,
-  isConnected = true,
-  isMember = true,
-  canCreate = false,
-  onCreate,
-  orgName,
+  lanes, loading, error, onRetry, onOpenPoll, onFinalize, poMembers = 0,
+  isConnected = true, isMember = true, orgName, hasMore,
 }) {
-  const [filter, setFilter] = useState('all');
+  const router = useRouter();
+  const filter = FILTERS.find(f => f.key === router.query.kind) || FILTERS[0];
+  const setFilter = kind => {
+    if (kind === filter.key) return;
+    const query = { ...router.query };
+    if (kind === 'all') delete query.kind;
+    else query.kind = kind;
+    void router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
+  };
   const { isAccountReady, userDataLoading } = useUserContext();
   const accountPending = isAccountReady === false || userDataLoading;
-
-  const matchesFilter = useMemo(() => {
-    return (p) => {
-      if (filter === 'binding') return p.typeBadge === BINDING_BADGE;
-      if (filter === 'polls') return p.typeBadge === POLL_BADGE;
-      return true;
-    };
-  }, [filter]);
-
   const cardProps = { onOpen: onOpenPoll, onFinalize, poMembers };
-
-  const f = (arr) => (arr || []).filter(matchesFilter);
-  const needsVote = f(lanes?.needsVote);
-  const liveVotes = f(lanes?.liveVotes);
-  const awaitingCount = f(lanes?.awaitingCount);
-  const recentOutcomes = f(lanes?.recentOutcomes);
-  const recentThree = recentOutcomes.slice(0, 3);
-
-  const totalLive = needsVote.length + liveVotes.length + awaitingCount.length;
-  const totalAny = totalLive + recentOutcomes.length;
+  const matches = items => (items || []).filter(p => !filter.badge || p.typeBadge === filter.badge);
+  // A missing power snapshot is deliberately indeterminate. Avoid telling
+  // guests, or someone still signing in, that we know they can vote.
+  const personalized = isConnected && isMember && !accountPending;
+  const review = matches(lanes?.needsVote);
+  const live = matches(lanes?.liveVotes);
+  const needsVote = personalized ? review : [];
+  const liveVotes = personalized ? live : [...review, ...live].sort((a, b) => a.endTimestamp - b.endTimestamp);
+  const awaitingCount = matches(lanes?.awaitingCount);
+  const recent = matches(lanes?.recentOutcomes);
+  const ballots = needsVote.length + liveVotes.length;
+  const hasVotes = ballots + awaitingCount.length + recent.length > 0;
+  const archive = orgUrl(orgName || '', 'votes', filter.badge ? { kind: filter.key } : {});
 
   return (
-    <VStack align="stretch" spacing={8} data-tour="voting-panel">
-      <VStack align="stretch" spacing={3}>
-        <Flex justify="flex-start">
-          <FilterChips value={filter} onChange={setFilter} />
-        </Flex>
-        <Text fontSize="sm" color="gray.200">
-          Follow the decisions shaping this organization.
-        </Text>
-      </VStack>
-
-      {error ? (
-        <ErrorBanner onRetry={onRetry} />
-      ) : loading ? (
-        <VStack align="stretch" spacing={8}>
-          <SkeletonLane title="Needs your vote" />
-          <SkeletonLane title="Live votes" />
-        </VStack>
-      ) : totalAny === 0 ? (
-        <EmptyBoard
-          kind={accountPending ? 'quiet' : !isConnected ? 'not-connected' : !isMember ? 'not-member' : 'quiet'}
-          orgName={orgName}
-          onCreate={onCreate}
-          canCreate={canCreate}
-        />
-      ) : (
-        <VStack align="stretch" spacing={8}>
-          <Lane title="Needs your vote" count={needsVote.length} accent>
-            <LaneGrid items={needsVote} cardProps={cardProps} accent />
-          </Lane>
-
-          <Lane title="Live votes" count={liveVotes.length}>
-            <LaneGrid items={liveVotes} cardProps={cardProps} />
-          </Lane>
-
-          <Lane title="Awaiting count" count={awaitingCount.length}>
-            <LaneGrid items={awaitingCount} cardProps={cardProps} />
-          </Lane>
-
-          {recentThree.length > 0 && (
-            <VStack align="stretch" spacing={3}>
-              <Flex justify="space-between" align="center">
-                <HStack spacing={2} align="center">
-                  <Text fontSize="sm" fontWeight="800" letterSpacing="0.04em" color="gray.200" textTransform="uppercase">
-                    Recent outcomes
-                  </Text>
-                  <Badge borderRadius="full" px={2} bg="whiteAlpha.200" color="gray.100" fontSize="2xs" fontWeight="700">
-                    {recentOutcomes.length}
-                  </Badge>
-                </HStack>
-                {onViewAllHref(orgName) && (
-                  <Button
-                    as="a"
-                    href={onViewAllHref(orgName)}
-                    size="sm"
-                    variant="ghost"
-                    color={leaderText}
-                    minH="40px"
-                    rightIcon={<ArrowForwardIcon />}
-                    _hover={{ bg: 'whiteAlpha.100' }}
-                  >
-                    View all
-                  </Button>
-                )}
-              </Flex>
-              <SimpleGrid columns={{ base: 1, md: 2, xl: 3 }} spacing={4}>
-                {recentThree.map((p) => (
-                  <ProposalCard
-                    key={p.id}
-                    proposal={p}
-                    typeBadge={p.typeBadge}
-                    isEligible={p._eligible}
-                    {...cardProps}
-                  />
-                ))}
-              </SimpleGrid>
-            </VStack>
-          )}
-        </VStack>
+    <div data-tour="voting-panel" id="vote-list" tabIndex={-1} className={styles.guide}>
+      <div className={styles.filterBar}>
+        <div className={styles.filters} role="group" aria-label="Filter votes">
+          {FILTERS.map(f => (
+            <button key={f.key} type="button" aria-pressed={filter.key === f.key} onClick={() => setFilter(f.key)}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <Link className={styles.link} href={archive}>
+          View history <FiArrowRight aria-hidden="true" />
+        </Link>
+      </div>
+      {error && (
+        <div className={styles.notice} role="alert">
+          {hasVotes ? 'We couldn’t refresh votes.' : 'We couldn’t load votes.'}
+          {onRetry && <button type="button" className={styles.link} onClick={() => onRetry()?.catch(() => {})}>Retry</button>}
+        </div>
       )}
-    </VStack>
+      {loading && !error && !hasVotes ? (
+        <div role="status" aria-label="Loading votes">
+          <VoteCardSkeleton />
+          <VoteCardSkeleton />
+        </div>
+      ) : (
+        <>
+          {!ballots && !awaitingCount.length && !error && (
+            <div className={styles.notice} role="status">
+              <FiCheckCircle aria-hidden="true" size="18" />
+              <span>{filter.badge ? `No open ${filter.key === 'polls' ? 'polls' : 'binding votes'} in these results.`
+                : hasMore ? 'No open votes in these results.' : 'No open votes.'}</span>
+              {filter.badge ? (
+                <button type="button" className={styles.link} onClick={() => setFilter('all')}>
+                  <FiRotateCcw aria-hidden="true" /> Show all types
+                </button>
+              ) : !accountPending && !isMember && !recent.length && orgName && (
+                <Link className={styles.link} href={orgUrl(orgName, 'join')}>
+                  {isConnected ? `Join ${orgName}` : 'Join or sign in'} <FiArrowRight aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+          )}
+          <Lane title="Review and vote" items={needsVote} cardProps={cardProps} accent
+            note="Open a vote to check your eligibility. Your vote is public." />
+          <Lane title={needsVote.length ? 'Other open votes' : 'Open votes'} items={liveVotes} cardProps={cardProps}
+            note={!personalized && !accountPending ? 'Open a vote to see who can take part and when voting ends.' : null} />
+          <Lane title="Awaiting count" icon={FiClock} items={awaitingCount} cardProps={cardProps} limit={3}
+            note={awaitingCount.some(p => p.typeBadge === BINDING_BADGE)
+              ? 'Anyone can count a closed vote. Counting records the result and can put a binding decision into effect.'
+              : 'Voting has ended. Anyone can count the votes to record the final result.'} />
+          <Lane title="Recent outcomes" icon={FiCheckCircle} items={recent} cardProps={cardProps} archive limit={3} />
+        </>
+      )}
+    </div>
   );
-}
-
-/** Deep link to the full archive, preserving org context via userDAO. */
-function onViewAllHref(orgName) {
-  if (!orgName) return '/votes';
-  return `/votes?userDAO=${encodeURIComponent(orgName)}`;
 }
 
 export default VotingBoard;

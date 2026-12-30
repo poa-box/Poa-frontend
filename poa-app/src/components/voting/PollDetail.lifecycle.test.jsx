@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Execute the actual component's clock, memo and effect lifecycle with retained hook slots.
 // The repo's node-only test environment has no browser or React DOM renderer.
 const fixture = vi.hoisted(() => ({ slots: [], cursor: 0, effects: [], dirty: false, buttons: [],
-  receiptProps: [], resultBarsProps: [], supportMeterProps: [], poMembers: 2, leaderboardData: [], choose: null, passkey: true, recordVote: vi.fn(),
+  turnoutProps: [], receiptProps: [], resultBarsProps: [], supportMeterProps: [], poMembers: 2, leaderboardData: [], choose: null, passkey: true, recordVote: vi.fn(),
   refresh: vi.fn(), register: vi.fn(), requestRuntime: vi.fn(), readDetail: vi.fn() }));
 vi.mock('react', async original => {
   const actual = await original();
@@ -47,6 +47,7 @@ vi.mock('@chakra-ui/react', async () => {
     fixture.choose = onChange;
     return createElement('div', null, children);
   };
+  chakra.usePrefersReducedMotion = () => true;
   chakra.useBreakpointValue = () => false;
   chakra.useClipboard = () => ({ onCopy() {}, hasCopied: false });
   chakra.useDisclosure = function useDisclosure() {
@@ -63,24 +64,23 @@ vi.mock('@chakra-ui/icons', () => ({ LinkIcon: () => null, ChevronDownIcon: () =
 vi.mock('@/context/authState', () => ({ useAuth: () => ({ accountAddress: '0x1111111111111111111111111111111111111111', isAuthHydrated: true, isAuthenticated: true, isPasskeyUser: fixture.passkey }) }));
 vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ userData: { hatIds: [] }, hasMemberRole: true, userDataLoading: false }) }));
 vi.mock('@/context/VotingContext', () => ({ useVotingContext: () => ({ addOptimisticVote: fixture.recordVote,
-  registerProposalPowerEvidence: fixture.register }) }));
+  proposalPowerEvidenceById: fixture.powerById, registerProposalPowerEvidence: fixture.register }) }));
 vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ orgChainId: 100, orgId: 'org', poMembers: fixture.poMembers, leaderboardData: fixture.leaderboardData }) }));
 vi.mock('@/context/Web3ServicesContext', () => ({ useWeb3ServicesContext: () => ({ requestRuntime: fixture.requestRuntime }) }));
 vi.mock('@/hooks/useMountedProposalDetail', () => ({ useMountedProposalDetail: (...args) => fixture.readDetail(...args) }));
 vi.mock('@/hooks/accessV2/useAuthorityEvidence', () => ({ useAuthorityEvidence: () => ({ scope: {}, snapshot: null, refetch: fixture.refresh }) }));
 vi.mock('@/hooks/accessV2/useActivationGate', () => ({ useActivationGate: () => ({ blocked: false }) }));
-vi.mock('@/hooks/useVotingPower', () => ({ useVotingPower: () => ({ classBreakdown: [] }) }));
+vi.mock('@/hooks/useVotingPower', () => ({ useVotingPower: () => ({ classBreakdown: [], totalSharePct: 37.5 }) }));
 vi.mock('@/hooks/useRoleNames', () => ({ useRoleNames: () => ({ getRoleNamesString: () => 'Members' }) }));
 vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Test6' }));
 vi.mock('@/hooks/useShareLink', () => ({ useShareLink: () => '/voting/' }));
 vi.mock('@/lib/graphql/coreQuery', () => ({ apolloProtocolQuery: () => { throw new Error('Unexpected query'); } }));
 vi.mock('@/components/voting/GlassBack', () => ({ default: () => null }));
 vi.mock('@/components/voting/VotePowerReceipt', () => ({ VotePowerReceipt: props => { fixture.receiptProps.push(props); return null; } }));
-vi.mock('@/components/voting/meters/TurnoutMeter', () => ({ TurnoutMeter: () => null }));
+vi.mock('@/components/voting/meters/TurnoutMeter', () => ({ TurnoutMeter: props => { fixture.turnoutProps.push(props); return null; } }));
 vi.mock('@/components/voting/meters/SupportMeter', () => ({ SupportMeter: props => { fixture.supportMeterProps.push(props); return null; } }));
 vi.mock('@/components/voting/ResultBars', () => ({ ResultBars: props => { fixture.resultBarsProps.push(props); return null; } }));
 vi.mock('@/components/voting/WeightedBallot', () => ({ WeightedBallot: () => null, weightedPairs: () => { throw new Error('Unexpected cast'); } }));
-vi.mock('@/components/voting/VoteCelebration', () => ({ VoteCelebration: () => <div>Your vote is in!</div> }));
 vi.mock('@/components/voting/VoterRoster', () => ({ VoterRoster: () => null }));
 
 import { PollDetail } from '@/components/voting/PollDetail';
@@ -104,7 +104,8 @@ const cleanup = () => { for (const slot of fixture.slots) slot?.cleanup?.(); };
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(START); vi.clearAllMocks();
   fixture.slots = []; fixture.effects = []; fixture.cursor = 0; fixture.buttons.length = 0;
-  fixture.receiptProps = []; fixture.resultBarsProps = []; fixture.supportMeterProps = []; fixture.poMembers = 2; fixture.leaderboardData = []; fixture.passkey = true;
+  fixture.turnoutProps = []; fixture.receiptProps = []; fixture.resultBarsProps = []; fixture.supportMeterProps = []; fixture.poMembers = 2; fixture.leaderboardData = []; fixture.passkey = true;
+  fixture.powerById = {};
   fixture.refresh.mockResolvedValue(); fixture.readDetail.mockReturnValue(null);
   props = { isOpen: true, onClose: vi.fn(), onVote: vi.fn(), onFinalize: vi.fn().mockResolvedValue({ success: false }),
     contractAddress: '0x2222222222222222222222222222222222222222',
@@ -116,6 +117,24 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('already-open poll deadline lifecycle', () => {
+  it('uses only known mounted ballot classes for a restricted Hybrid receipt', () => {
+    const classes = [{ strategy: 'DIRECT', slicePct: 100 }];
+    const detail = { data: { proposal: { value: props.poll } } };
+    fixture.readDetail.mockReturnValue({ detail, classes: { state: 'known', value: classes } });
+    render({ poll: { ...props.poll, type: 'Hybrid', isHatRestricted: true, restrictedHatIds: ['7'] } });
+    expect(fixture.receiptProps.at(-1)).toMatchObject({ votingType: 'Hybrid', proposalClasses: classes });
+    const bound = [{ ...classes[0], subjectId: { state: 'known', value: '7' } }];
+    fixture.powerById = { [props.poll.id]: { proposal: { data: { classes: bound } } } };
+    render();
+    expect(fixture.receiptProps.at(-1).proposalClasses).toEqual(bound);
+    fixture.powerById = {};
+    render({ poll: { ...props.poll, id: 'other', proposalId: '12' } });
+    expect(fixture.receiptProps.at(-1).proposalClasses).toBeNull();
+    fixture.readDetail.mockReturnValue({ classes: { state: 'unknown' } });
+    render();
+    expect(fixture.receiptProps.at(-1).proposalClasses).toBeNull();
+  });
+
   it('binds the voice receipt to the displayed DD poll type and electorate', () => {
     fixture.poMembers = 11;
     render();
@@ -141,7 +160,11 @@ describe('already-open poll deadline lifecycle', () => {
     render(); expect(button('Cast vote')).toBeDefined(); expect(button('Count the votes')).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(fixture.dirty).toBe(true); // The mounted detail itself requested a render.
-    expect(render()).toContain('Provisional results');
+    const ended = render();
+    expect(ended).toContain('Provisional results');
+    expect(ended).toContain('Who could vote:');
+    expect(ended).not.toMatch(/Checking your eligibility|You&#x27;re eligible|Who can vote:/);
+    expect(fixture.turnoutProps.at(-1).awaitingCount).toBe(true);
     expect(button('Cast vote')).toBeUndefined(); expect(button('Count the votes')).toBeDefined();
     await vi.advanceTimersByTimeAsync(1000);
     render(); expect(button('Count the votes')).toBeDefined();
@@ -164,6 +187,19 @@ describe('already-open poll deadline lifecycle', () => {
     // A later indexed completion wins over the local deadline clock.
     render({ poll: { ...props.poll, status: 'Finalized', isOngoing: false, isExpired: true, isValid: true, winningOption: 0 } });
     expect(button('Cast vote')).toBeUndefined(); expect(button('Count the votes')).toBeUndefined();
+  });
+
+  it('discards a count confirmation when changing ballots or returning from the list', () => {
+    vi.setSystemTime(START + 3000);
+    render();
+    button('Count the votes').onClick();
+    expect(render()).toContain('Cancel');
+    expect(render({ poll: { ...props.poll, id: 'dd-12', proposalId: '12' } })).not.toContain('Cancel');
+    button('Count the votes').onClick();
+    expect(render()).toContain('Cancel');
+    render({ isOpen: false });
+    expect(render({ isOpen: true })).not.toContain('Cancel');
+    expect(props.onFinalize).not.toHaveBeenCalled();
   });
 
   it('uses the newly selected deadline and cancels replaced, closed and unmounted timers', async () => {
@@ -282,6 +318,37 @@ function selectBallot() {
 }
 
 describe('vote signing and confirmation', () => {
+  it('keeps the restricted electorate on confirmation and never declares an estimated share final', async () => {
+    fixture.poMembers = 11;
+    fixture.leaderboardData = [
+      { address: '0x1111111111111111111111111111111111111111', hatIds: ['7'] },
+      { address: 'other', hatIds: ['7'] },
+      { address: 'outside', hatIds: ['8'] },
+    ];
+    render({ poll: { ...props.poll, isHatRestricted: true, restrictedHatIds: ['7'] } });
+    props.onVote.mockResolvedValue({ success: true, receipt: { status: 1 } });
+    await selectBallot()();
+    fixture.turnoutProps = [];
+    const html = render();
+    expect(html).toContain('Your vote is in!');
+    expect(html).not.toContain('Counted as');
+    expect(fixture.turnoutProps.at(-1)).toMatchObject({ eligible: 2, approximate: false });
+  });
+
+  it.each([
+    [false, null, null, null], [true, 0, 0, null], [true, 50, 50, null], [true, 25, 75, 1],
+  ])('highlights only a known unique leader on confirmation (%s, %s, %s)', async (tallyKnown, a, b, leader) => {
+    render({ poll: { ...props.poll, type: 'Hybrid', tallyKnown, tallyComplete: false,
+      options: [{ name: 'Yes', percentage: a }, { name: 'No', percentage: b }] } });
+    props.onVote.mockResolvedValue({ success: true, receipt: { status: 1 } });
+    await selectBallot()();
+    const html = render();
+    expect(html).toContain('Your vote is in!');
+    expect(html).not.toContain('Counted as');
+    expect(html).toContain(tallyKnown ? 'Based on the votes received so far.' : 'Vote totals could not yet be verified.');
+    expect(fixture.resultBarsProps.at(-1).winningIndex ?? null).toBe(leader);
+  });
+
   it('waits for the voting contract before offering the ballot on a deep link', () => {
     const contractAddress = props.contractAddress;
     render({ contractAddress: '' });

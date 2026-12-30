@@ -2,7 +2,7 @@
  * OrgConstitution — "Our rules".
  *
  * The mission claim is that each group picks its own rules, but those rules are
- * invisible on the voting surface today. This collapsible dark-glass panel makes
+ * invisible on the voting surface today. This collapsible panel makes
  * them legible and puts a change proposal one click away.
  *
  * Sections:
@@ -10,8 +10,7 @@
  *                          quadratic + min-balance), plus the Direct-democracy
  *                          poll track.
  *   WHAT IT TAKES TO PASS— binding votes + polls, each with support-to-pass and
- *                          quorum phrased with the same fraction-of-members copy
- *                          the live meters use.
+ *                          quorum counts. Eligibility varies by proposal.
  *   WHO CAN OPEN A VOTE  — the group's actual creator roles, named. The two
  *                          creator sets come from useVoteCreateGate — the SAME
  *                          arrays that enable the Create-vote button, so the
@@ -34,8 +33,6 @@
  * Each rule row exposes "Propose a change" (creators only) wired to the matching
  * setter template via onProposeRuleChange(templateId, templateValues).
  *
- * Glass: parent position=relative + zIndex + <GlassBack /> child (never bare
- * glassLayerStyle, never backdrop-filter).
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -64,21 +61,20 @@ import {
   PiHourglass,
   PiWarningCircle,
 } from 'react-icons/pi';
-import GlassBack from './GlassBack';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import { useVotingContext } from '@/context/VotingContext';
 import { usePOContext } from '@/context/POContext';
 import { useRoleNames } from '@/hooks/useRoleNames';
 import {
   classLabel,
+  minimumBalanceLabel,
   sliceBadge,
   passRuleCopy,
 } from '@/config/votingVocabularyCore';
 import { describeVoteOpenRights } from '@/lib/voting/voteOpenRights';
 import { getAvailableTemplateById } from '@/lib/voting/setterAvailability';
 import { useOrgAuthority } from '@/hooks/accessV2/useOrgAuthority';
-import { VOTE_PALETTE } from './votingDisplay';
 
-const { amethyst, leaderText, amethystSoft, amethystBorder } = VOTE_PALETTE;
 
 /** Setter templates keyed to each editable rule. */
 const TEMPLATE = {
@@ -89,19 +85,6 @@ const TEMPLATE = {
   split: 'change-voting-split',
 };
 
-/** Format a wei-denominated (18-decimal) min balance to a plain share count. */
-function formatMinShares(minBalanceWei) {
-  try {
-    const wei = BigInt(minBalanceWei || '0');
-    if (wei <= 0n) return null;
-    // Whole-share display — voting classes use round share minimums in practice.
-    const shares = wei / 10n ** 18n;
-    return shares > 0n ? shares.toString() : '<1';
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Small "Propose a change" affordance shown on editable rule rows.
  *
@@ -110,6 +93,7 @@ function formatMinShares(minBalanceWei) {
  * creator list and picks neither on its own).
  */
 function ProposeChange({
+  authorityEnabled,
   templateId,
   templateValues = null,
   canPropose,
@@ -119,9 +103,8 @@ function ProposeChange({
   // On a cut-over org the creator-hat / project-mask templates write tables the
   // contracts no longer read — their rows must not offer a vote that would pass
   // and change nothing. Legacy orgs see every row exactly as before.
-  const authority = useOrgAuthority();
   const available = Boolean(
-    templateId && getAvailableTemplateById(templateId, { authorityEnabled: authority.enabled })
+    templateId && getAvailableTemplateById(templateId, { authorityEnabled })
   );
   if (!canPropose || !onProposeRuleChange || !templateId || !available) return null;
   return (
@@ -129,9 +112,9 @@ function ProposeChange({
       size="xs"
       variant="ghost"
       minH="32px"
-      color={leaderText}
+      color="var(--commons-link)"
       leftIcon={<Icon as={PiPencilSimpleLine} boxSize={3.5} />}
-      _hover={{ bg: 'whiteAlpha.100', color: 'white' }}
+      _hover={{ bg: '#edf3ff' }}
       onClick={() => onProposeRuleChange(templateId, templateValues)}
       flexShrink={0}
     >
@@ -166,16 +149,15 @@ function RuleRow({ icon, title, detail, badges = [], right = null, children }) {
       py={3}
       px={{ base: 3, md: 4 }}
       borderRadius="lg"
-      bg="whiteAlpha.50"
-      border="1px solid"
-      borderColor="whiteAlpha.100"
+      bg="#f6f7fc"
+      overflowWrap="anywhere"
       flexWrap="wrap"
     >
-      <HStack align="flex-start" spacing={3} flex="1" minW="200px">
-        {icon && <Icon as={icon} boxSize={5} color={amethyst} mt={0.5} />}
+      <HStack align="flex-start" spacing={3} flex="1" minW="min(100%, 200px)">
+        {icon && <Icon as={icon} boxSize={5} color="var(--commons-violet)" mt={0.5} />}
         <VStack align="start" spacing={1} minW={0}>
           <HStack spacing={2} flexWrap="wrap">
-            <Text fontSize="sm" fontWeight="700" color="white">
+            <Text fontSize="sm" fontWeight="700" color="var(--commons-ink)">
               {title}
             </Text>
             {badges.map((b, i) => (
@@ -185,10 +167,11 @@ function RuleRow({ icon, title, detail, badges = [], right = null, children }) {
                 px={1.5}
                 py={0.5}
                 borderRadius="md"
-                bg={amethystSoft}
-                color={leaderText}
+                whiteSpace="normal"
+                bg="#eee9fc"
+                color="var(--commons-link)"
                 border="1px solid"
-                borderColor={amethystBorder}
+                borderColor="#ddd1f4"
                 textTransform="none"
                 fontWeight="600"
               >
@@ -197,7 +180,7 @@ function RuleRow({ icon, title, detail, badges = [], right = null, children }) {
             ))}
           </HStack>
           {detail && (
-            <Text fontSize="xs" color="gray.300" lineHeight="1.5">
+            <Text fontSize="13px" color="var(--commons-muted)" lineHeight="1.5">
               {detail}
             </Text>
           )}
@@ -209,17 +192,16 @@ function RuleRow({ icon, title, detail, badges = [], right = null, children }) {
   );
 }
 
-/** Uppercase section header. */
+/** Section heading. */
 function SectionLabel({ icon, children }) {
   return (
     <HStack spacing={2} align="center" pt={1}>
-      {icon && <Icon as={icon} boxSize={4} color={leaderText} />}
+      {icon && <Icon as={icon} boxSize={4} color="var(--commons-link)" />}
       <Text
-        fontSize="xs"
-        fontWeight="800"
-        letterSpacing="0.08em"
-        color="gray.200"
-        textTransform="uppercase"
+        as="h2"
+        fontSize="md"
+        fontWeight="600"
+        color="var(--commons-ink)"
       >
         {children}
       </Text>
@@ -241,12 +223,15 @@ export function OrgConstitution({
 }) {
   const {
     votingClasses,
+    loading,
+    error,
     hybridThresholdPct,
     hybridQuorum,
     ddThresholdPct,
     ddQuorum,
   } = useVotingContext();
-  const { orgId, poMembers } = usePOContext();
+  const { orgId, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
+  const { enabled: authorityEnabled } = useOrgAuthority();
   // The role list and names come from useRoleNames, not straight from POContext: on an
   // access-v2 org useVoteCreateGate returns SUBJECT ids, and POContext's frozen legacy Hats list
   // cannot name a role created after cutover — the section would count it as "1 more role"
@@ -293,7 +278,8 @@ export function OrgConstitution({
   // Rule changes are setter proposals on HybridVoting, so the propose rows
   // follow the binding-vote creator gate, not bare membership.
   const canPropose = !!voteGate.canCreateProposal;
-  const eligible = poMembers || 0;
+  const showBinding = voteGate.hasBinding !== false;
+  const showPolls = voteGate.hasPolls !== false;
 
   // Who may open each track — computed, never assumed. See voteOpenRights.js.
   const openRights = useMemo(() => describeVoteOpenRights({
@@ -325,21 +311,20 @@ export function OrgConstitution({
 
   return (
     <Box
-      id="our-rules"
-      position="relative"
-      zIndex={1}
-      borderRadius="3xl"
+      className="poa-commons"
+      bg="white"
+      color="var(--commons-ink)"
+      borderRadius={defaultOpen ? 'xl' : 0}
+      borderTop="1px solid var(--commons-line)"
       w="100%"
-      maxW="1400px"
-      mx="auto"
+      mt={4}
       mb={8}
-      boxShadow="lg"
-      overflow="hidden"
     >
-      <GlassBack />
 
       {/* Header — always visible, click to expand/collapse. */}
       <Flex
+        id="our-rules"
+        scrollMarginTop="6rem"
         as="button"
         type="button"
         onClick={toggle}
@@ -348,38 +333,33 @@ export function OrgConstitution({
         gap={3}
         w="100%"
         textAlign="left"
-        p={{ base: 4, md: 6 }}
+        py={4}
+        px={defaultOpen ? { base: 4, md: 6 } : 0}
         aria-expanded={isOpen}
       >
         <HStack spacing={3} align="center">
-          <Icon as={PiScales} boxSize={6} color={amethyst} />
-          <VStack align="start" spacing={0}>
-            <Text fontSize="lg" fontWeight="800" color="white">
-              Our rules
-            </Text>
-            <Text fontSize="xs" color="gray.300">
-              How this group decides — and what it takes to change it.
-            </Text>
-          </VStack>
+          <Icon as={PiScales} boxSize={6} color="var(--commons-violet)" />
+          <Text fontSize="lg" fontWeight="700" color="var(--commons-ink)">
+            Our rules
+          </Text>
         </HStack>
         <Icon
           as={isOpen ? ChevronUpIcon : ChevronDownIcon}
           boxSize={6}
-          color="gray.300"
+          color="var(--commons-muted)"
         />
       </Flex>
 
       <Collapse in={isOpen} animateOpacity>
-        <Box px={{ base: 4, md: 6 }} pb={{ base: 5, md: 7 }}>
+        <Box px={defaultOpen ? { base: 4, md: 6 } : 0} pb={{ base: 5, md: 7 }}>
           <VStack align="stretch" spacing={5}>
-            <Divider borderColor="whiteAlpha.200" />
-
             {/* ── HOW WE DECIDE ── */}
             <VStack align="stretch" spacing={3}>
               <Flex justify="space-between" align="center" gap={2} flexWrap="wrap">
-                <SectionLabel icon={PiScales}>How we decide</SectionLabel>
-                {hasClasses && (
+                <SectionLabel icon={PiScales}>Voting groups</SectionLabel>
+                {showBinding && hasClasses && (
                   <ProposeChange
+                    authorityEnabled={authorityEnabled}
                     templateId={TEMPLATE.split}
                     canPropose={canPropose}
                     onProposeRuleChange={onProposeRuleChange}
@@ -387,107 +367,87 @@ export function OrgConstitution({
                 )}
               </Flex>
 
-              {hasClasses ? (
+              {showBinding && (hasClasses ? (
                 classRows.map(({ cls, roleNames }) => {
-                  const minShares = formatMinShares(cls.minBalance);
+                  const minShares = minimumBalanceLabel(cls.minBalance, tokenLabel);
                   const badges = [sliceBadge(cls.slicePct)];
-                  if (cls.quadratic) badges.push('quadratic');
                   return (
                     <RuleRow
                       key={cls.classIndex}
                       icon={classIcon(cls)}
-                      title={classLabel(cls, roleNames)}
+                      title={classLabel(cls, roleNames, tokenLabel)}
                       badges={badges}
                       detail={
                         minShares
-                          ? `Needs ≥ ${minShares} shares to count`
+                          ? `Minimum balance: ${minShares}`
                           : undefined
                       }
                     />
                   );
                 })
               ) : (
+                <Text role="status" color="var(--commons-muted)" fontSize="sm">
+                  {loading && !error ? 'Loading voting weights…' : 'Binding vote weights are unavailable.'}
+                </Text>
+              ))}
+
+              {showPolls && (
                 <RuleRow
                   icon={PiUsers}
-                  title="Every member counts equally"
-                  detail="This group decides binding votes one person, one vote."
+                  title="Nonbinding polls"
+                  detail="Each eligible member has one vote. Check each poll for eligibility."
                 />
               )}
-
-              {/* Direct-democracy poll track. */}
-              <RuleRow
-                icon={PiUsers}
-                title="Polls — every member counts equally"
-                badges={['One person, one vote']}
-                detail="Polls gauge sentiment before anything binds. Everyone's vote weighs the same."
-              />
             </VStack>
 
-            <Divider borderColor="whiteAlpha.200" />
+            <Divider borderColor="var(--commons-line)" />
 
             {/* ── WHAT IT TAKES TO PASS ── */}
             <VStack align="stretch" spacing={3}>
               <SectionLabel icon={PiGavel}>What it takes to pass</SectionLabel>
 
-              {/* Binding votes (Blended). Support + quorum, each proposable. */}
-              <RuleRow
-                icon={PiGavel}
-                title="Binding votes"
-                detail={passRuleCopy({
-                  thresholdPct: hybridThresholdPct,
-                  quorum: hybridQuorum,
-                  eligible,
-                })}
-                right={
-                  <VStack align="end" spacing={1} flexShrink={0}>
-                    <ProposeChange
-                      templateId={TEMPLATE.thresholdHybrid}
-                      canPropose={canPropose}
-                      onProposeRuleChange={onProposeRuleChange}
-                      label="Change support"
-                    />
-                    <ProposeChange
-                      templateId={TEMPLATE.quorumHybrid}
-                      canPropose={canPropose}
-                      onProposeRuleChange={onProposeRuleChange}
-                      label="Change quorum"
-                    />
-                  </VStack>
-                }
-              />
-
-              {/* Polls (Direct democracy). */}
-              <RuleRow
-                icon={PiUsers}
-                title="Polls"
-                detail={passRuleCopy({
-                  thresholdPct: ddThresholdPct,
-                  quorum: ddQuorum,
-                  eligible,
-                })}
-                right={
-                  <VStack align="end" spacing={1} flexShrink={0}>
-                    <ProposeChange
-                      templateId={TEMPLATE.thresholdDD}
-                      canPropose={canPropose}
-                      onProposeRuleChange={onProposeRuleChange}
-                      label="Change support"
-                    />
-                    <ProposeChange
-                      templateId={TEMPLATE.quorumDD}
-                      canPropose={canPropose}
-                      onProposeRuleChange={onProposeRuleChange}
-                      label="Change quorum"
-                    />
-                  </VStack>
-                }
-              />
+              {[
+                showBinding && {
+                  title: 'Binding votes', icon: PiGavel, thresholdPct: hybridThresholdPct,
+                  quorum: hybridQuorum, supportId: TEMPLATE.thresholdHybrid, quorumId: TEMPLATE.quorumHybrid,
+                },
+                showPolls && {
+                  title: 'Polls', icon: PiUsers, thresholdPct: ddThresholdPct,
+                  quorum: ddQuorum, supportId: TEMPLATE.thresholdDD, quorumId: TEMPLATE.quorumDD,
+                },
+              ].filter(Boolean).map(({ title, icon, thresholdPct, quorum, supportId, quorumId }) => (
+                <RuleRow
+                  key={title}
+                  icon={icon}
+                  title={title}
+                  detail={error ? 'Rules unavailable.' : loading ? 'Loading rules…' :
+                    thresholdPct == null || quorum == null ? 'Rules unavailable.' : passRuleCopy({ thresholdPct, quorum })}
+                  right={canPropose && (
+                    <HStack flexWrap="wrap" spacing={1}>
+                      <ProposeChange
+                        authorityEnabled={authorityEnabled}
+                        templateId={supportId}
+                        canPropose={canPropose}
+                        onProposeRuleChange={onProposeRuleChange}
+                        label="Change support"
+                      />
+                      <ProposeChange
+                        authorityEnabled={authorityEnabled}
+                        templateId={quorumId}
+                        canPropose={canPropose}
+                        onProposeRuleChange={onProposeRuleChange}
+                        label="Change quorum"
+                      />
+                    </HStack>
+                  )}
+                />
+              ))}
             </VStack>
 
             {/* ── WHO CAN OPEN A VOTE ── (the org's real creator hats) */}
             {openRights.rows.length > 0 && (
               <>
-                <Divider borderColor="whiteAlpha.200" />
+                <Divider borderColor="var(--commons-line)" />
 
                 <VStack align="stretch" spacing={3}>
                   <SectionLabel icon={PiKey}>Who can open a vote</SectionLabel>
@@ -503,6 +463,7 @@ export function OrgConstitution({
                         <VStack align="end" spacing={1} flexShrink={0}>
                           {row.actions.map((action) => (
                             <ProposeChange
+                              authorityEnabled={authorityEnabled}
                               key={action.templateId}
                               templateId={action.templateId}
                               templateValues={action.templateValues}
@@ -517,7 +478,7 @@ export function OrgConstitution({
                       {/* Answers "is that me?" out loud — an absent chip reads
                           the same to an excluded member and to a visitor. */}
                       {row.youLine && (
-                        <Text fontSize="xs" color="gray.400" lineHeight="1.5">
+                        <Text fontSize="13px" color="var(--commons-muted)" lineHeight="1.5">
                           {row.youLine}
                         </Text>
                       )}
@@ -525,7 +486,7 @@ export function OrgConstitution({
                   ))}
 
                   {openRights.note && (
-                    <Text fontSize="xs" color="gray.400" px={1} lineHeight="1.6">
+                    <Text fontSize="13px" color="var(--commons-muted)" px={1} lineHeight="1.6">
                       {openRights.note}
                     </Text>
                   )}

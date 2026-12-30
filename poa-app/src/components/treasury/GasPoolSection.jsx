@@ -16,7 +16,7 @@ import { createPublicClientForChain } from '@/services/web3/utils/publicChainCli
 import { RefreshEvent, useRefreshSubscription } from '@/context/RefreshContext';
 import { requireRawUint } from '@poa-box/core/amounts';
 import { usePOContext } from '@/context/POContext';
-import { ACCENT, INK, TABULAR, SectionHeader, UnitSpan, useMountedValue, FILL_TRANSITION } from './treasuryStyles';
+import { ACCENT, INK, TABULAR, SectionHeader, UnitSpan } from '@/components/treasury/treasuryStyles';
 
 
 /**
@@ -57,7 +57,7 @@ const GasPoolSection = ({ gasPoolData, isLoading, onDeposit, paymasterHubAddress
     } catch { if (current()) setFinancials({ scope, data: null, loading: false }); }
   }, [orgId, orgChainId, paymasterHubAddress, network?.rpcUrl, scope]);
   useEffect(() => { const sequence = generation; refresh(); return () => { sequence.current++; }; }, [refresh]);
-  useRefreshSubscription(RefreshEvent.TREASURY_DEPOSITED, refresh, [refresh]);
+  useRefreshSubscription(RefreshEvent.GAS_POOL_DEPOSITED, refresh, [refresh]);
   const current = financials.scope === scope ? financials.data : null;
   const accurateBalance = current?.available ?? null;
   let totalUserOps = null;
@@ -65,7 +65,7 @@ const GasPoolSection = ({ gasPoolData, isLoading, onDeposit, paymasterHubAddress
   const isLow = accurateBalance !== null && BigInt(accurateBalance) < 10n ** 16n;
   const lifetimePool = current ? BigInt(current.deposited) : 0n;
   const remainingPct = current && lifetimePool > 0n ? Math.min(Number(BigInt(current.available) * 1000n / lifetimePool) / 10, 100) : 0;
-  const shownMeterPct = useMountedValue(remainingPct);
+
 
   if (isLoading || financials.loading) {
     return (
@@ -79,7 +79,7 @@ const GasPoolSection = ({ gasPoolData, isLoading, onDeposit, paymasterHubAddress
   if (current && !current.registered) {
     return (
       <VStack py={2} spacing={3} align="stretch">
-        <SectionHeader accent={ACCENT.gas} mb={0}>Network fees</SectionHeader>
+        <SectionHeader mb={0}>Network fees</SectionHeader>
         <Text fontSize="sm" color={INK.muted}>
           Fee sponsorship isn&apos;t set up yet.
         </Text>
@@ -93,7 +93,7 @@ const GasPoolSection = ({ gasPoolData, isLoading, onDeposit, paymasterHubAddress
 
   return (
     <VStack align="stretch" spacing={4}>
-      <SectionHeader accent={ACCENT.gas} mb={0}>Network fees</SectionHeader>
+      <SectionHeader mb={0}>Network fees</SectionHeader>
 
       <HStack justify="space-between" align="flex-start">
         <Box>
@@ -132,13 +132,12 @@ const GasPoolSection = ({ gasPoolData, isLoading, onDeposit, paymasterHubAddress
       {/* Meter: what remains of everything that has funded the pool */}
       {lifetimePool > 0n && (
         <Box>
-          <Box h="4px" borderRadius="full" bg="rgba(12,170,155,0.18)" overflow="hidden">
+          <Box h="7px" borderRadius="full" bg="rgba(12,170,155,0.18)" overflow="hidden">
             <Box
               h="100%"
-              w={`${shownMeterPct}%`}
+              w={`${remainingPct}%`}
               bg={ACCENT.gas}
               borderRadius="full"
-              transition={FILL_TRANSITION}
             />
           </Box>
           <HStack justify="space-between" mt={1.5}>
@@ -146,7 +145,7 @@ const GasPoolSection = ({ gasPoolData, isLoading, onDeposit, paymasterHubAddress
               {remainingPct.toFixed(0)}% remaining
             </Text>
             <Text fontSize="xs" color={INK.muted} sx={TABULAR}>
-              Topped up: {nativeIsUsd
+              Total added {nativeIsUsd
                 ? `≈ $${formatTokenAmount(lifetimePool.toString(), 18, 2)}`
                 : `${formatTokenAmount(lifetimePool.toString(), 18, 2)} ${nativeSymbol}`}
             </Text>
@@ -155,7 +154,7 @@ const GasPoolSection = ({ gasPoolData, isLoading, onDeposit, paymasterHubAddress
       )}
 
       <Text fontSize="sm" color={INK.secondary}>
-        Covers small network fees so members never pay to vote, claim, or post.{' '}
+        This fund covers the cost of voting, claiming payouts and posting.{' '}
         <Text as="span" color={INK.muted} sx={TABULAR}>
           {totalUserOps === null ? 'Activity count unavailable.' : `${totalUserOps} action${totalUserOps === '1' ? '' : 's'} covered so far.`}
         </Text>
@@ -164,16 +163,19 @@ const GasPoolSection = ({ gasPoolData, isLoading, onDeposit, paymasterHubAddress
       <HStack spacing={3} flexWrap="wrap">
         <Button
           leftIcon={<FiPlus />}
-          colorScheme="purple"
+          color={INK.primary}
+          _hover={{ bg: 'gray.50' }}
+          _active={{ bg: 'gray.100' }}
           variant="outline"
           size="sm"
+          isDisabled={!paymasterHubAddress}
           onClick={onDeposit}
         >
           Add funds for fees
         </Button>
         {onChainHref && (
-          <Link href={onChainHref} isExternal fontSize="xs" color="purple.300">
-            Proof <Icon as={FiExternalLink} boxSize={3} mb="1px" />
+          <Link href={onChainHref} isExternal fontSize="xs" color="var(--commons-link)">
+            Verify fund <Icon as={FiExternalLink} boxSize={3} mb="1px" />
           </Link>
         )}
       </HStack>

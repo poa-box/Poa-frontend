@@ -1,132 +1,73 @@
 import React from 'react';
-import {
-  Box,
-  HStack,
-  VStack,
-  Text,
-  Icon,
-} from '@chakra-ui/react';
-import {
-  FiCheckSquare,
-  FiThumbsUp,
-} from 'react-icons/fi';
-import { PiCoinVerticalBold } from 'react-icons/pi';
+import { HStack, VStack, Text, IconButton } from '@chakra-ui/react';
+import { FiChevronRight } from 'react-icons/fi';
 import UserIdentity from '@/components/common/UserIdentity';
 import { usePOContext } from '@/context/POContext';
-
-const getMedalColor = (rank) => {
-  switch (rank) {
-    case 1:
-      return 'gold';
-    case 2:
-      return 'silver';
-    case 3:
-      return '#cd7f32';
-    default:
-      return null;
-  }
-};
-
-const getMedalGlow = (rank) => {
-  const glows = {
-    1: '0 0 20px rgba(255, 215, 0, 0.4)',
-    2: '0 0 20px rgba(192, 192, 192, 0.4)',
-    3: '0 0 20px rgba(205, 127, 50, 0.4)',
-  };
-  return glows[rank] || 'none';
-};
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 
 function LeaderboardCard({ user, rank, onClick, isTopThree = false }) {
-  const medalColor = getMedalColor(rank);
-  const { tokenLabel } = usePOContext();
+  const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
+  const medalColor = [null, 'gold', 'silver', '#eda765'][rank];
+  const openDetails = () => onClick(user, rank);
 
   return (
-    <Box
-      position="relative"
+    <HStack
+      w="100%"
+      spacing={{ base: 2, md: 4 }}
+      p={{ base: 3, md: 4 }}
       borderRadius="lg"
-      p={4}
-      overflow="hidden"
+      bg="blackAlpha.900"
       cursor="pointer"
-      onClick={() => onClick(user, rank)}
-      transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-      _hover={{
-        transform: 'translateY(-2px)',
-        '& > div:first-of-type': {
-          borderColor: 'rgba(148, 115, 220, 0.5)',
-          boxShadow: isTopThree ? getMedalGlow(rank) : 'none',
-        },
+      _hover={{ bg: 'gray.800' }}
+      onClick={(event) => {
+        if (event.target.closest('a, button') || window.getSelection()?.isCollapsed === false) return;
+        openDetails();
       }}
     >
-      <Box
-        position="absolute"
-        inset={0}
-        borderRadius="inherit"
-        bg={isTopThree ? 'rgba(0, 0, 0, 0.85)' : 'rgba(0, 0, 0, 0.75)'}
-        border={`1px solid ${medalColor ? `${medalColor}40` : 'rgba(148, 115, 220, 0.2)'}`}
-        boxShadow={isTopThree ? getMedalGlow(rank) : 'none'}
-        transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-        zIndex={-1}
-      />
-
-      <HStack spacing={4} align="center">
-        {/* Rank badge */}
-        <Box
-          minW="36px"
-          h="36px"
-          borderRadius="full"
-          display="flex"
-          alignItems="center"
-          justifyContent="center"
-          bg={medalColor ? `${medalColor}20` : 'rgba(148, 115, 220, 0.1)'}
-          border={`2px solid ${medalColor || 'rgba(148, 115, 220, 0.3)'}`}
+      <Text
+        flexShrink={0} w={8} h={8} display="grid" placeItems="center" fontWeight="bold"
+        color={medalColor || 'gray.300'}
+        border={medalColor ? '2px solid currentColor' : undefined} borderRadius="full"
+      >
+        {rank}
+      </Text>
+      <VStack align="start" spacing={1} flex={1} minW={0} sx={{ "& > *": { maxWidth: "100%" } }}>
+        <UserIdentity
+          address={user.address}
+          usernameHint={user.hasUsername ? user.name : null}
+          avatarCidHint={user.avatarCid}
+          size={isTopThree ? 'md' : 'sm'}
+          nameColor="white"
+          nameFontSize={isTopThree ? 'md' : 'sm'}
+          nameFontWeight="semibold"
+          isTruncated
+          maxNameW="100%"
+        />
+        <HStack
+          flexWrap="wrap"
+          spacing={0}
+          columnGap={{ base: 3, md: 5 }}
+          fontSize="sm"
+          color="gray.200"
+          overflowWrap="anywhere"
+          fontVariantNumeric="tabular-nums"
         >
-          <Text
-            fontSize={isTopThree ? 'lg' : 'md'}
-            fontWeight="bold"
-            color={medalColor || 'purple.300'}
-          >
-            {rank}
-          </Text>
-        </Box>
-
-        {/* Identity (avatar + name) */}
-        <VStack align="start" spacing={1} flex={1} minW={0}>
-          <UserIdentity
-            address={user.address}
-            usernameHint={user.hasUsername ? user.name : null}
-            avatarCidHint={user.avatarCid}
-            size={isTopThree ? 'md' : 'sm'}
-            nameColor="white"
-            nameFontSize={isTopThree ? 'md' : 'sm'}
-            nameFontWeight={isTopThree ? 'bold' : 'medium'}
-            isTruncated
-            maxNameW="100%"
-          />
-
-          {/* Stats */}
-          <HStack spacing={5}>
-            <HStack spacing={1.5}>
-              <Icon as={PiCoinVerticalBold} color={medalColor || 'yellow.400'} boxSize={4} />
-              <Text fontSize="sm" color="gray.300" fontWeight="medium">
-                {user.token} <Text as="span" textTransform="uppercase">{tokenLabel}</Text>
-              </Text>
-            </HStack>
-            <HStack spacing={1.5}>
-              <Icon as={FiCheckSquare} color="green.300" boxSize={4} />
-              <Text fontSize="sm" color="gray.300" fontWeight="medium">
-                {user.totalTasksCompleted} <Text as="span" textTransform="uppercase">Tasks</Text>
-              </Text>
-            </HStack>
-            <HStack spacing={1.5}>
-              <Icon as={FiThumbsUp} color="blue.300" boxSize={4} />
-              <Text fontSize="sm" color="gray.300" fontWeight="medium">
-                {user.totalVotes} <Text as="span" textTransform="uppercase">Votes</Text>
-              </Text>
-            </HStack>
-          </HStack>
-        </VStack>
-      </HStack>
-    </Box>
+          <Text color="white" fontWeight="semibold">{user.token} {tokenLabel}</Text>
+          <Text>{user.totalTasksCompleted} {user.totalTasksCompleted === 1 ? 'task' : 'tasks'}</Text>
+          <Text>{user.totalVotes} {user.totalVotes === 1 ? 'vote' : 'votes'}</Text>
+        </HStack>
+      </VStack>
+      <IconButton
+        aria-label={`View details for ${user.name}`}
+        aria-haspopup="dialog"
+        icon={<FiChevronRight />}
+        onClick={openDetails}
+        color="white"
+        variant="ghost"
+        _hover={{ bg: 'whiteAlpha.200' }}
+        _active={{ bg: 'whiteAlpha.300' }}
+      />
+    </HStack>
   );
 }
 

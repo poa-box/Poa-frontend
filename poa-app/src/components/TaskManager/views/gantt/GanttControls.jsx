@@ -11,9 +11,9 @@ const GanttControls = ({ zoom, onZoomChange, onJumpToday }) => (
   <HStack spacing={2}>
     <HStack
       spacing={0}
-      bg="rgba(0,0,0,0.35)"
-      border="1px solid rgba(255,255,255,0.12)"
-      borderRadius="full"
+      bg="gray.100"
+      border="1px solid var(--commons-line)"
+      borderRadius="md"
       p="2px"
       role="tablist"
       aria-label="Time zoom"
@@ -28,17 +28,16 @@ const GanttControls = ({ zoom, onZoomChange, onJumpToday }) => (
             size="xs"
             variant="ghost"
             onClick={() => onZoomChange(z.id)}
-            bg={active ? 'whiteAlpha.300' : 'transparent'}
-            color={active ? 'white' : 'whiteAlpha.700'}
+            bg={active ? 'white' : 'transparent'}
+            color={active ? 'var(--commons-violet)' : 'var(--commons-muted)'}
             _hover={{
-              bg: active ? 'whiteAlpha.300' : 'whiteAlpha.200',
-              color: 'white',
+              bg: 'white', color: 'var(--commons-violet)',
             }}
-            borderRadius="full"
+            borderRadius="md"
             fontWeight={active ? '600' : '500'}
             fontSize="xs"
             px={2.5}
-            h="24px"
+            h="32px"
             minW="auto"
           >
             {z.label}
@@ -52,14 +51,14 @@ const GanttControls = ({ zoom, onZoomChange, onJumpToday }) => (
         size="xs"
         variant="ghost"
         onClick={onJumpToday}
-        color="whiteAlpha.800"
-        bg="rgba(0,0,0,0.35)"
-        border="1px solid rgba(255,255,255,0.12)"
-        borderRadius="full"
-        _hover={{ bg: 'whiteAlpha.200', color: 'white' }}
+        color="var(--commons-ink)"
+        bg="gray.100"
+        border="1px solid var(--commons-line)"
+        borderRadius="md"
+        _hover={{ bg: 'gray.200' }}
         fontSize="xs"
         px={3}
-        h="28px"
+        h="36px"
       >
         Today
       </Button>

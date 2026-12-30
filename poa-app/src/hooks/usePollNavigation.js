@@ -93,7 +93,7 @@ export function usePollNavigation({
     const r = routerRef.current;
     if (r?.query?.poll) {
       const { poll, ...query } = r.query;
-      r.replace({ pathname: r.pathname, query }, undefined, { shallow: true });
+      r.replace({ pathname: r.pathname, query }, undefined, { shallow: true, scroll: false });
     }
   }, [rememberClosed, onDetailCloseBase]);
 
@@ -121,7 +121,7 @@ export function usePollNavigation({
     r.push(
       { pathname: r.pathname, query: { ...r.query, poll: poll.id, userDAO: userDAORef.current } },
       undefined,
-      { shallow: true }
+      { shallow: true, scroll: false }
     );
     onDetailOpen();
   }, [onDetailOpen, PTVoteType]);
@@ -131,6 +131,18 @@ export function usePollNavigation({
     if (!Array.isArray(proposals) || proposals.length === 0) return null;
     return proposals.find((p) => p.id === pollId || p.title === pollId);
   }, []);
+
+  // Browser Back removes the shallow query without calling the dialog's
+  // close handler. Only close after a committed selection disappears, never
+  // between a click and its pending router.push.
+  const previousPoll = useRef(router.query.poll);
+  useEffect(() => {
+    if (previousPoll.current && !router.query.poll) {
+      userClosedPollRef.current = null;
+      onDetailCloseBase();
+    }
+    previousPoll.current = router.query.poll;
+  }, [router.query.poll, onDetailCloseBase]);
 
   // Handle URL-based poll selection
   useEffect(() => {
@@ -217,7 +229,7 @@ export function usePollNavigation({
       // Stop the URL claiming to point at something. Keep every OTHER param:
       // profile links carry `org=`, and dropping it would strand the page.
       const { poll, ...rest } = r.query;
-      r.replace({ pathname: r.pathname, query: rest }, undefined, { shallow: true });
+      r.replace({ pathname: r.pathname, query: rest }, undefined, { shallow: true, scroll: false });
     });
   }, [
     router.query.poll,

@@ -1,4 +1,5 @@
 import dynamic from 'next/dynamic';
+import { railWidth, workspaceHeight } from '@/components/TaskManager/styles/taskBoardStyles';
 import { Box, Button, Text } from '@chakra-ui/react';
 
 let sidebarRequest;
@@ -14,9 +15,9 @@ function loadSidebar() {
 
 function SidebarLoading({ error, retry }) {
   return (
-    <Box w="220px" h="calc(100vh - 80px)" flexShrink={0}>
+    <Box w={railWidth} h={workspaceHeight} bg="#f6f7fc" flexShrink={0}>
       {error && (
-        <Box role="alert" p={4} color="white">
+        <Box role="alert" p={4}>
           <Text mb={3}>Projects couldn’t load.</Text>
           <Button size="sm" onClick={retry}>Try again</Button>
         </Box>

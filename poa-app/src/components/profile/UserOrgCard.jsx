@@ -13,6 +13,7 @@ import {
 } from '@chakra-ui/react';
 import { useIPFScontext } from '@/context/ipfsContext';
 import { formatTokenAmount } from '@/util/formatToken';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 
 const getOrgGradient = (name) => {
   const safe = name || '';
@@ -112,19 +113,14 @@ const UserOrgCard = ({ userOrg }) => {
   const name = org.name || 'Unknown';
   const description = org.metadata?.description;
   const logoCid = org.metadata?.logo;
-  const tokenSymbol = org.participationToken?.symbol || 'shares';
+  const tokenLabel = userOrg.tokenLabel || DEFAULT_TOKEN_LABEL;
 
   return (
     <Card
       variant="outline"
       borderRadius="xl"
       cursor="pointer"
-      transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-      _hover={{
-        transform: 'translateY(-2px)',
-        boxShadow: 'lg',
-        borderColor: 'purple.400',
-      }}
+      _hover={{ borderColor: 'purple.400' }}
       bg={cardBg}
       h="100%"
     >
@@ -137,7 +133,11 @@ const UserOrgCard = ({ userOrg }) => {
                 <Text fontWeight="bold" fontSize="lg" color={textColor} noOfLines={1}>
                   {name}
                 </Text>
-                <Badge colorScheme="green">{userOrg.membershipStatus}</Badge>
+                {userOrg.membershipStatus && (
+                  <Badge colorScheme={userOrg.membershipStatus === 'Active' ? 'green' : 'gray'} textTransform="none">
+                    {userOrg.membershipStatus}
+                  </Badge>
+                )}
               </HStack>
               {description ? (
                 <Text fontSize="sm" color={subtextColor} noOfLines={2}>
@@ -147,25 +147,25 @@ const UserOrgCard = ({ userOrg }) => {
             </VStack>
           </HStack>
 
-          <Grid templateColumns="repeat(2, 1fr)" gap={3}>
+          <Grid templateColumns="repeat(2, minmax(0, 1fr))" gap={3} overflowWrap="anywhere">
             <VStack align="start" spacing={0}>
-              <Text color={subtextColor} fontSize="xs">Shares Earned</Text>
+              <Text color={subtextColor} fontSize="xs">Balance</Text>
               <Text color={textColor} fontWeight="medium">
-                {formatTokenAmount(userOrg.participationTokenBalance)} {tokenSymbol}
+                {userOrg.participationTokenBalance == null ? '—' : formatTokenAmount(userOrg.participationTokenBalance)} {tokenLabel}
               </Text>
             </VStack>
 
             <VStack align="start" spacing={0}>
-              <Text color={subtextColor} fontSize="xs">Tasks Completed</Text>
+              <Text color={subtextColor} fontSize="xs">Tasks completed</Text>
               <Text color={textColor} fontWeight="medium">
-                {userOrg.totalTasksCompleted || 0}
+                {userOrg.totalTasksCompleted ?? '—'}
               </Text>
             </VStack>
 
             <VStack align="start" spacing={0}>
-              <Text color={subtextColor} fontSize="xs">Votes Cast</Text>
+              <Text color={subtextColor} fontSize="xs">Votes cast</Text>
               <Text color={textColor} fontWeight="medium">
-                {userOrg.totalVotes || 0}
+                {userOrg.totalVotes ?? '—'}
               </Text>
             </VStack>
 

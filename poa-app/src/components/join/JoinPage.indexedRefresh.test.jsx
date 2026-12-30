@@ -147,7 +147,7 @@ describe('confirmed Join actions refresh only after their indexed notification e
       expect(host.container.textContent).toContain('You hold this role.');
       expect(host.button('Join Delegates')).toBeUndefined();
       expect(host.button('Join organization')).toBeUndefined();
-      expect(host.container.textContent).toContain('Your organization membership is held');
+      expect(host.container.textContent).toContain('You’re a member of Test6');
     }
     expect(f.send).toHaveBeenCalledOnce();
   });

@@ -1,3 +1,4 @@
+import { formatTokenAmount } from '@/util/formatToken';
 import { requireRawUint, sumRawAssetAmounts } from '@poa-box/core/amounts';
 import { requireCompleteSnapshot, assertSourceBlock } from '@poa-box/core/data/facts';
 
@@ -27,4 +28,30 @@ export function treasuryHistorySummary(facts, assets) {
           claimRate: all > 0n ? ((paid * 100n + all / 2n) / all).toString() : '0' };
       }) };
   } catch { return { state: 'unknown' }; }
+}
+
+// Chart the same allocated amount as the Shared with members total. Claims
+// happen later and cannot be dated from the payout's creation timestamp.
+export function treasuryActivityDays(asset, payments, distributions) {
+  const days = new Map();
+  const add = (address, timestamp, amount, series) => {
+    if (address?.toLowerCase() !== asset.address.toLowerCase() || !timestamp) return;
+    const date = new Date(Number(timestamp) * 1000);
+    if (!Number.isFinite(date.getTime())) return;
+    const key = date.toISOString().slice(0, 10);
+    const day = days.get(key) || { date: key, received: 0n, distributed: 0n };
+    day[series] += BigInt(requireRawUint(amount));
+    days.set(key, day);
+  };
+  // Callers only chart complete, validated, single-asset histories.
+  payments.forEach(p => add(p.token, p.receivedAt, p.amount, 'received'));
+  distributions.forEach(d => add(d.payoutToken, d.createdAt, d.totalAmount, 'distributed'));
+  const amount = value => Number(formatTokenAmount(value.toString(), asset.decimals, asset.decimals));
+  const labels = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+  return [...days.values()].sort((a, b) => a.date.localeCompare(b.date)).map(day => ({
+    date: day.date,
+    label: labels.format(new Date(day.date)),
+    received: amount(day.received),
+    distributed: amount(day.distributed),
+  }));
 }

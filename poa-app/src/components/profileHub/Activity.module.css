@@ -1,0 +1,74 @@
+.heading, .link, .active, .review, .done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 44px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--commons-line);
+}
+.link {
+  display: inline-flex;
+  min-height: 30px;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--commons-link);
+}
+.link:hover, .row:hover .link { text-decoration: underline; text-underline-offset: 3px; }
+.link svg { font-size: 16px; flex-shrink: 0; }
+.link:disabled { color: var(--commons-muted); }
+.note { color: var(--commons-muted); font-size: 14px; padding-top: 16px; }
+.note .link { margin-left: 3px; }
+
+.row, .progress {
+  display: grid;
+  align-items: center;
+  column-gap: 12px;
+  padding-block: 14px;
+  min-height: 66px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.row { grid-template-columns: minmax(0, 1fr) fit-content(42%) auto; }
+.row:not(:last-child), .progress:not(:last-child) { border-bottom: 1px solid var(--commons-line); }
+.row strong, .progress strong { font-size: 16px; font-weight: 620; letter-spacing: -.02em; }
+.row > svg { color: var(--commons-muted); }
+.row:hover strong, .row:hover > svg, .row:focus-visible strong { color: var(--commons-link); }
+.name, .details { display: grid; gap: 3px; min-width: 0; }
+.name strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.subtitle { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.subtitle, .details, .progress > span { color: var(--commons-muted); font-size: 13px; }
+.details { justify-items: end; text-align: right; font-variant-numeric: tabular-nums; }
+.active, .review, .done { font-weight: 580; }
+.active { color: var(--commons-link); }
+.review, .details [data-severity="soon"] { color: #905300; }
+.done, .progress > .done { color: #10684f; }
+.details [data-severity="urgent"] { color: #ac4309; }
+.details [data-severity="overdue"] { color: #af252d; }
+.reward { font: 500 14px/1.4 var(--commons-mono); color: var(--commons-violet); }
+
+.progress { grid-template-columns: 1fr auto; row-gap: 9px; }
+.progress progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  accent-color: var(--commons-violet);
+}
+
+@media (max-width: 420px) {
+  .row, .progress { column-gap: 7px; }
+  .row strong, .progress strong { font-size: 15px; }
+  .progress { grid-template-columns: 1fr; row-gap: 4px; }
+  .link { font-size: 13px; }
+}

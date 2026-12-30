@@ -7,7 +7,7 @@ import TaskDragProvider from '@/components/TaskManager/TaskDragProvider';
 import { useRef, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { Box, SimpleGrid } from '@chakra-ui/react';
 import TaskColumn from './TaskColumn';
-import { glassLayerStyle } from './styles/taskBoardStyles';
+import { columnStyle, taskInset } from '@/components/TaskManager/styles/taskBoardStyles';
 import { isClaimExpired } from '@/util/deadlineUtils';
 import { useNow } from '@/hooks/useNow';
 import { useTaskFilters } from './views/useTaskFilters';
@@ -58,8 +58,8 @@ const TaskBoardDesktop = forwardRef(({
       width="100%"
       height="100%"
       minH={0}
-      pt={3}
-      pb={0}
+      px={taskInset}
+      py={5}
       mt={0}
       overflow="hidden"
     >
@@ -67,7 +67,7 @@ const TaskBoardDesktop = forwardRef(({
         data-tour="task-board"
         columns={{ base: 1, md: 2, lg: 4 }}
         autoRows="minmax(0, 1fr)"
-        spacing={2}
+        spacing={3}
         width="100%"
         height="100%"
         mb={0}
@@ -81,11 +81,10 @@ const TaskBoardDesktop = forwardRef(({
               minW={0}
               borderRadius="xl"
               position="relative"
-              sx={glassLayerStyle}
+              sx={columnStyle}
               display="flex"
               flexDirection="column"
               alignItems="center"
-              p={2}
               mb={0}
               overflow="hidden"
             >
@@ -97,7 +96,6 @@ const TaskBoardDesktop = forwardRef(({
                 projectName={projectName}
                 zIndex={1}
                 isMobile={false}
-                isEmpty={column.tasks?.length === 0}
                 takeoverTasks={column.id === 'open' ? takeoverTasks : []}
               />
             </Box>

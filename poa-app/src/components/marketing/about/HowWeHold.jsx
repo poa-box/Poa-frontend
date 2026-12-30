@@ -163,7 +163,7 @@ export default function HowWeHold() {
         .pa-hold-self :global(.pa-hold-link) {
           font-family: var(--mono);
           font-size: 14px;
-          color: var(--signal);
+          color: var(--signal-inverse);
           text-decoration: underline;
           text-decoration-thickness: 1px;
           text-underline-offset: 4px;

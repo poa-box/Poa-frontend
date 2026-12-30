@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -22,7 +22,9 @@ import {
   VStack,
 } from '@chakra-ui/react';
 import { useAuth } from '@/context/authState';
-import { useWeb3 } from '@/hooks/useWeb3Services';
+import { useWeb3Services } from '@/hooks/useWeb3Services';
+import { useTransactionWithNotification } from '@/hooks/useTransactionWithNotification';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
 import { usePOContext } from '@/context/POContext';
 import { useIPFScontext } from '@/context/ipfsContext';
 import { RefreshEvent } from '@/context/RefreshContext';
@@ -37,17 +39,21 @@ const fieldStyles = { ...inputStyles, borderRadius: 'lg', minH: 11 };
 // Unmount the draft on close, organization change, or account change. Time and
 // amounts from one organization's rules must not follow someone into another.
 const TokenRequestModal = ({ isOpen, onClose }) => {
-  const { accountAddress } = useAuth();
-  const { participationTokenAddress } = usePOContext();
-  if (!isOpen) return null;
-  return <ContributionRequestForm key={`${participationTokenAddress}:${accountAddress}`} onClose={onClose} />;
+  const { accountAddress, isAuthHydrated, isAuthenticated, sessionGeneration } = useAuth();
+  const { participationTokenAddress, subgraphUrl } = usePOContext();
+  // The form closes on confirmation. Keep its notification and refresh alive
+  // until the submitted contribution appears in the request history.
+  const { executeWithNotification } = useTransactionWithNotification();
+  if (!isOpen || !isAuthHydrated || !isAuthenticated || !accountAddress) return null;
+  return <ContributionRequestForm key={`${subgraphUrl}:${participationTokenAddress}:${accountAddress}:${sessionGeneration}`}
+    onClose={onClose} executeWithNotification={executeWithNotification} />;
 };
 
-function ContributionRequestForm({ onClose }) {
-  const { tokenRequest, executeWithNotification, isReady } = useWeb3();
+function ContributionRequestForm({ onClose, executeWithNotification }) {
+  const { tokenRequest, isReady } = useWeb3Services();
   const {
     participationTokenAddress,
-    tokenLabel = 'Shares',
+    tokenLabel = DEFAULT_TOKEN_LABEL,
     taskPayoutHoursOnly,
     taskPayoutHourlyRate,
     loading: orgLoading,
@@ -58,9 +64,18 @@ function ContributionRequestForm({ onClose }) {
   const [hours, setHours] = useState(0);
   const [reason, setReason] = useState('');
   const submitting = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const descriptionRef = useRef(null);
   const hoursOnly = taskPayoutHoursOnly === true;
-  const quote = getContributionQuote({ hoursOnly, hourlyRate: taskPayoutHourlyRate, hours, amount });
+  // Number() accepts hexadecimal, exponents and decimals rounded to integers.
+  // Send only the whole decimal amount visible in the field.
+  const quote = !hoursOnly && amount.trim() && !/^\d+$/.test(amount.trim())
+    ? { error: 'amountWhole' }
+    : getContributionQuote({ hoursOnly, hourlyRate: taskPayoutHourlyRate, hours, amount });
   const errors = {
     timeRequired: 'Add the time you contributed.',
     timeIncrement: 'Use 15-minute increments.',
@@ -75,7 +90,7 @@ function ContributionRequestForm({ onClose }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!ready || submitting.current) return;
+    if (!mounted.current || !ready || submitting.current) return;
     submitting.current = true;
     setLoading(true);
     try {
@@ -94,10 +109,10 @@ function ContributionRequestForm({ onClose }) {
           refreshData: { amount: quote.amount },
         }
       );
-      if (result.success) onClose();
+      if (mounted.current && result.success) onClose();
     } finally {
       submitting.current = false;
-      setLoading(false);
+      if (mounted.current) setLoading(false);
     }
   };
 

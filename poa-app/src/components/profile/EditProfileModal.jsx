@@ -1,49 +1,43 @@
-/**
- * EditProfileModal
- *
- * Wraps ProfileEditor in a modal so users can update their profile from
- * inside the org profile hub without leaving org context.
- */
-
 import React from 'react';
 import {
+  DarkMode,
   Modal,
   ModalOverlay,
   ModalContent,
   ModalHeader,
   ModalCloseButton,
   ModalBody,
+  ModalFooter,
   Text,
 } from '@chakra-ui/react';
-import ProfileEditor from '@/components/account/ProfileEditor';
-import { useGlobalAccount } from '@/hooks/useGlobalAccount';
 
-const EditProfileModal = ({ isOpen, onClose }) => {
-  const { profileMetadata, refetchAccount } = useGlobalAccount();
-
+export default function EditProfileModal({ isOpen, onClose, isSaving, children, actions }) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="lg" isCentered scrollBehavior="inside">
-      <ModalOverlay backdropFilter="blur(4px)" />
-      <ModalContent bg="gray.900" color="white" borderRadius="xl">
-        <ModalHeader>
-          Edit Profile
-          <Text fontSize="sm" color="gray.400" fontWeight="normal" mt={1}>
-            Your profile is shared across every Poa organization you join.
-          </Text>
-        </ModalHeader>
-        <ModalCloseButton />
-        <ModalBody pb={6}>
-          <ProfileEditor
-            currentMetadata={profileMetadata}
-            onSuccess={() => {
-              refetchAccount?.();
-              onClose();
-            }}
-          />
-        </ModalBody>
-      </ModalContent>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="lg"
+      isCentered
+      scrollBehavior="inside"
+      closeOnOverlayClick={!isSaving}
+      closeOnEsc={!isSaving}
+    >
+      <ModalOverlay bg="blackAlpha.700" />
+      <DarkMode>
+        <ModalContent bg="gray.900" color="white" borderRadius="2xl" mx={3} my={4} maxH="calc(100dvh - 2rem)">
+          <ModalHeader pr={12}>
+            Edit profile
+            <Text fontSize="sm" color="gray.300" fontWeight="normal" mt={1}>
+              One profile for all your Poa organizations.
+            </Text>
+          </ModalHeader>
+          <ModalCloseButton isDisabled={isSaving} />
+          <ModalBody pb={5} sx={{ 'input::placeholder, textarea::placeholder': { color: 'gray.400', opacity: 1 } }}>
+            {children}
+          </ModalBody>
+          <ModalFooter borderTopWidth="1px" borderColor="whiteAlpha.200">{actions}</ModalFooter>
+        </ModalContent>
+      </DarkMode>
     </Modal>
   );
-};
-
-export default EditProfileModal;
+}

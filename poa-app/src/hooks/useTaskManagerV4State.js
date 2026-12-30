@@ -1,90 +1,80 @@
-/**
- * useTaskManagerV4State
- *
- * Pulls the v4 TaskManager state that the subgraph doesn't index yet
- * (`foldersRoot`, `organizerHatIds`) via a lens call against the on-chain
- * contract. Once subgraph-pop PR #177 deploys (closes #174/#175/#176),
- * callers SHOULD prefer `POContext.foldersRoot` / `POContext.organizerHatIds`
- * and this hook can be deprecated.
- *
- * Uses a chain-specific public client so unauthenticated visitors still
- * see folders — `useWeb3Services` needs a signer and would no-op here.
- *
- * Returns `{ foldersRoot, organizerHatIds, loading, error, refetch }`.
- */
-
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ZERO_FOLDER_ROOT as ZERO_ROOT } from '@/lib/folders/constants';
+import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/router';
+import { ZERO_FOLDER_ROOT } from '@/lib/folders/constants';
 import { usePOContext } from '@/context/POContext';
 import { useRefreshSubscription, RefreshEvent } from '@/context/RefreshContext';
 
-export function useTaskManagerV4State() {
-  const {
-    taskManagerContractAddress,
-    orgChainId,
-    foldersRoot: ctxRoot,
-    organizerHatIds: ctxIds,
-  } = usePOContext() || {};
+const FolderState = createContext(null);
+const MAX_AGE = 30_000;
 
-  const [foldersRoot, setFoldersRoot] = useState(ctxRoot || ZERO_ROOT);
-  const [organizerHatIds, setOrganizerHatIds] = useState(ctxIds || []);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+// Keep one public folder read alive across tab changes. Never start the lens
+// import for an unrelated page, or carry a result into another organization.
+export function TaskFolderProvider({ children }) {
+  const { taskManagerContractAddress: address, orgChainId: chainId, orgId } = usePOContext();
+  const { pathname } = useRouter();
+  const visible = pathname === '/tasks';
+  const scope = address && chainId && orgId ? JSON.stringify([orgId, chainId, address]) : null;
+  const [read, setRead] = useState(null);
+  const pending = useRef(null);
+  const expires = useRef(0);
 
-  const addressRef = useRef(taskManagerContractAddress);
-  addressRef.current = taskManagerContractAddress;
-  const chainIdRef = useRef(orgChainId);
-  chainIdRef.current = orgChainId;
-  // Sequence id makes stale responses (org-switch mid-load) discardable.
-  const seqRef = useRef(0);
-  const activeRef = useRef(true);
+  useEffect(() => {
+    expires.current = 0;
+    setRead(null);
+    return () => { pending.current = null; };
+  }, [scope]);
 
-  const load = useCallback(async () => {
-    const seq = ++seqRef.current;
-    const address = addressRef.current;
-    const chainId = chainIdRef.current;
-    if (!activeRef.current || !address || !chainId) return;
-    const isCurrent = () => activeRef.current && seq === seqRef.current
-      && addressRef.current === address && chainIdRef.current === chainId;
-    setLoading(true);
-    setError(null);
+  const refetch = useCallback(async () => {
+    if (!scope) return;
+    const request = {};
+    pending.current = request;
+    setRead(previous => ({ scope, loading: true, foldersRoot: previous?.scope === scope ? previous.foldersRoot : null }));
     try {
       const { readTaskManagerV4State } = await import('@/services/web3/read/taskManagerV4State');
-      if (!isCurrent()) return; // Never start RPCs for an obsolete import intent.
+      if (pending.current !== request) return;
       const result = await readTaskManagerV4State(chainId, address);
-      if (!isCurrent() || !result) return;
-      setFoldersRoot(result.foldersRoot);
-      setOrganizerHatIds(result.organizerHatIds);
-    } catch (e) {
-      if (!isCurrent()) return;
-      setError(e);
+      if (pending.current !== request) return;
+      if (!result?.foldersRoot) throw new Error('Project folders could not be verified.');
+      expires.current = Date.now() + MAX_AGE;
+      setRead({ ...result, scope });
+    } catch (error) {
+      if (pending.current === request) {
+        expires.current = 0;
+        // A failed refresh cannot grant edit rights or replace the last
+        // known tree with an empty one while someone is editing it.
+        setRead(previous => ({ scope, error, foldersRoot: previous?.scope === scope ? previous.foldersRoot : null }));
+      }
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (pending.current === request) pending.current = null;
     }
-  }, []);
+  }, [scope, chainId, address]);
 
-  const invalidateLoads = useCallback(() => {
-    activeRef.current = false;
-    ++seqRef.current; // Invalidate the latest request, not an effect's captured counter.
-  }, []);
-
-  // Reset state when the org changes so the UI never shows the previous
-  // org's folders while a new load is in flight.
   useEffect(() => {
-    activeRef.current = true;
-    setLoading(false);
-    setFoldersRoot(ZERO_ROOT);
-    setOrganizerHatIds([]);
-    setError(null);
-    if (taskManagerContractAddress && orgChainId) load();
-    return invalidateLoads; // Includes a switch to no org and unmount.
-  }, [taskManagerContractAddress, orgChainId, load, invalidateLoads]);
+    if (visible && !pending.current && Date.now() >= expires.current) void refetch();
+  }, [visible, refetch]);
 
   useRefreshSubscription(
     [RefreshEvent.FOLDERS_UPDATED, RefreshEvent.ORGANIZER_HAT_UPDATED],
-    load,
-    [load]
+    () => {
+      pending.current = null;
+      expires.current = 0;
+      if (visible) void refetch();
+      else setRead(null);
+    },
+    [visible, refetch],
   );
 
-  return { foldersRoot, organizerHatIds, loading, error, refetch: load };
+  const current = scope && read?.scope === scope ? read : null;
+  const value = {
+    foldersRoot: current?.foldersRoot ?? (current?.error ? null : ZERO_FOLDER_ROOT),
+    organizerHatIds: current?.organizerHatIds || [],
+    loading: Boolean(scope && (!current || current.loading)),
+    error: current?.error || null,
+    refetch,
+  };
+  return createElement(FolderState.Provider, { value }, children);
+}
+
+export function useTaskManagerV4State() {
+  return useContext(FolderState);
 }

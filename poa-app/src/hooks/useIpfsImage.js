@@ -92,9 +92,14 @@ export function classifyIpfsImageSource(source) {
  * avatars can be awaiting the same cached promise.
  */
 export function useIpfsImage(source) {
-  const { safeFetchImageFromIpfs } = useIPFScontext() || {};
+  const { safeFetchImageFromIpfs, peekImage } = useIPFScontext() || {};
   const descriptor = useMemo(() => classifyIpfsImageSource(source), [source]);
-  const [resolved, setResolved] = useState({ key: null, url: null });
+  // A resolved promise still takes another render. Read the registry on mount
+  // so navigating between pages doesn't replace a known logo with initials.
+  const [resolved, setResolved] = useState(() => ({
+    key: descriptor.value,
+    url: descriptor.kind === 'ipfs' ? peekImage?.(descriptor.value) || null : null,
+  }));
 
   useEffect(() => {
     if (descriptor.kind !== 'ipfs') return undefined;
@@ -110,7 +115,8 @@ export function useIpfsImage(source) {
 
     async function resolveImage() {
       const url = await safeFetchImageFromIpfs(cid);
-      if (!cancelled) setResolved({ key: cid, url: url || null });
+      if (!cancelled) setResolved(current => current.key === cid && current.url === url
+        ? current : { key: cid, url: url || null });
     }
 
     resolveImage().catch(() => {

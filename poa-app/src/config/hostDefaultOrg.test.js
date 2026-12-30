@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { getDefaultOrgForHost, getVisitUrlForOrg, resolveOrgAlias } from './hostDefaultOrg';
+import { getDefaultOrgForHost, getVisitUrlForOrg, orgEntryPath, resolveOrgAlias } from '@/config/hostDefaultOrg';
 
 // jsdom gives us a real `window`; swap only the hostname per case.
 const setHost = (hostname) => {
@@ -21,6 +21,20 @@ describe('getDefaultOrgForHost', () => {
   it('returns empty for a host with no white-label mapping', () => {
     setHost('poa.box');
     expect(getDefaultOrgForHost()).toBe('');
+  });
+});
+
+describe('organization entry at the root', () => {
+  it.each([
+    ['dao.kublockchain.com', '', '', '/home/'],
+    ['www.poa.earth', '?org=Other+Org', '#links', '/home/?org=Other+Org#links'],
+    ['poa.box', '?org=New%20Org&utm_source=invite', '#join', '/home/?org=New%20Org&utm_source=invite#join'],
+    ['poa.box', '?userDAO=KUBI', '', '/home/?userDAO=KUBI'],
+    ['poa.box', '', '#how-it-works', null],
+    ['poa.box', '?utm_source=invite', '', null],
+    ['poa.box', '?org=%20', '', null],
+  ])('routes %s%s%s', (hostname, search, hash, expected) => {
+    expect(orgEntryPath({ hostname, search, hash })).toBe(expected);
   });
 });
 

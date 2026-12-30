@@ -10,11 +10,11 @@ const ProfileHubContext = createContext();
 // itself does nothing until a consumer subscribes. Keeps the marketing landing
 // (the dominant entry path) from fanning out FetchAllOrgs to every mainnet
 // subgraph on every visit.
-export const useProfileHubContext = () => {
+export const useProfileHubContext = ({ enabled = true } = {}) => {
     const ctx = useContext(ProfileHubContext);
     useEffect(() => {
-        ctx?.ensureLoaded?.();
-    }, [ctx]);
+        if (enabled) ctx?.ensureLoaded?.();
+    }, [ctx, enabled]);
     return ctx;
 };
 

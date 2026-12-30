@@ -31,12 +31,12 @@ export default function TaskProjectPicker({ eligible, hasUnknown, onSelectProjec
         flexShrink={0}
         leftIcon={<AddIcon boxSize={2.5} />}
         iconSpacing={1.5}
-        bg={{ base: 'purple.100', md: 'purple.900' }}
-        color={{ base: 'purple.900', md: 'purple.50' }}
+        bg="var(--commons-violet)"
+        color="white"
         fontWeight="semibold"
-        _hover={{ bg: { base: 'purple.200', md: 'purple.800' } }}
-        _active={{ bg: { base: 'purple.300', md: 'purple.700' } }}
-        _focusVisible={{ outline: '2px solid', outlineColor: { base: 'purple.200', md: 'purple.900' }, outlineOffset: '2px' }}
+        _hover={{ bg: 'purple.700' }}
+        _active={{ bg: 'purple.800' }}
+        _focusVisible={{ outline: '2px solid', outlineColor: 'var(--commons-link)', outlineOffset: '2px' }}
         aria-haspopup={needsChooser ? 'dialog' : undefined}
         aria-expanded={needsChooser || chooser.isOpen ? chooser.isOpen : undefined}
         onClick={() => needsChooser ? chooser.onOpen() : chooseProject(eligible[0].id)}

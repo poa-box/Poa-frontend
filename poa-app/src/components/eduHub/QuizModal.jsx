@@ -22,19 +22,19 @@ import { ArrowForwardIcon, CheckIcon } from '@chakra-ui/icons';
 
 import { usePOContext } from '@/context/POContext';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
-import { educationDialogStyle } from '@/components/eduHub/educationStyles';
+import { educationDialogStyle, learningActionStyle } from '@/components/eduHub/educationStyles';
 import { useAuth } from '@/context/authState';
 import { useWeb3 } from '@/hooks/useWeb3Services';
 import { getNetworkByChainId } from '@/config/networks';
 import { assertTaskHostScope, taskHostScopeKey } from '@/lib/tasks/hostScope';
 import { moduleRewardLabel } from '@/lib/tasks/educationForm';
 
-const QuizModal = ({ module, isCompleted = false }) => {
+const QuizModal = ({ module, isCompleted = false, primary = false }) => {
   const { isOpen, onOpen, onClose } = useDisclosure();
   const [selectedAnswerIndex, setSelectedAnswerIndex] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { educationHubAddress, orgId, subgraphUrl, orgChainId, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
-  const { education, executeWithNotification } = useWeb3();
+  const { education, executeWithNotification, runtimeError, retryRuntime } = useWeb3();
   const { isPasskeyUser, accountAddress, isAuthHydrated } = useAuth();
   const scope = { contract: educationHubAddress, orgId, endpoint: subgraphUrl, chainId: orgChainId,
     account: accountAddress, hydrated: isAuthHydrated, projectId: module.id };
@@ -43,6 +43,14 @@ const QuizModal = ({ module, isCompleted = false }) => {
   const { chain: connectedChain } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const toast = useToast();
+
+  const submitHint = !isAuthHydrated
+    ? 'Checking your account…'
+    : !accountAddress
+      ? 'Sign in to submit your answer.'
+      : !education
+        ? runtimeError ? 'Couldn’t load the quiz controls.' : 'Preparing your quiz…'
+        : null;
 
   const handleSubmit = useCallback(async () => {
     if (selectedAnswerIndex === '' || !education || !isAuthHydrated || !accountAddress) return;
@@ -111,16 +119,16 @@ const QuizModal = ({ module, isCompleted = false }) => {
       <Button
         size="sm"
         h="40px"
-        px={4}
+        px={2.5}
         borderRadius="lg"
-        variant="outline"
-        borderColor="whiteAlpha.300"
-        color={isCompleted ? 'green.200' : 'purple.200'}
+        variant="ghost"
+        color={isCompleted ? 'green.700' : 'var(--commons-link)'}
         rightIcon={isCompleted ? <CheckIcon boxSize={3} /> : <ArrowForwardIcon />}
         onClick={onOpen}
         isDisabled={isCompleted}
-        _hover={{ bg: 'whiteAlpha.100', borderColor: 'whiteAlpha.500' }}
-        _active={{ bg: 'whiteAlpha.200' }}
+        _hover={{ bg: 'blue.50' }}
+        _active={{ bg: 'blue.100' }}
+        {...(primary && learningActionStyle)}
         _disabled={{ opacity: 1, cursor: 'default', borderColor: 'transparent' }}
       >
         {isCompleted ? 'Completed' : 'Take quiz'}
@@ -213,6 +221,14 @@ const QuizModal = ({ module, isCompleted = false }) => {
                 </Stack>
               </RadioGroup>
             </Box>
+            {submitHint && (
+              <Text role="status" fontSize="sm" color="gray.200" mt={4}>
+                {submitHint}
+                {accountAddress && isAuthHydrated && runtimeError && retryRuntime && (
+                  <Button variant="link" ml={2} color="purple.200" onClick={retryRuntime}>Try again</Button>
+                )}
+              </Text>
+            )}
           </ModalBody>
 
           <ModalFooter
@@ -244,7 +260,7 @@ const QuizModal = ({ module, isCompleted = false }) => {
               onClick={handleSubmit}
               isLoading={isSubmitting}
               loadingText="Submitting"
-              isDisabled={selectedAnswerIndex === ''}
+              isDisabled={!!submitHint || selectedAnswerIndex === ''}
             >
               Submit answer
             </Button>

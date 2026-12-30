@@ -8,6 +8,7 @@ import { VotingProvider } from '@/context/VotingContext';
 import { Web3Provider } from '@/context/web3Context';
 import DeferredTourPrompt from '@/components/providers/DeferredTourPrompt';
 import { TourProvider, useTour } from '@/features/tour/TourContext';
+import { SectionHistoryProvider } from '@/hooks/useSectionLinks';
 
 const TourOverlay = dynamic(() => import('@/features/tour/components/TourOverlay'), { ssr: false });
 
@@ -29,7 +30,9 @@ export default function OrganizationProviders({ children, enabled = true }) {
               {enabled && <NetworkModalControl />}
               {enabled && <ActiveTourOverlay />}
               {enabled && <DeferredTourPrompt />}
-              <AuthorityBoundary>{children}</AuthorityBoundary>
+              <SectionHistoryProvider>
+                <AuthorityBoundary>{children}</AuthorityBoundary>
+              </SectionHistoryProvider>
               <AccountRuntimeHost />
             </TourProvider>
           </Web3Provider>

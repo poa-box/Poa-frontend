@@ -10,24 +10,12 @@ const TASK_MODULE = `query AuthorityTaskBindings($orgId: ID!, $block: Block_heig
   organization(id: $orgId, block: $block) { id executorContract { id } taskManager { id creatorHatIds } }
 }`;
 
+const pendingSnapshots = new WeakMap();
+
 /** Observe the endpoint head, then ask core to prove that block on every collection page.
  * Apollo remains endpoint-owned. A requested block is never returned as observed evidence.
  */
 export async function observeAuthority({ client, scope, pageSize, maxPages, block: requestedBlock, now = () => Date.now() / 1000 }) {
-  const adapter = createDocumentQueryAdapter({
-    parse: gql,
-    createClient: () => client,
-    execute: async (endpointClient, { document, variables }) => {
-      let response;
-      const result = await endpointClient.query({
-        query: document, variables, fetchPolicy: 'network-only',
-        context: { queryDeduplication: false, onCoreResponse: value => {
-          response = { data: value.data == null ? value.data : structuredClone(value.data), errors: value.errors };
-        } },
-      });
-      return response || result;
-    },
-  });
   let block;
   if (requestedBlock) {
     const number = requireRawUint(requestedBlock.number);
@@ -44,19 +32,51 @@ export async function observeAuthority({ client, scope, pageSize, maxPages, bloc
   }
   const source = { ...scope, method: 'authority-snapshot', indexed: true, snapshot: 'pinned',
     block: { number: String(block.number), ...(block.hash ? { hash: block.hash } : {}) }, observedAt: Math.floor(now()) };
+
+  // The project board pins its own block. Its read can join the latest one
+  // only after that endpoint independently reports the same number AND hash.
+  // Share the complete read, not Apollo's per-query response callbacks.
+  if (!source.block.hash) return readPinnedAuthority(client, source, pageSize, maxPages);
+  let pending = pendingSnapshots.get(client);
+  if (!pending) {
+    pending = new Map();
+    pendingSnapshots.set(client, pending);
+  }
+  const key = JSON.stringify([scope, source.block, pageSize, maxPages]);
+  if (!pending.has(key)) {
+    pending.set(key, readPinnedAuthority(client, source, pageSize, maxPages).finally(() => pending.delete(key)));
+  }
+  return pending.get(key);
+}
+
+async function readPinnedAuthority(client, source, pageSize, maxPages) {
+  const adapter = createDocumentQueryAdapter({
+    parse: gql,
+    createClient: () => client,
+    execute: async (endpointClient, { document, variables }) => {
+      let response;
+      const result = await endpointClient.query({
+        query: document, variables, fetchPolicy: 'network-only',
+        context: { queryDeduplication: false, onCoreResponse: value => {
+          response = { data: value.data == null ? value.data : structuredClone(value.data), errors: value.errors };
+        } },
+      });
+      return response || result;
+    },
+  });
   const snapshot = await readAuthoritySnapshot({ source, query: adapter.query, pageSize, maxPages });
   // Auxiliary TaskManager bindings do not certify or weaken authority collection coverage.
   let taskModule = null;
   try {
-    const response = await adapter.query(source, TASK_MODULE, { orgId: scope.orgId,
-      block: source.block.hash ? { hash: source.block.hash } : { number: block.number } });
+    const response = await adapter.query(source, TASK_MODULE, { orgId: source.orgId,
+      block: source.block.hash ? { hash: source.block.hash } : { number: Number(source.block.number) } });
     const proof = response.data?._meta?.block;
     assertSourceBlock(proof ? { number: String(proof.number), hash: proof.hash } : undefined, source.block);
     const org = response.data?.organization;
-    if (!response.issues.length && org?.id === scope.orgId && org.taskManager?.id && org.executorContract?.id
+    if (!response.issues.length && org?.id === source.orgId && org.taskManager?.id && org.executorContract?.id
         && Array.isArray(org.taskManager.creatorHatIds)) taskModule = {
       source: { ...snapshot.source, contract: org.taskManager.id, method: 'task-creator-bindings',
-        contracts: { membershipAuthority: scope.contract, taskManager: org.taskManager.id, executor: org.executorContract.id } },
+        contracts: { membershipAuthority: source.contract, taskManager: org.taskManager.id, executor: org.executorContract.id } },
       executor: org.executorContract.id, creatorSubjectIds: org.taskManager.creatorHatIds,
     };
   } catch { /* Keep task-only facts unknown without denying unrelated authority reads. */ }

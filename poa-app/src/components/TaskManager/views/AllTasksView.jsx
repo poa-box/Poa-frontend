@@ -1,14 +1,9 @@
 import { Suspense } from 'react';
 import {
   Box,
-  Flex,
-  HStack,
-  IconButton,
-  Text,
-  Tooltip,
   VStack,
 } from '@chakra-ui/react';
-import { FaProjectDiagram } from 'react-icons/fa';
+import TaskViewHeader from '@/components/TaskManager/TaskViewHeader';
 import { useProjectContext } from '@/context/ProjectContext';
 import ViewSwitcher from '../ViewSwitcher';
 import { ListView, GanttView, TaskViewLoading } from '@/components/TaskManager/views/lazyTaskViews';
@@ -43,43 +38,11 @@ const AllTasksView = ({ isDesktop = true, sidebarVisible, toggleSidebar, newTask
   return (
     <TaskFilterProvider>
       <VStack w="100%" align="stretch" h="100%" minH={0} spacing={0}>
-        {/* Desktop header — mirrors ProjectHeader's purple bar so it slots
-            into the same visual rhythm, but with the all-tasks framing. */}
         {isDesktop && (
-          <Box bg="purple.300" w="100%" p={2} height="auto">
-            <Flex align="center" justify="space-between" gap={2} h="100%">
-              <Flex align="center" h="100%" minW={0}>
-                {!sidebarVisible && (
-                  <Tooltip label="Show projects sidebar" placement="right" hasArrow>
-                    <IconButton
-                      aria-label="Show projects sidebar"
-                      icon={<FaProjectDiagram size="16px" />}
-                      size="sm"
-                      variant="ghost"
-                      colorScheme="blackAlpha"
-                      mr={2}
-                      flexShrink={0}
-                      onClick={toggleSidebar}
-                      _hover={{ bg: 'blackAlpha.200', transform: 'scale(1.1)' }}
-                      transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-                    />
-                  </Tooltip>
-                )}
-                <HStack spacing={3} align="baseline" minW={0}>
-                  <Text fontSize="2xl" fontWeight="bold" color="black" lineHeight="normal" flexShrink={0}>
-                    All Tasks
-                  </Text>
-                  <Text fontSize="sm" color="blackAlpha.800" fontWeight="500" isTruncated>
-                    {subtitle}
-                  </Text>
-                </HStack>
-              </Flex>
-              <HStack spacing={2} flexShrink={0}>
-                <ViewSwitcher isMobile={false} allowBoard={false} />
-                {newTaskAction}
-              </HStack>
-            </Flex>
-          </Box>
+          <TaskViewHeader title="All Tasks" subtitle={subtitle} sidebarVisible={sidebarVisible} toggleSidebar={toggleSidebar}>
+            <ViewSwitcher isMobile={false} allowBoard={false} />
+            {newTaskAction}
+          </TaskViewHeader>
         )}
 
         {/* Mobile All Tasks label + view switcher both live in the
@@ -92,7 +55,6 @@ const AllTasksView = ({ isDesktop = true, sidebarVisible, toggleSidebar, newTask
           flex="1"
           minH={0}
           width="100%"
-          height={{ base: '100%', md: 'calc(100vh - 120px)' }}
           overflow="hidden"
           mb={0}
         >

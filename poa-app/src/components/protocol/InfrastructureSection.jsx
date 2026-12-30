@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 
 const MotionBox = motion.create(Box);
 
-const AddressRow = ({ label, address, explorerUrl, version }) => {
+const AddressRow = ({ label, address, chainName, explorerUrl, version }) => {
   const { hasCopied, onCopy } = useClipboard(address || '');
   if (!address) return null;
 
@@ -15,7 +15,7 @@ const AddressRow = ({ label, address, explorerUrl, version }) => {
     <HStack justify="space-between" py={2} px={3} bg="warmGray.50" borderRadius="md" spacing={2}>
       <VStack align="flex-start" spacing={0} flex={1} minW={0}>
         <HStack spacing={2}>
-          <Text fontSize="xs" color="warmGray.500" fontWeight="500">{label}</Text>
+          <Text fontSize="xs" color="warmGray.600" fontWeight="500">{label}</Text>
           {version && <Badge fontSize="2xs" bg="amethyst.50" color="amethyst.600">{version}</Badge>}
         </HStack>
         <Text fontSize="sm" fontFamily="mono" color="warmGray.700" isTruncated>{truncated}</Text>
@@ -26,14 +26,21 @@ const AddressRow = ({ label, address, explorerUrl, version }) => {
             icon={hasCopied ? <CheckIcon /> : <CopyIcon />}
             size="xs"
             variant="ghost"
-            color="warmGray.400"
+            color="warmGray.600"
             onClick={onCopy}
-            aria-label="Copy"
+            aria-label={`Copy ${label} address on ${chainName}`}
           />
         </Tooltip>
-        <Link href={`${explorerUrl}/address/${address}`} isExternal>
-          <IconButton icon={<ExternalLinkIcon />} size="xs" variant="ghost" color="warmGray.400" aria-label="Explorer" />
-        </Link>
+        <IconButton
+          as={Link}
+          href={`${explorerUrl}/address/${address}`}
+          isExternal
+          icon={<ExternalLinkIcon />}
+          size="xs"
+          variant="ghost"
+          color="warmGray.600"
+          aria-label={`View ${label} address on ${chainName}`}
+        />
       </HStack>
     </HStack>
   );
@@ -61,7 +68,7 @@ const ChainInfraCard = ({ chain }) => {
       </HStack>
       <VStack spacing={2} align="stretch">
         {contracts.map(c => (
-          <AddressRow key={c.label} label={c.label} address={c.address} explorerUrl={url} />
+          <AddressRow key={c.label} label={c.label} address={c.address} chainName={chain.name} explorerUrl={url} />
         ))}
       </VStack>
     </Box>
@@ -72,13 +79,13 @@ const InfrastructureSection = ({ chains }) => (
   <Box as="section" py={{ base: 12, md: 16 }} bg="white">
     <Container maxW="6xl">
       <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-        <Text fontSize="sm" fontWeight="600" color="warmGray.400" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
+        <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
           Infrastructure
         </Text>
         <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={2}>
           Smart Contract Addresses
         </Heading>
-        <Text fontSize="sm" color="warmGray.500" mb={6}>
+        <Text fontSize="sm" color="warmGray.600" mb={6}>
           All contracts are verified on Blockscout and upgradeable via beacon proxy pattern.
         </Text>
 

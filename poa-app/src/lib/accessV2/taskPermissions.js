@@ -1,4 +1,4 @@
-import { projectCtx } from '@/lib/accessV2/proposalBuilders';
+import { projectCtx } from '@/lib/accessV2/projectCtx';
 import { PERM_BITS } from '@poa-box/core/perms';
 import { PERM_KEYS } from '@/lib/accessV2/permKeys';
 

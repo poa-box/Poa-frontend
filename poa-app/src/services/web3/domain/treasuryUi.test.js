@@ -3,12 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ChakraProvider } from '@chakra-ui/react';
 import { describe, it, expect, vi } from 'vitest';
 import { resolveTokenLabel } from '@/util/tokenLabel';
-const state = vi.hoisted(() => ({ tokenLabel: 'Shares' }));
+const state = vi.hoisted(() => ({ tokenLabel: 'Shares', address: '0x123', share: {} }));
 vi.mock('@/context/POContext', () => ({ usePOContext: () => state }));
-vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ isAccountReady: true, userDataLoading: false }) }));
+vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ address: state.address, userData: state.userData, isAccountReady: true, userDataLoading: false }) }));
 vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Test6' }));
 vi.mock('@/hooks/useTreasuryShare', () => ({ useTreasuryShare: () => ({ treasuryShare: 5, stableTotal: 10, userSharePct: 0.5,
-  userPtBalance: 1, totalPtSupply: 2, isLoading: false }) }));
+  userPtBalance: 1, totalPtSupply: 2, isLoading: false, ...state.share }) }));
 import TokenBalancesGrid from '@/components/treasury/TokenBalancesGrid';
 import TreasuryHeader from '@/components/treasury/TreasuryHeader';
 const render = element => renderToStaticMarkup(React.createElement(ChakraProvider, null, element));
@@ -24,6 +24,33 @@ describe('treasury label and unknown display preservation', () => {
       if (expected === 'MiXeD') expect(personal).not.toContain('mixed');
     }
   });
+  it('only reports zero participation for a signed-in member with a confirmed zero balance', () => {
+    state.share = { treasuryShare: 0, userSharePct: 0, userPtBalance: '0' };
+    const header = () => render(React.createElement(TreasuryHeader));
+    try {
+      expect(header()).toContain('Your estimated share is unavailable');
+      state.userData = { participationTokenBalanceWei: '1' };
+      expect(header()).not.toContain('No Shares yet');
+      state.userData = { participationTokenBalanceWei: '0' };
+      expect(header()).toContain('No Shares yet');
+      state.address = null;
+      expect(header()).not.toContain('No Shares yet');
+    } finally {
+      state.address = '0x123';
+      state.share = {};
+      delete state.userData;
+    }
+  });
+
+  it.each([0, 1])('distinguishes estimates from funded claims with %i open payouts', activeDistributionCount => {
+    const html = render(React.createElement(TreasuryHeader, { activeDistributionCount, isAdmin: true }));
+    expect(html).toContain('Members vote on payouts. This estimate is not guaranteed');
+    expect(html).toContain('Each funded payout shows what you can claim');
+    expect(html.includes('Check open payouts')).toBe(activeDistributionCount > 0);
+    expect(html).toContain('Propose a payout');
+    expect(render(React.createElement(TreasuryHeader))).not.toContain('Propose a payout');
+  });
+
   it('shows missing pool balances and promises as unavailable rather than a zero or hidden row', () => {
     state.tokenLabel = 'Shares';
     const html = render(React.createElement(TokenBalancesGrid, { bountyPool: [{ address: `0x${'1'.repeat(40)}`,

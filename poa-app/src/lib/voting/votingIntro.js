@@ -81,14 +81,14 @@ export const NUDGE_COPY = {
   first: {
     title: 'How much say do you have?',
     body:
-      'This group blends two kinds of power: an equal vote for every member, plus weight earned by contributing. Open this bar to see how the split works — and how to grow your share.',
+      'In polls, each eligible member has one vote. See how binding votes are weighted.',
     cta: 'Show me',
     dismiss: 'Later',
   },
   reminder: {
-    title: 'Still worth a look',
+    title: 'How voting works',
     body:
-      'You’ve been by a few times. One click on this bar explains where your voting power comes from, and what changes it.',
+      'Check how your voting power is calculated.',
     cta: 'Show me',
     dismiss: 'Got it',
   },

@@ -19,7 +19,6 @@ import { useIPFScontext } from '../../context/ipfsContext';
 import { useUserContext } from '../../context/UserContext';
 import { useAuth } from '@/context/authState';
 import { useWeb3 } from '@/hooks/useWeb3Services';
-import { useOrgTheme } from '@/hooks/useOrgTheme';
 import { useTaskManagerV4State } from '@/hooks/useTaskManagerV4State';
 import { usePOContext } from '@/context/POContext';
 import { useProjectContext } from '@/context/ProjectContext';
@@ -31,7 +30,8 @@ import { assertTaskHostScope, taskHostScopeKey } from '@/lib/tasks/hostScope';
 import { SimpleGrid, Avatar } from '@chakra-ui/react';
 import { TimeIcon } from '@chakra-ui/icons';
 import { useTour } from '@/features/tour/TourContext';
-import { glassLayerStyle as boardGlassStyle } from './styles/taskBoardStyles';
+import { columnStyle, taskInset, workspaceHeight } from '@/components/TaskManager/styles/taskBoardStyles';
+import { DIFFICULTY_COLORS, DIFFICULTY_DOTS } from '@/util/taskUtils';
 
 const CreateProjectModal = dynamic(() => import('@/components/TaskManager/CreateProjectModal'), { ssr: false });
 const FolderTreeEditor = dynamic(() => import('@/components/folders/FolderTreeEditor'), { ssr: false });
@@ -41,9 +41,6 @@ const FolderTreeEditor = dynamic(() => import('@/components/folders/FolderTreeEd
 export { ALL_TASKS_ID, MY_WORK_ID } from './taskViewIds';
 
 // --- Example task board shown during tour when no real projects exist ---
-
-const DIFF_COLORS = { easy: '#68D391', medium: '#F6E05E', hard: '#F6AD55' };
-const DIFF_DOTS = { easy: 1, medium: 2, hard: 3 };
 
 const EXAMPLE_COLUMNS = [
   { id: 'open', title: 'Open', tasks: [
@@ -57,18 +54,18 @@ const EXAMPLE_COLUMNS = [
     { title: 'Draft governance rules', desc: 'Write the initial proposal and voting rules', difficulty: 'hard', payout: '40', hours: 5, assignee: 'bob' },
   ]},
   { id: 'completed', title: 'Completed', tasks: [
-    { title: 'Deploy the organization', desc: 'Set up the on-chain org contracts', difficulty: 'hard', payout: '50', hours: 1, assignee: 'you' },
+    { title: 'Set up the organization', desc: 'Choose the first roles and voting rules', difficulty: 'hard', payout: '50', hours: 1, assignee: 'you' },
   ]},
 ];
 
 function ExampleTaskCard({ title, desc, difficulty, payout, hours, assignee, tokenLabel }) {
-  const color = DIFF_COLORS[difficulty] || '#CBD5E0';
-  const dots = DIFF_DOTS[difficulty] || 1;
+  const color = DIFFICULTY_COLORS[difficulty] || '#CBD5E0';
+  const dots = DIFFICULTY_DOTS[difficulty] || 1;
 
   return (
     <Box
       data-tour="example-task-card"
-      bg="ghostwhite"
+      bg="white"
       borderRadius="md"
       boxShadow="sm"
       p="8px"
@@ -104,11 +101,11 @@ function ExampleTaskCard({ title, desc, difficulty, payout, hours, assignee, tok
             {Array.from({ length: dots }).map((_, i) => (
               <Box key={i} w="6px" h="6px" borderRadius="full" bg={color} />
             ))}
-            <Text fontSize="xs" color="gray.500" ml={1} fontWeight="medium">{difficulty}</Text>
+            <Text fontSize="xs" color="var(--commons-muted)" ml={1} fontWeight="medium">{difficulty}</Text>
           </HStack>
           <HStack spacing={1}>
             <TimeIcon boxSize={3} color="gray.400" />
-            <Text fontSize="xs" color="gray.500" fontWeight="medium">{hours} hr{hours !== 1 ? 's' : ''}</Text>
+            <Text fontSize="xs" color="var(--commons-muted)" fontWeight="medium">{hours} hr{hours !== 1 ? 's' : ''}</Text>
           </HStack>
         </Flex>
         <Flex justify="space-between" align="center">
@@ -128,7 +125,7 @@ function ExampleTaskCard({ title, desc, difficulty, payout, hours, assignee, tok
 
 function ExampleTaskBoard({ tokenLabel }) {
   return (
-    <Box width="100%" height="100%" pt={3} pb={0} mt={0} overflow="hidden">
+    <Box width="100%" height="100%" p={taskInset} overflow="auto">
       <SimpleGrid
         data-tour="task-board"
         columns={{ base: 1, md: 2, lg: 4 }}
@@ -140,11 +137,11 @@ function ExampleTaskBoard({ tokenLabel }) {
         {EXAMPLE_COLUMNS.map(col => (
           <Box
             key={col.id}
-            height={{ base: 'auto', md: '78vh' }}
-            minH="400px"
+            height="auto"
+            minH="240px"
             borderRadius="xl"
             position="relative"
-            sx={boardGlassStyle}
+            sx={columnStyle}
             display="flex"
             flexDirection="column"
             alignItems="center"
@@ -152,22 +149,13 @@ function ExampleTaskBoard({ tokenLabel }) {
             overflow="hidden"
           >
             <Box w="100%" h="100%">
-              <Heading size="md" mb={3} mt={0} ml={3} color="white">
+              <Heading size="md" mb={3} mt={0} ml={3} color="var(--commons-ink)">
                 {col.title}
               </Heading>
               <Box h="calc(100% - 3rem)" borderRadius="md" p={2} overflowY="auto"
                 sx={{ '&::-webkit-scrollbar': { width: '4px' }, '&::-webkit-scrollbar-thumb': { background: 'rgba(255,255,255,0.2)', borderRadius: '24px' } }}
               >
-                {col.tasks.length > 0 ? (
-                  col.tasks.map((t, i) => <ExampleTaskCard key={i} {...t} tokenLabel={tokenLabel} />)
-                ) : (
-                  <Flex w="100%" minH="200px" direction="column" align="center" justify="center" p={4} textAlign="center"
-                    bg="rgba(255,255,255,0.05)" borderRadius="8px" border="1px dashed rgba(255,255,255,0.2)"
-                  >
-                    <Text fontSize="sm" color="white" fontWeight="medium">{col.title}</Text>
-                    <Text fontSize="xs" color="whiteAlpha.700">No tasks yet</Text>
-                  </Flex>
-                )}
+                {col.tasks.map((task) => <ExampleTaskCard key={task.title} {...task} tokenLabel={tokenLabel} />)}
               </Box>
             </Box>
           </Box>
@@ -200,13 +188,12 @@ const MainLayout = () => {
   const { addToIpfs } = useIPFScontext();
   const router = useRouter();
   const userDAO = useOrgName();
-  const { onBackground, onBackgroundMuted } = useOrgTheme();
 
   // v4 folder state — sourced via subgraph (POContext) once #177 deploys,
   // backed by a lens read against the TaskManager today. The hook handles
   // both transparently.
-  const { foldersRoot, organizerHatIds, loading: v4Loading } = useTaskManagerV4State();
-  const { doc: folderDoc, loading: docLoading, loadedRoot } = useFolderDoc(foldersRoot);
+  const { foldersRoot, organizerHatIds, loading: v4Loading, error: treeError, refetch: retryTree } = useTaskManagerV4State();
+  const { doc: folderDoc, loading: docLoading, loadedRoot, error: docError, retry: retryDoc } = useFolderDoc(foldersRoot);
   const folders = folderDoc?.folders || [];
 
   // True once we've resolved BOTH the on-chain folders root and the
@@ -214,8 +201,8 @@ const MainLayout = () => {
   // flat-list fallback (folders=[] during the lens+IPFS gap), then
   // snaps into FolderedProjectList once folders populate. The sidebar
   // uses this to show a transient loader instead of the wrong branch.
-  const foldersReady =
-    !v4Loading && !docLoading && (foldersRoot ? loadedRoot === foldersRoot : true);
+  const foldersReady = Boolean(treeError || docError ||
+    (!docLoading && loadedRoot === foldersRoot && (!v4Loading || folders.length)));
 
   // Organizer-hat gate. Wearers of any hat in organizerHatIds (or the
   // executor) can call setFolders; we only show the inline edit affordance
@@ -252,9 +239,12 @@ const MainLayout = () => {
     if (isProjectModalOpen) setProjectModalLoaded(true);
     if (folderEditor.isOpen) setFolderEditorLoaded(true);
   }, [isProjectModalOpen, folderEditor.isOpen]);
-  const [showHelp, setShowHelp] = useState(true);
   const { pendingAction, isActive: isTourActive, currentStepDef, nextStep: tourNextStep } = useTour();
   const currentStepId = currentStepDef?.id;
+  // Don't offer an action that can only return a permission toast to guests.
+  // The regular creator gate still authorizes every member submission.
+  const signedOut = isAuthHydrated === true && isAuthenticated === false;
+  const createProjectEntry = signedOut && !isTourActive ? null : onProjectModalOpen;
   const [tourDefaultProjectName, setTourDefaultProjectName] = useState('');
   const [tourDefaultProjectDesc, setTourDefaultProjectDesc] = useState('');
 
@@ -383,7 +373,7 @@ const MainLayout = () => {
   return (
     <>
       <Flex
-        height={{ base: 'calc(100vh - 60px)', md: 'calc(100vh - 80px)' }}
+        height={workspaceHeight}
         direction={{ base: "column", md: "row" }}
         position="relative"
         overflow="hidden"
@@ -396,11 +386,12 @@ const MainLayout = () => {
               projects={projects}
               selectedProject={allTasksMode || myWorkMode ? null : selectedProject}
               onSelectProject={handleSelectProject}
-              onOpenCreateModal={onProjectModalOpen}
+              onOpenCreateModal={createProjectEntry}
               onToggleSidebar={toggleSidebar}
               folders={folders}
               foldersReady={foldersReady}
-              userIsOrganizer={userIsOrganizer}
+              retryFolders={treeError ? retryTree : docError ? retryDoc : null}
+              userIsOrganizer={userIsOrganizer && foldersReady && !treeError && !docError}
               onEditFolders={folderEditor.onOpen}
               onSelectAllTasks={handleSelectAllTasks}
               allTasksSelected={allTasksMode}
@@ -421,7 +412,6 @@ const MainLayout = () => {
           height={isMobile ? "100%" : "auto"}
           width="100%"
           zIndex={2}
-          transition="transform 0.3s ease, box-shadow 0.3s ease, background 0.3s ease, border-color 0.3s ease"
           display="flex"
           flexDirection="column"
         >
@@ -486,8 +476,8 @@ const MainLayout = () => {
                 py={8}
                 textAlign="center"
               >
-                <Heading size="md" mb={2} color={onBackground}>Select a Project</Heading>
-                <Text fontSize="md" mb={4} color={onBackgroundMuted}>Choose a project from the dropdown above to view tasks</Text>
+                <Heading size="md" mb={2} color="var(--commons-ink)">Select a Project</Heading>
+                <Text fontSize="md" mb={4} color="var(--commons-muted)">{isMobile ? 'Choose a project above to view tasks.' : 'Choose a project in the sidebar to view tasks.'}</Text>
               </Flex>
             </Box>
           ) : isTourActive && pendingAction !== 'create-project' && pendingAction !== 'create-task' ? (
@@ -511,16 +501,19 @@ const MainLayout = () => {
                 py={8}
                 textAlign="center"
               >
-                <Heading size="md" mb={2} color={onBackground}>Create Your First Project</Heading>
-                <Text fontSize="md" mb={4} color={onBackgroundMuted}>Get started by creating a project</Text>
-                <Button
-                  data-tour="create-project-mobile-btn"
-                  colorScheme="purple"
-                  onClick={onProjectModalOpen}
-                  leftIcon={<AddIcon />}
-                >
-                  Create Project
-                </Button>
+                {createProjectEntry ? (
+                  <>
+                    <Heading size="md" mb={4} color="var(--commons-ink)">Create your first project</Heading>
+                    <Button
+                      data-tour="create-project-mobile-btn"
+                      colorScheme="purple"
+                      onClick={createProjectEntry}
+                      leftIcon={<AddIcon />}
+                    >
+                      Create Project
+                    </Button>
+                  </>
+                ) : <Heading size="md">No projects yet</Heading>}
               </Flex>
             </Box>
           )}
@@ -551,6 +544,7 @@ const MainLayout = () => {
         onClose={folderEditor.onClose}
         foldersRoot={foldersRoot}
         organizerHatIds={organizerHatIds}
+        canPublish={userIsOrganizer && !treeError && !v4Loading}
       />}
 
       {/* Mobile project switcher — bottom-sheet drawer. Mounted at the
@@ -566,7 +560,7 @@ const MainLayout = () => {
           onSelectProject={handleSelectProject}
           onSelectAllTasks={handleSelectAllTasks}
           onSelectMyWork={handleSelectMyWork}
-          onCreateProject={onProjectModalOpen}
+          onCreateProject={createProjectEntry}
         />
       )}
     </>

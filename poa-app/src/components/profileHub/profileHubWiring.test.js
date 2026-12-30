@@ -26,6 +26,7 @@ const read = (...parts) => {
   }
 };
 
+const profileStyles = read('components', 'profileHub', 'ProfileHub.module.css');
 const profileHeader = read('components', 'profileHub', 'ProfileHeader.jsx');
 const accountControl = read('components', 'common', 'AccountControl.jsx');
 const passkeyAccountInfo = read('components', 'passkey', 'PasskeyAccountInfo.jsx');
@@ -159,10 +160,10 @@ describe('Profile Hub uses one authenticated account control', () => {
     const rendered = linesAround(profileHeader, '<AccountControl');
     expect(rendered, 'ProfileHeader does not render the account control').toBeTruthy();
     expect(rendered).not.toMatch(/display=\{\{\s*base:\s*['"]none['"]/);
-    expect(profileHeader).toContain("direction={{ base: 'column', lg: 'row' }}");
-    expect(profileHeader).toContain("w={{ base: '100%', lg: 'auto' }}");
-    expect(profileHeader).toContain('aria-label="Approvals & Roles"');
-    expect(profileHeader).toContain("display={{ base: 'inline-flex', md: 'none' }}");
+    expect(profileHeader).toContain('className={styles.account}');
+    expect(profileHeader).toContain('Approvals &amp; Roles');
+    expect(profileStyles).not.toMatch(/\.account\s*\{[^}]*display:\s*none/);
+    expect(profileStyles).toMatch(/@media .*?760px[\s\S]*?\.actions \{ grid-column: 1 \/ -1;/);
   });
 
   it('waits for auth restoration before choosing the wallet or passkey control', () => {
@@ -178,18 +179,14 @@ describe('Profile Hub uses one authenticated account control', () => {
     expect(pending).not.toContain('PasskeyAccountInfo');
   });
 
-  it('keeps account menus legible on the dark Profile Hub surface', () => {
+  it('keeps the dark account menu legible on the light Profile Hub', () => {
     expect(passkeyAccountInfo).toContain('bg="gray.900"');
     expect(passkeyAccountInfo).toContain('borderColor="whiteAlpha.300"');
   });
 
   it('keeps the account dropdown above the Profile Hub cards', () => {
-    // The cards below the header are positioned at z-index 2 and render later.
-    // Matching that layer lets them cover the dropdown despite its own z-index,
-    // because the menu cannot escape the ProfileHeader stacking context.
-    const headerLayer = linesAround(profileHeader, 'boxShadow="lg"', 8);
-    expect(headerLayer).toContain('position="relative"');
-    expect(headerLayer).toContain('zIndex={3}');
+    expect(profileStyles).toMatch(/\.header\s*\{[^}]*position: relative;[^}]*z-index: 3;/);
+    expect(profileStyles).not.toMatch(/\.header\s*\{[^}]*overflow: hidden/);
     expect(accountControl).toContain('zIndex={1500}');
   });
 
@@ -216,9 +213,10 @@ describe('Profile Hub uses one authenticated account control', () => {
     expect(authContext).toMatch(/passkeyRestoreSettled\s*&&/);
     expect(authContext).toContain("eoaStatus !== 'reconnecting'");
     expect(profilePage).toContain('<AccountControl />');
-    expect(profilePage).toContain('<div style={glassLayerStyle} />');
-    expect(profilePage).toMatch(/color="white"[\s\S]*?You’re disconnected/);
-    expect(profilePage).toMatch(/color="gray\.300"[\s\S]*?Sign in again/);
+    expect(profilePage).toContain('<ProfileSignInOptions />');
+    expect(profilePage).toContain('Sign in again to view your profile.');
+    expect(profilePage).toContain('Sign in options');
+    expect(profileStyles).toMatch(/\.page\s*\{[^}]*background: #fff;[^}]*color: var\(--commons-ink\);/);
   });
 
   it('settles auth hydration on every path out of the restore effect', () => {

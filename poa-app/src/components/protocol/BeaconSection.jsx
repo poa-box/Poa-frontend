@@ -28,20 +28,20 @@ const BeaconSection = ({ chains }) => {
     <Box as="section" py={{ base: 12, md: 16 }} bg="warmGray.50">
       <Container maxW="6xl">
         <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-          <Text fontSize="sm" fontWeight="600" color="warmGray.400" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
+          <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
             Upgrades
           </Text>
           <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={2}>
             Beacon Upgrade History
           </Heading>
-          <Text fontSize="sm" color="warmGray.500" mb={6}>
+          <Text fontSize="sm" color="warmGray.600" mb={6}>
             Recent indexed upgrades across the available networks. Each source shows up to 50 events; the table displays the latest 30.
           </Text>
 
-          {unavailable && <Text role="status" color="warmGray.500" mb={4}>Some upgrade history is unavailable.</Text>}
+          {unavailable && <Text role="status" color="warmGray.600" mb={4}>Some upgrade history is unavailable.</Text>}
           {allUpgrades.length === 0 ? (
             <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="xl" p={8} textAlign="center">
-              <Text color="warmGray.400">{unavailable ? 'Upgrade history is unavailable' : 'No upgrade history indexed yet'}</Text>
+              <Text color="warmGray.600">{unavailable ? 'Upgrade history is unavailable' : 'No upgrade history indexed yet'}</Text>
             </Box>
           ) : (
             <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="xl" overflow="hidden">
@@ -49,11 +49,11 @@ const BeaconSection = ({ chains }) => {
                 <Table size="sm" variant="simple">
                   <Thead bg="warmGray.50">
                     <Tr>
-                      <Th color="warmGray.500" fontSize="2xs">Date</Th>
-                      <Th color="warmGray.500" fontSize="2xs">Chain</Th>
-                      <Th color="warmGray.500" fontSize="2xs">Version</Th>
-                      <Th color="warmGray.500" fontSize="2xs">Implementation</Th>
-                      <Th color="warmGray.500" fontSize="2xs">Tx</Th>
+                      <Th color="warmGray.600" fontSize="2xs">Date</Th>
+                      <Th color="warmGray.600" fontSize="2xs">Chain</Th>
+                      <Th color="warmGray.600" fontSize="2xs">Version</Th>
+                      <Th color="warmGray.600" fontSize="2xs">Implementation</Th>
+                      <Th color="warmGray.600" fontSize="2xs">Tx</Th>
                     </Tr>
                   </Thead>
                   <Tbody>
@@ -75,7 +75,13 @@ const BeaconSection = ({ chains }) => {
                         </Td>
                         <Td>
                           {u.transactionHash && (
-                            <Link href={`${u.explorer}/tx/${u.transactionHash}`} isExternal fontSize="xs" color="amethyst.500">
+                            <Link
+                              href={`${u.explorer}/tx/${u.transactionHash}`}
+                              aria-label={`View ${u.chainName} upgrade ending in ${u.transactionHash.slice(-6)}`}
+                              isExternal
+                              fontSize="xs"
+                              color="amethyst.600"
+                            >
                               <ExternalLinkIcon boxSize={3} />
                             </Link>
                           )}

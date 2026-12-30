@@ -9,7 +9,7 @@ import ExecutiveMenuModal from '@/components/profileHub/ExecutiveMenuModal';
 
 const host = vi.hoisted(() => ({
   poContext: null, authContext: null, po: null, auth: null, query: null, queryOptions: [],
-  client: {}, actions: [], badges: [], refs: [], refCursor: 0,
+  client: {}, actions: [], canCreate: false, refs: [], refCursor: 0,
   service: null, factory: null, manager: null, execute: null, toast: null, ready: true,
 }));
 vi.mock('react', async () => {
@@ -20,15 +20,11 @@ vi.mock('react', async () => {
   } };
 });
 vi.mock('@chakra-ui/react', async () => {
-  const { createElement } = await import('react');
   const chakra = (await import('@/test/mockChakra')).mockChakra(host.actions);
-  chakra.Badge = props => {
-    host.badges.push(props);
-    return createElement('span', { style: { textTransform: props.textTransform } }, props.children);
-  };
   chakra.useToast = () => host.toast;
   return chakra;
 });
+vi.mock('@/hooks/useVoteCreateGate', () => ({ useVoteCreateGate: () => ({ canCreateProposal: host.canCreate }) }));
 vi.mock('@/context/POContext', async () => {
   const { useContext } = await import('react');
   return { usePOContext: () => useContext(host.poContext) };
@@ -37,8 +33,9 @@ vi.mock('@/context/authState', async () => {
   const { useContext } = await import('react');
   return { useAuth: () => useContext(host.authContext) };
 });
-vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3: () => ({
-  tokenRequest: host.service, executeWithNotification: host.execute, isReady: host.ready,
+vi.mock('@/hooks/useTransactionWithNotification', () => ({ useTransactionWithNotification: () => ({ executeWithNotification: host.execute }) }));
+vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3Services: () => ({
+  tokenRequest: host.service, isReady: host.ready,
 }) }));
 vi.mock('@apollo/client', () => ({ useQuery: (_document, options) => {
   host.queryOptions.push(options);
@@ -68,7 +65,8 @@ const request = requester => ({
 });
 
 beforeEach(() => {
-  host.actions.length = 0; host.badges.length = 0; host.refs = []; host.refCursor = 0;
+  host.review = { active: null, reviewed: [] }; host.setReview = vi.fn();
+  host.actions.length = 0; host.canCreate = false; host.refs = []; host.refCursor = 0;
   host.queryOptions = [];
   host.po = { orgId: `0x${'56'.repeat(32)}`, orgChainId: 100, participationTokenAddress: TOKEN, subgraphUrl: 'mock://selected-chain' };
   host.auth = { accountAddress: ACCOUNT, isAuthenticated: true, isAuthHydrated: true,
@@ -84,11 +82,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function render(menu = false, hasApproverRole = true) {
-  host.actions.length = 0; host.badges.length = 0; host.refCursor = 0;
+  host.actions.length = 0; host.refCursor = 0;
   return renderToStaticMarkup(
     <host.poContext.Provider value={host.po}>
       <host.authContext.Provider value={host.auth}>
-        {menu ? <ExecutiveMenuModal isOpen onClose={() => {}} hasApproverRole={hasApproverRole} /> : <PendingRequestsPanel />}
+        {menu ? <ExecutiveMenuModal userDAO="Test6" isOpen onClose={() => {}} hasApproverRole={hasApproverRole} /> : <PendingRequestsPanel executeWithNotification={host.execute} review={host.review} setReview={host.setReview} />}
       </host.authContext.Provider>
     </host.poContext.Provider>,
   );
@@ -109,15 +107,14 @@ describe('rendered approval reward wording from organization context', () => {
     ['enabled preference', { useTokenSymbol: true, symbol: 'MiXeD' }, 'MiXeD'],
     ['enabled blank symbol', { useTokenSymbol: true, symbol: '  ' }, 'Shares'],
     ['enabled missing symbol', { useTokenSymbol: true }, 'Shares'],
-  ])('uses %s in amounts, headings, footer, empty state and notifications', async (_name, config, label) => {
+  ])('uses %s in amounts, heading, empty state and notifications', async (_name, config, label) => {
     if (config) host.po.tokenLabel = resolveTokenLabel(config);
     const html = render(true);
     expect(html).toContain(`10 ${label}`);
-    expect(html).toContain(`Pending ${label} Requests`);
-    expect(html).toContain(`${label} Request Approvals`);
-    expect(html).toContain(`${label} Approvals`);
+    expect(html).toContain(`Pending ${label} requests`);
+    expect(html).toContain('Approvals &amp; Roles');
+    expect(html).toContain('View team &amp; roles');
     expect(html).not.toContain(' tokens'); expect(html).not.toContain('Token Approvals');
-    expect(host.badges.find(badge => Array.isArray(badge.children) && badge.children[0] === label)?.textTransform).toBe('none');
     await button('Approve').onClick();
     expect(host.execute.mock.calls[0][1]).toMatchObject({
       pendingMessage: `Approving ${label} request...`, successMessage: `${label} request approved!`,
@@ -140,6 +137,55 @@ describe('rendered approval reward wording from organization context', () => {
 });
 
 describe('rendered own and other request controls', () => {
+  it('shows the full amount being approved, including fractional requests', () => {
+    host.query.data.tokenRequests[0].amount = '1000000000000000001';
+    expect(render()).toContain('1.000000000000000001 Shares');
+    expect(button('Approve').isDisabled).toBe(false);
+  });
+
+  it.each(['0', null, '-2', 'malformed'])('does not approve an unavailable amount %s', async amount => {
+    host.query.data.tokenRequests[0].amount = amount;
+    expect(render()).toContain('Amount unavailable');
+    expect(button('Approve').isDisabled).toBe(true);
+    await button('Approve').onClick();
+    expectNoExecution();
+  });
+
+  it('blocks retained controls after a request disappears from the latest review queue', async () => {
+    render();
+    const approve = button('Approve'), reject = button('Reject');
+    host.query.data = { tokenRequests: [] };
+    render();
+    await approve.onClick(); await reject.onClick();
+    expectNoExecution();
+  });
+
+  it('retains pending and confirmed reviews when the dialog is reopened before indexing', async () => {
+    host.setReview.mockImplementation(update => { host.review = update(host.review); });
+    let finish;
+    host.manager.execute.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render();
+    const pending = button('Approve').onClick();
+    host.refs = [];
+    render();
+    expect(host.review.active).toEqual({ id: request(OTHER_MEMBER).id, approve: true });
+    expect(button('Approve').isDisabled).toBe(true);
+    expect(button('Reject').isDisabled).toBe(true);
+    await button('Reject').onClick();
+    expect(host.execute).toHaveBeenCalledOnce();
+    finish({ success: true }); await pending;
+    expect(render()).toContain('No pending Shares requests');
+  });
+
+  it('lets the notification hook present a failed action once and allows a retry', async () => {
+    host.setReview.mockImplementation(update => { host.review = update(host.review); });
+    host.manager.execute.mockResolvedValueOnce({ success: false, error: { userMessage: 'Unable to approve' } });
+    render(); await button('Approve').onClick();
+    expect(host.toast).not.toHaveBeenCalled();
+    render();
+    expect(button('Approve').isDisabled).toBe(false);
+  });
+
   it('uses the actual passkey account, compares case-insensitively, blocks own approval and retains own cancellation', async () => {
     host.query.data = { tokenRequests: [request(ACCOUNT.toLowerCase())] };
     expect(ACCOUNT).not.toBe(ACCOUNT.toLowerCase());
@@ -164,7 +210,7 @@ describe('rendered own and other request controls', () => {
     expect(host.manager.execute.mock.calls.map(call => [call[1], call[2].map(String)])).toEqual([
       ['approveRequest', [REQUEST_ID]], ['cancelRequest', [REQUEST_ID]],
     ]);
-    expect(host.queryOptions[0]).toMatchObject({ variables: { tokenAddress: TOKEN }, client: host.client, fetchPolicy: 'cache-first', skip: false });
+    expect(host.queryOptions[0]).toMatchObject({ variables: { tokenAddress: TOKEN }, client: host.client, fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first', skip: false });
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -265,9 +311,16 @@ describe('rendered own and other request controls', () => {
     finish({ success: true }); await pending;
   });
 
+  it('only offers a role proposal to an approver with creation permission', () => {
+    expect(render(true)).not.toContain('Propose a role or group');
+    host.canCreate = true;
+    expect(render(true)).toContain('Propose a role or group');
+    expectNoExecution();
+  });
+
   it('keeps approval controls hidden without the host approver capability', () => {
     const html = render(true, false);
-    expect(html).not.toContain('Request Approvals'); expect(button('Approve')).toBeUndefined();
+    expect(html).toBe(''); expect(button('Approve')).toBeUndefined();
     expectNoExecution();
   });
 });

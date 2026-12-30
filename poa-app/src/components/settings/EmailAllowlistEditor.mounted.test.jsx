@@ -22,9 +22,9 @@ vi.mock('@chakra-ui/icons', () => ({ CloseIcon: () => null }));
 vi.mock('next/router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/context/WalletContext', () => ({ useAccount: () => ({}), useSwitchChain: () => ({}) }));
 vi.mock('@/context/authState', () => ({ useAuth: () => ({ accountAddress: live.account }) }));
-vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3Services: () => ({ isReady: true }), useTransactionWithNotification: () => ({}) }));
+vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3Services: () => ({ isReady: true, zkEmailInvites: live.invites }), useTransactionWithNotification: () => ({}) }));
 vi.mock('@/lib/organization/useOrganizationWriteScope', () => ({ useOrganizationWriteScope: () => () => ({}) }));
-vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ roleHatIds: ['1'], roleNames: { 1: 'Member' } }) }));
+vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ roleHatIds: ['1'], roleNames: { 1: 'Member' }, zkEmailInvitesAddress: live.invites && 'invites' }) }));
 const structure = [{ hatId: '1', openKnown: true, vouchingKnown: true, isOpen: false }];
 vi.mock('@/hooks/useOrgStructure', () => ({ useOrgStructure: () => ({ roles: structure }) }));
 vi.mock('@/util/apolloClient', () => ({ getClient: () => null }));
@@ -45,12 +45,25 @@ const nodes = () => mountedNodes(container);
 const button = label => nodes().find(node => node.tagName === 'BUTTON' && node.textContent === label);
 const render = () => root.render(<EmailAllowlistEditor orgId={live.org} orgChainId={100} />);
 beforeEach(() => {
+  live.invites = null;
   live.org = 'one'; live.account = '0xabc'; live.fail = false; live.delayed = null; live.hash = '0x123'; live.documents = null;
   const doc = mountedHostDocument(); container = doc.createElement('main');
   vi.stubGlobal('document', doc); vi.stubGlobal('window', { document: doc, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); root = createRoot(container);
 });
 afterEach(async () => { await act(() => root.unmount()); vi.unstubAllGlobals(); });
+
+it('uses one active-list read for both the invitation status and existing entries', async () => {
+  live.org = `0x${'37'.repeat(32)}`;
+  const built = await buildAllowlist({ orgId: live.org, entries: [{ type: 'domain', identifier: 'members.example', hatIds: ['1'] }] });
+  live.documents = { '0x123': {}, list: built.doc };
+  live.invites = { getActiveAllowlist: vi.fn(async () => ({ root: built.root, cid: 'list' })) };
+  await act(async () => render());
+  expect(live.invites.getActiveAllowlist).toHaveBeenCalledExactlyOnceWith('invites');
+  expect(container.textContent).toContain('In use');
+  expect(container.textContent).toContain('members.example');
+});
+
 it('retries failed metadata with mounted effects and resets composer on actor/org switch', async () => {
   live.fail = true;
   await act(async () => render());

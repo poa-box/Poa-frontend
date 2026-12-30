@@ -1,11 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {
-  Modal,
-  ModalOverlay,
-  ModalContent,
-  ModalHeader,
   ModalBody,
-  ModalCloseButton,
   Box,
   VStack,
   HStack,
@@ -20,6 +15,7 @@ import {
   Badge,
   Center,
 } from '@chakra-ui/react';
+import TreasuryDialog from '@/components/treasury/TreasuryDialog';
 import PulseLoader from "@/components/shared/PulseLoader";
 import { readTreasuryShareRequests } from '@/components/treasury/shareHistory';
 import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
@@ -38,33 +34,20 @@ import { usePOContext } from '@/context/POContext';
 import { formatTokenAmount } from '@/util/formatToken';
 import { useSubgraphClient } from '@/util/apolloClient';
 
-const glassLayerStyle = {
-  position: 'absolute',
-  height: '100%',
-  width: '100%',
-  zIndex: -1,
-  borderRadius: 'inherit',
-  backgroundColor: 'rgba(0, 0, 0, 0.8)',
-  boxShadow: 'inset 0 0 15px rgba(148, 115, 220, 0.15)',
-  border: '1px solid rgba(148, 115, 220, 0.3)',
-};
-
 const StatCard = ({ label, value, subtext }) => (
   <Box
-    p={4}
-    bg="rgba(0, 0, 0, 0.3)"
-    borderRadius="lg"
-    border="1px solid rgba(148, 115, 220, 0.2)"
-    textAlign="center"
+    minW={0}
+    py={1}
+    fontVariantNumeric="tabular-nums"
   >
-    <Text fontSize="2xl" fontWeight="bold" color="white">
+    <Text fontSize={value === 'Unavailable' ? 'sm' : { base: 'xl', md: '2xl' }} fontWeight="semibold" color="white">
       {value}
     </Text>
     <Text fontSize="sm" color="gray.400">
       {label}
     </Text>
     {subtext && (
-      <Text fontSize="xs" color="gray.500" mt={1}>
+      <Text fontSize="xs" color="gray.400" mt={1}>
         {subtext}
       </Text>
     )}
@@ -86,12 +69,12 @@ const CustomTooltip = ({ active, payload, label }) => {
       <Text fontWeight="bold" color="white" mb={1}>{data?.fullDate || label}</Text>
       {data?.dailyMinted !== undefined && (
         <Text color="green.300" fontSize="sm">
-          Day&apos;s Rewards: {data.dailyMinted.toLocaleString()}
+          Daily rewards: {data.dailyMinted.toLocaleString()}
         </Text>
       )}
       {data?.cumulative !== undefined && (
         <Text color="purple.300" fontSize="sm">
-          Total Supply: {data.cumulative.toLocaleString()}
+          Cumulative rewards: {data.cumulative.toLocaleString()}
         </Text>
       )}
       {(data?.taskCount > 0 || data?.requestCount > 0) && (
@@ -161,14 +144,14 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
       type: 'request',
       amount: r.amount,
       timestamp: parseInt(r.approvedAt),
-      title: 'Share Request',
+      title: `${tokenLabel} request`,
       recipient: r.requester
         ? `${r.requester.slice(0, 6)}...${r.requester.slice(-4)}`
         : 'Unknown',
     }));
 
     return [...taskEvents, ...requestEvents].sort((a, b) => b.timestamp - a.timestamp);
-  }, [completedTasks, approvedRequests]);
+  }, [completedTasks, approvedRequests, tokenLabel]);
 
   // Compute stats from all mint events
   const stats = useMemo(() => {
@@ -267,29 +250,20 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
     // Convert to array and format for chart
     const dataArray = Object.values(dailyData).sort((a, b) => a.timestamp - b.timestamp);
 
-    // Determine date format based on data range
-    const dataSpanDays = dataArray.length > 1
-      ? (dataArray[dataArray.length - 1].timestamp - dataArray[0].timestamp) / (24 * 60 * 60)
-      : 0;
-
+    // Match the UTC buckets and keep days distinct even for long histories.
+    const spansYears = dataArray[0]?.dayKey.slice(0, 4) !== dataArray.at(-1)?.dayKey.slice(0, 4);
+    const tick = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC', month: 'short', day: 'numeric', year: spansYears ? '2-digit' : undefined,
+    });
+    const tooltip = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'long' });
     return dataArray.map(d => {
       const date = new Date(d.timestamp * 1000);
-
-      let dateLabel;
-      if (dataSpanDays <= 14) {
-        dateLabel = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      } else if (dataSpanDays <= 90) {
-        dateLabel = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      } else {
-        dateLabel = date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
-      }
-
       return {
         dayKey: d.dayKey,
-        dateLabel,
-        fullDate: date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-        dailyMinted: Number(d.dailyMinted / BigInt(10 ** 18)),
-        cumulative: Number(d.cumulative / BigInt(10 ** 18)),
+        dateLabel: tick.format(date),
+        fullDate: tooltip.format(date) + ' (UTC)',
+        dailyMinted: Number(formatTokenAmount(d.dailyMinted.toString(), 18, 18)),
+        cumulative: Number(formatTokenAmount(d.cumulative.toString(), 18, 18)),
         taskCount: d.taskCount,
         requestCount: d.requestCount,
       };
@@ -301,6 +275,7 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
     return allMintEvents.slice(0, 10).map(e => ({
       id: e.id,
       date: new Date(e.timestamp * 1000).toLocaleDateString('en-US', {
+        timeZone: 'UTC',
         month: 'short',
         day: 'numeric',
         year: 'numeric',
@@ -313,246 +288,242 @@ const ParticipationTokenModal = ({ isOpen, onClose, totalSupply, completedTasks 
   }, [allMintEvents]);
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="4xl" scrollBehavior="inside">
-      <ModalOverlay bg="blackAlpha.700" />
-      <ModalContent
-        bg="transparent"
-        borderRadius="xl"
-        position="relative"
-        boxShadow="dark-lg"
-        mx={4}
-        maxW="900px"
-      >
-        <Box style={glassLayerStyle} />
+    <TreasuryDialog isOpen={isOpen} onClose={onClose} size="4xl" title={`${tokenLabel} activity`}>
+      <ModalBody py={5} px={{ base: 4, md: 6 }}>
+        {requestsLoading ? (
+          <Center py={8}>
+            <PulseLoader size="lg" color="purple.400" />
+          </Center>
+        ) : (
+          <VStack spacing={6} align="stretch">
+            {!historyReady && <Text fontSize="sm" color="gray.400">Complete rewards history is unavailable. Recent records may still appear below.</Text>}
+            {/* Summary Stats */}
+            <SimpleGrid columns={{ base: 2, md: 4 }} spacing={3}>
+              <StatCard
+                label="Total supply"
+                value={totalSupply == null ? 'Unavailable' : formatTokenAmount(stats.supply.toString(), 18, 0)}
+                subtext={`${tokenLabel} earned`}
+              />
+              <StatCard
+                label="Holders"
+                value={holdersKnown ? stats.holders.toLocaleString() : 'Unavailable'}
+                subtext="with a positive balance"
+              />
+              <StatCard
+                label="From tasks"
+                value={historyReady ? stats.taskCount.toLocaleString() : 'Unavailable'}
+                subtext="completed tasks"
+              />
+              <StatCard
+                label="From requests"
+                value={historyReady ? stats.requestCount.toLocaleString() : 'Unavailable'}
+                subtext="approved requests"
+              />
+            </SimpleGrid>
 
-        <ModalHeader color="white" fontSize="xl" fontWeight="bold" pb={2}>
-          Share Activity
-        </ModalHeader>
-        <ModalCloseButton color="white" />
-
-        <ModalBody pb={6}>
-          {requestsLoading ? (
-            <Center py={8}>
-              <PulseLoader size="lg" color="purple.400" />
-            </Center>
-          ) : (
-            <VStack spacing={6} align="stretch">
-              {!historyReady && <Text fontSize="sm" color="gray.400">Complete rewards history is unavailable. Recent records may still appear below.</Text>}
-              {/* Summary Stats */}
-              <SimpleGrid columns={{ base: 2, md: 4 }} spacing={3}>
-                <StatCard
-                  label="Total Supply"
-                  value={formatTokenAmount(stats.supply.toString(), 18, 0)}
-                  subtext={`${tokenLabel} earned`}
-                />
-                <StatCard
-                  label="Holders"
-                  value={holdersKnown ? stats.holders.toLocaleString() : 'Unavailable'}
-                  subtext="with a positive balance"
-                />
-                <StatCard
-                  label="From Tasks"
-                  value={historyReady ? stats.taskCount.toLocaleString() : 'Unavailable'}
-                  subtext="completed tasks"
-                />
-                <StatCard
-                  label="From Requests"
-                  value={historyReady ? stats.requestCount.toLocaleString() : 'Unavailable'}
-                  subtext="approved requests"
-                />
-              </SimpleGrid>
-
-              {/* Daily Activity Chart */}
-              {chartData.length > 0 && (
-                <Box>
-                  <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
-                    Daily Rewards Activity
-                  </Text>
-                  <Box h="180px" bg="rgba(0, 0, 0, 0.2)" borderRadius="lg" p={2}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
-                        <XAxis
-                          dataKey="dateLabel"
-                          tick={{ fill: 'rgba(255,255,255,0.6)', fontSize: 10 }}
-                          axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
-                          interval="preserveStartEnd"
-                        />
-                        <YAxis
-                          tick={{ fill: 'rgba(255,255,255,0.6)', fontSize: 10 }}
-                          axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
-                          width={50}
-                        />
-                        <Tooltip content={<CustomTooltip />} />
-                        <Bar
-                          dataKey="dailyMinted"
-                          name="Daily Rewards"
-                          fill="rgba(72, 187, 120, 0.8)"
-                          radius={[2, 2, 0, 0]}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </Box>
-                </Box>
-              )}
-
-              {/* Cumulative Supply Chart */}
-              {chartData.length > 0 && (
-                <Box>
-                  <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
-                    Cumulative Supply
-                  </Text>
-                  <Box h="180px" bg="rgba(0, 0, 0, 0.2)" borderRadius="lg" p={2}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={chartData}>
-                        <defs>
-                          <linearGradient id="supplyGradient" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="rgba(148, 115, 220, 0.8)" stopOpacity={0.8} />
-                            <stop offset="95%" stopColor="rgba(148, 115, 220, 0.1)" stopOpacity={0.1} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
-                        <XAxis
-                          dataKey="dateLabel"
-                          tick={{ fill: 'rgba(255,255,255,0.6)', fontSize: 10 }}
-                          axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
-                          interval="preserveStartEnd"
-                        />
-                        <YAxis
-                          tick={{ fill: 'rgba(255,255,255,0.6)', fontSize: 10 }}
-                          axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
-                          width={50}
-                        />
-                        <Tooltip content={<CustomTooltip />} />
-                        <Area
-                          type="monotone"
-                          dataKey="cumulative"
-                          name="Total Supply"
-                          stroke="rgba(148, 115, 220, 1)"
-                          fill="url(#supplyGradient)"
-                          strokeWidth={2}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </Box>
-                </Box>
-              )}
-
-              {/* Rewards Metrics */}
+            {/* Daily Activity Chart */}
+            {chartData.length > 0 && (
               <Box>
                 <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
-                  Rewards Metrics
+                  Daily rewards
                 </Text>
-                <SimpleGrid columns={{ base: 2, md: 4 }} spacing={3}>
-                  <HStack
-                    p={3}
-                    bg="rgba(0, 0, 0, 0.2)"
-                    borderRadius="lg"
-                    justify="space-between"
-                  >
-                    <Text fontSize="sm" color="gray.400">Monthly Rate</Text>
-                    <Text fontWeight="bold" color={stats.inflationRate > 5 ? 'orange.300' : 'green.300'}>
-                      {historyReady ? `${stats.inflationRate.toFixed(2)}%` : 'Unavailable'}
-                    </Text>
-                  </HStack>
-                  <HStack
-                    p={3}
-                    bg="rgba(0, 0, 0, 0.2)"
-                    borderRadius="lg"
-                    justify="space-between"
-                  >
-                    <Text fontSize="sm" color="gray.400">30-Day Rewards</Text>
-                    <Text fontWeight="bold" color="purple.300">
-                      {historyReady ? formatTokenAmount(stats.monthlyMinted.toString(), 18, 0) : 'Unavailable'}
-                    </Text>
-                  </HStack>
-                  <HStack
-                    p={3}
-                    bg="rgba(0, 0, 0, 0.2)"
-                    borderRadius="lg"
-                    justify="space-between"
-                  >
-                    <Text fontSize="sm" color="gray.400">Avg Payout</Text>
-                    <Text fontWeight="bold" color="white">
-                      {historyReady ? formatTokenAmount(stats.avgPayout.toString(), 18, 0) : 'Unavailable'}
-                    </Text>
-                  </HStack>
-                  <HStack
-                    p={3}
-                    bg="rgba(0, 0, 0, 0.2)"
-                    borderRadius="lg"
-                    justify="space-between"
-                  >
-                    <Text fontSize="sm" color="gray.400">Avg Balance</Text>
-                    <Text fontWeight="bold" color="white">
-                      {holdersKnown && currentHolderBalanceRaw != null ? formatTokenAmount(stats.avgBalance.toString(), 18, 0) : 'Unavailable'}
-                    </Text>
-                  </HStack>
-                </SimpleGrid>
+                <Box h="180px" bg="whiteAlpha.50" borderRadius="lg" p={2}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
+                      <XAxis
+                        dataKey="dateLabel"
+                        tick={{ fill: '#c3cbda', fontSize: 11 }}
+                        axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
+                        interval="preserveStartEnd"
+                      />
+                      <YAxis
+                        tick={{ fill: '#c3cbda', fontSize: 11 }}
+                        axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
+                        width={50}
+                      />
+                      <Tooltip content={<CustomTooltip />} />
+                      <Bar
+                        dataKey="dailyMinted"
+                        name="Daily rewards"
+                      maxBarSize={36}
+                      isAnimationActive={false}
+                        fill="rgba(72, 187, 120, 0.8)"
+                        radius={[2, 2, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </Box>
               </Box>
+            )}
 
-              {/* Recent Mint Events Table */}
-              {recentEvents.length > 0 && (
-                <Box>
-                  <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
-                    Recent Mint Events
+            {/* Cumulative rewards Chart */}
+            {chartData.length > 0 && (
+              <Box>
+                <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
+                  Cumulative rewards
+                </Text>
+                <Box h="180px" bg="whiteAlpha.50" borderRadius="lg" p={2}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={chartData}>
+                      <defs>
+                        <linearGradient id="supplyGradient" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="rgba(148, 115, 220, 0.8)" stopOpacity={0.8} />
+                          <stop offset="95%" stopColor="rgba(148, 115, 220, 0.1)" stopOpacity={0.1} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
+                      <XAxis
+                        dataKey="dateLabel"
+                        tick={{ fill: '#c3cbda', fontSize: 11 }}
+                        axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
+                        interval="preserveStartEnd"
+                      />
+                      <YAxis
+                        tick={{ fill: '#c3cbda', fontSize: 11 }}
+                        axisLine={{ stroke: 'rgba(255,255,255,0.2)' }}
+                        width={50}
+                      />
+                      <Tooltip content={<CustomTooltip />} />
+                      <Area
+                        type="monotone"
+                        dataKey="cumulative"
+                        name="Cumulative rewards"
+                        stroke="rgba(148, 115, 220, 1)"
+                        fill="#af8ef5"
+                      fillOpacity={0.18}
+                      dot={chartData.length === 1}
+                      isAnimationActive={false}
+                        strokeWidth={2}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </Box>
+              </Box>
+            )}
+
+            {/* Reward details */}
+            <Box>
+              <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
+                Reward details
+              </Text>
+              <SimpleGrid columns={{ base: 1, sm: 2 }} spacingX={6} spacingY={1}>
+                <HStack
+                  minW={0}
+                  flexWrap="wrap"
+                  justify="space-between"
+                  py={2}
+                  borderBottomWidth="1px"
+                  borderColor="whiteAlpha.200"
+                >
+                  <Text fontSize="sm" color="gray.400">Monthly rate</Text>
+                  <Text fontWeight="bold" color={stats.inflationRate > 5 ? 'orange.300' : 'green.300'}>
+                    {historyReady ? `${stats.inflationRate.toFixed(2)}%` : 'Unavailable'}
                   </Text>
-                  <Box overflowX="auto">
-                    <Table variant="simple" size="sm">
-                      <Thead>
-                        <Tr>
-                          <Th color="gray.400" borderColor="gray.600">Date</Th>
-                          <Th color="gray.400" borderColor="gray.600">Source</Th>
-                          <Th color="gray.400" borderColor="gray.600">Type</Th>
-                          <Th color="gray.400" borderColor="gray.600">Recipient</Th>
-                          <Th color="gray.400" borderColor="gray.600" isNumeric>Amount</Th>
+                </HStack>
+                <HStack
+                  minW={0}
+                  flexWrap="wrap"
+                  justify="space-between"
+                  py={2}
+                  borderBottomWidth="1px"
+                  borderColor="whiteAlpha.200"
+                >
+                  <Text fontSize="sm" color="gray.400">30-day rewards</Text>
+                  <Text fontWeight="bold" color="purple.300">
+                    {historyReady ? formatTokenAmount(stats.monthlyMinted.toString(), 18, 0) : 'Unavailable'}
+                  </Text>
+                </HStack>
+                <HStack
+                  minW={0}
+                  flexWrap="wrap"
+                  justify="space-between"
+                  py={2}
+                  borderBottomWidth="1px"
+                  borderColor="whiteAlpha.200"
+                >
+                  <Text fontSize="sm" color="gray.400">Avg payout</Text>
+                  <Text fontWeight="bold" color="white">
+                    {historyReady ? formatTokenAmount(stats.avgPayout.toString(), 18, 0) : 'Unavailable'}
+                  </Text>
+                </HStack>
+                <HStack
+                  minW={0}
+                  flexWrap="wrap"
+                  justify="space-between"
+                  py={2}
+                  borderBottomWidth="1px"
+                  borderColor="whiteAlpha.200"
+                >
+                  <Text fontSize="sm" color="gray.400">Avg Balance</Text>
+                  <Text fontWeight="bold" color="white">
+                    {holdersKnown && currentHolderBalanceRaw != null ? formatTokenAmount(stats.avgBalance.toString(), 18, 0) : 'Unavailable'}
+                  </Text>
+                </HStack>
+              </SimpleGrid>
+            </Box>
+
+            {/* Recent rewards Table */}
+            {recentEvents.length > 0 && (
+              <Box>
+                <Text fontSize="md" fontWeight="bold" color="white" mb={3}>
+                  Recent rewards
+                </Text>
+                <Box overflowX="auto" tabIndex={0} role="region" aria-label="Recent rewards">
+                  <Table variant="simple" size="sm" minW="570px" overflowWrap="normal">
+                    <Thead>
+                      <Tr>
+                        <Th color="gray.400" borderColor="gray.600">Date (UTC)</Th>
+                        <Th color="gray.400" borderColor="gray.600">Source</Th>
+                        <Th color="gray.400" borderColor="gray.600">Type</Th>
+                        <Th color="gray.400" borderColor="gray.600">Recipient</Th>
+                        <Th color="gray.400" borderColor="gray.600" isNumeric>Amount</Th>
+                      </Tr>
+                    </Thead>
+                    <Tbody>
+                      {recentEvents.map((event) => (
+                        <Tr key={event.id}>
+                          <Td color="gray.300" fontSize="sm" borderColor="gray.700">
+                            {event.date}
+                          </Td>
+                          <Td color="gray.300" fontSize="sm" borderColor="gray.700" maxW="200px" overflowWrap="anywhere">
+                            {event.source}
+                          </Td>
+                          <Td borderColor="gray.700">
+                            <Badge
+                              colorScheme={event.type === 'task' ? 'green' : 'blue'}
+                              fontSize="xs"
+                            >
+                              {event.type === 'task' ? 'Task' : 'Request'}
+                            </Badge>
+                          </Td>
+                          <Td color="gray.300" fontSize="sm" borderColor="gray.700" fontFamily="mono">
+                            {event.recipient}
+                          </Td>
+                          <Td color="white" fontWeight="bold" borderColor="gray.700" isNumeric>
+                            {event.amount}
+                          </Td>
                         </Tr>
-                      </Thead>
-                      <Tbody>
-                        {recentEvents.map((event) => (
-                          <Tr key={event.id}>
-                            <Td color="gray.300" fontSize="sm" borderColor="gray.700">
-                              {event.date}
-                            </Td>
-                            <Td color="gray.300" fontSize="sm" borderColor="gray.700" maxW="200px" isTruncated>
-                              {event.source}
-                            </Td>
-                            <Td borderColor="gray.700">
-                              <Badge
-                                colorScheme={event.type === 'task' ? 'green' : 'blue'}
-                                fontSize="xs"
-                              >
-                                {event.type === 'task' ? 'Task' : 'Request'}
-                              </Badge>
-                            </Td>
-                            <Td color="gray.300" fontSize="sm" borderColor="gray.700" fontFamily="mono">
-                              {event.recipient}
-                            </Td>
-                            <Td color="white" fontWeight="bold" borderColor="gray.700" isNumeric>
-                              {event.amount}
-                            </Td>
-                          </Tr>
-                        ))}
-                      </Tbody>
-                    </Table>
-                  </Box>
+                      ))}
+                    </Tbody>
+                  </Table>
                 </Box>
-              )}
+              </Box>
+            )}
 
-              {/* Empty state */}
-              {recentEvents.length === 0 && (
-                <Box textAlign="center" py={6}>
-                  <Text color="gray.400">No mint events yet</Text>
-                  <Text fontSize="sm" color="gray.500">
-                    {tokenLabel} are earned through completed tasks and approved requests
-                  </Text>
-                </Box>
-              )}
-            </VStack>
-          )}
-        </ModalBody>
-      </ModalContent>
-    </Modal>
+            {/* Empty state */}
+            {recentEvents.length === 0 && (
+              <Box textAlign="center" py={6}>
+                <Text color="gray.400">{historyReady ? 'No rewards yet' : 'No recent rewards to display'}</Text>
+                <Text fontSize="sm" color="gray.400">
+                  Members earn {tokenLabel} through completed tasks and approved requests.
+                </Text>
+              </Box>
+            )}
+          </VStack>
+        )}
+      </ModalBody>
+    </TreasuryDialog>
   );
 };
 

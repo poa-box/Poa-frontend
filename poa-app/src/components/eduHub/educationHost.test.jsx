@@ -19,7 +19,7 @@ vi.mock('@/context/POContext', () => ({ usePOContext: () => ({ tokenLabel: state
   orgStatus: 'ready', educationHubEnabled: true, poContextLoading: false,
   educationModules: [{ id: '1', moduleId: '1', name: 'Shared learning', payout: '1.000000000000000001',
     question: 'How?', answers: [{ index: 0, answer: 'Together' }] }] }) }));
-vi.mock('@/context/authState', () => ({ useAuth: () => ({ isPasskeyUser: true, isAuthHydrated: true, accountAddress: `0x${'34'.repeat(20)}` }) }));
+vi.mock('@/context/authState', () => ({ useAuth: () => ({ isPasskeyUser: true, isAuthHydrated: true, accountAddress: state.accountAddress }) }));
 vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ completedModules: [], isAccountReady: true }) }));
 vi.mock('@/context/WalletContext', () => ({ useAccount: () => ({ chain: { id: 100 } }), useSwitchChain: () => ({ switchChainAsync: vi.fn() }) }));
 vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3: () => ({ education: null, executeWithNotification: vi.fn() }) }));
@@ -33,7 +33,7 @@ vi.mock('@/features/tour', () => ({ useTour: () => ({ isActive: false }) }));
 vi.mock('next/router', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 const HUB = `0x${'12'.repeat(20)}`;
-beforeEach(() => { state.label = undefined; });
+beforeEach(() => { state.label = undefined; state.accountAddress = `0x${'34'.repeat(20)}`; });
 describe('actual learning UI labels and exact form rewards', () => {
   it.each([
     [{}, 'Shares'], [{ useTokenSymbol: false, symbol: 'MiXeD' }, 'Shares'],
@@ -46,8 +46,8 @@ describe('actual learning UI labels and exact form rewards', () => {
     const library = renderToStaticMarkup(React.createElement(EducationHub));
     expect(create).toContain(`>${expected}<`);
     expect(quiz).toContain(`0.000000000000000001 ${expected}`);
-    expect(library).toContain(`earn ${expected} along the way.`);
-    expect(library).toContain('1.000000000000000001');
+    expect(library).toContain(`Earn ${expected} by passing a module’s quiz.`);
+    expect(library).toContain(`1.000000000000000001 ${expected}`);
   });
   it.each(['0.000000000000000001', '1.000000000000000001', '9007199254740993.123456789012345678'])('passes %s from the form to the canonical builder without Number conversion', async payout => {
     const form = prepareModuleForm({ title: ' Shared knowledge ', description: ' A resource ', link: '', question: ' How? ',
@@ -77,4 +77,12 @@ describe('actual learning UI labels and exact form rewards', () => {
     expect(moduleRewardLabel({ payoutRaw: '9007199254740993123456789012345678' })).toBe('9007199254740993.123456789012345678');
     expect(moduleRewardLabel({ payoutRaw: 'unavailable' })).toBe('—');
   });
+});
+
+it('keeps quiz previews available and explains why submitting is disabled', () => {
+  const render = () => renderToStaticMarkup(<QuizModal module={{ id: '1', name: 'Lesson', answers: [] }} />);
+  expect(render()).toContain('Preparing your quiz');
+  state.accountAddress = null;
+  expect(render()).toContain('Sign in to submit your answer.');
+  expect(render()).toContain('<button disabled="">Submit answer</button>');
 });

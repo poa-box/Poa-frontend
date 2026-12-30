@@ -1,12 +1,9 @@
 import { useUserContext } from '@/context/UserContext';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import {
-  VStack,
-  Text,
-  Box,
-} from '@chakra-ui/react';
-import { FiInbox } from 'react-icons/fi';
-import { INK } from './treasuryStyles';
+import { VStack, Text } from '@chakra-ui/react';
+import { FiArrowDown } from 'react-icons/fi';
+import { INK } from '@/components/treasury/treasuryStyles';
+import styles from '@/components/treasury/Treasury.module.css';
 import { gql } from '@apollo/client';
 import { useWeb3 } from '@/hooks/useWeb3Services';
 import { useAuth } from '@/context/authState';
@@ -15,7 +12,7 @@ import { RefreshEvent } from '@/context/RefreshContext';
 import { usePOContext } from '@/context/POContext';
 import { verifyDistributionClaimsDocument, findDistributionClaim, parseDistributionClaimsDiscoveryMarker } from '@poa-box/core/metadata/distribution';
 import { useSubgraphClient } from '@/util/apolloClient';
-import DistributionCard from './DistributionCard';
+import DistributionCard from '@/components/treasury/DistributionCard';
 
 const EMPTY_PROPOSALS = Object.freeze([]);
 
@@ -68,7 +65,23 @@ function findTreeCidForDistribution(distribution, treeCids) {
   return treeCids.filter(t => !t.rootInDesc).map(t => t.cid);
 }
 
-const CurrentDistributions = ({
+// Browsing an empty treasury should not start signing services or claim lookups.
+export default function CurrentDistributions({ isLoading, isUnavailable, onViewHistory, ...props }) {
+  if (props.distributions?.length) return <PayoutList {...props} />;
+  if (isLoading) return <p role="status" className={styles.empty}>Checking for payouts…</p>;
+  if (isUnavailable) return <p role="status" className={styles.empty}>Payout information is unavailable.</p>;
+  return (
+    <div className={styles.empty}>
+      <strong>No payouts to claim right now</strong>
+      <p>When members approve a payout, check here to see if you’re included.</p>
+      {onViewHistory && (
+        <button type="button" className={styles.link} onClick={onViewHistory}>View past payouts <FiArrowDown aria-hidden /></button>
+      )}
+    </div>
+  );
+}
+
+const PayoutList = ({
   distributions = [],
   paymentManagerAddress,
   hybridVotingId,
@@ -85,10 +98,16 @@ const CurrentDistributions = ({
   const client = useSubgraphClient(subgraphUrl);
 
   const [references, setReferences] = useState({ scope: null, proposals: [], error: null });
-  const referenceScope = [orgId, orgChainId, subgraphUrl, hybridVotingId, distributions.length > 0].join(':');
+  const pending = React.useMemo(() => !accountAddress || accountPending ? [] : distributions.filter(d =>
+    (!d.totalAmount || d.totalAmount === '0' || BigInt(d.totalClaimed || '0') < BigInt(d.totalAmount)) &&
+    !d.claims?.some(c => c.claimer?.toLowerCase() === accountAddress.toLowerCase())
+  ), [distributions, accountAddress, accountPending]);
+  const referenceScope = JSON.stringify([orgId, orgChainId, subgraphUrl, hybridVotingId,
+    pending.map(d => [d.distributionId, d.merkleRoot])]);
+  const canReadReferences = !!(orgId && orgChainId && subgraphUrl && hybridVotingId);
   useEffect(() => {
     let active = true;
-    if (!orgId || !orgChainId || !subgraphUrl || !hybridVotingId || !distributions.length) return;
+    if (!canReadReferences || !pending.length) return;
     const read = async () => {
       try {
         const { readDistributionReferences } = await import('@poa-box/core/reads/treasury');
@@ -109,7 +128,7 @@ const CurrentDistributions = ({
     };
     read();
     return () => { active = false; };
-  }, [client, orgId, orgChainId, subgraphUrl, hybridVotingId, distributions.length, referenceScope]);
+  }, [client, orgId, orgChainId, subgraphUrl, hybridVotingId, pending.length, referenceScope, canReadReferences]);
   const proposals = references.scope === referenceScope ? references.proposals : EMPTY_PROPOSALS;
   const treeCids = React.useMemo(() => extractAllTreeCids(proposals), [proposals]);
 
@@ -146,10 +165,9 @@ const CurrentDistributions = ({
     if (!accountAddress || accountPending) { setClaimState({ scope: scopeKey, data: {} }); return; }
     if (!treeCids.length) {
       setClaimState({ scope: scopeKey, data: Object.fromEntries(distributions.map(d => [d.distributionId,
-        references.scope === referenceScope ? 'error' : 'loading'])) });
+        !canReadReferences || references.scope === referenceScope ? 'error' : 'loading'])) });
       return;
     }
-    const pending = distributions.filter(d => !d.claims?.some(c => c.claimer?.toLowerCase() === accountAddress.toLowerCase()));
     setClaimState({ scope: scopeKey, data: Object.fromEntries(pending.map(d => [d.distributionId, 'loading'])) });
     pending.forEach(async distribution => {
       const value = await fetchClaimData(distribution);
@@ -157,7 +175,7 @@ const CurrentDistributions = ({
         data: { ...prev.data, [distribution.distributionId]: value } }));
     });
     return () => { active = false; };
-  }, [scopeKey, distributions, treeCids, accountAddress, accountPending, fetchClaimData, references.scope, referenceScope]);
+  }, [scopeKey, distributions, pending, treeCids, accountAddress, accountPending, fetchClaimData, references.scope, referenceScope, canReadReferences]);
 
   // Handle claim
   const handleClaim = async (distributionId) => {
@@ -184,38 +202,19 @@ const CurrentDistributions = ({
       );
       },
       {
-        pendingMessage: 'Claiming your distribution share...',
-        successMessage: 'Distribution claimed successfully!',
+        pendingMessage: 'Claiming your payout…',
+        successMessage: 'Payout claimed',
         refreshEvent: RefreshEvent.TREASURY_DEPOSITED,
       }
     );
 
-    if (scopeRef.current !== scopeKey) return;
-    if (result.success) {
-      refetch?.();
-    } else {
-      throw new Error('We couldn’t claim your share. Please try again.');
-    }
+    // The indexed event owns the refresh. A second immediate refetch could
+    // restore the pre-claim balance and briefly re-enable the button.
+    return scopeRef.current === scopeKey && !!result?.success;
   };
 
   if (accountPending) {
     return <Text py={8} color={INK.secondary} textAlign="center" fontSize="sm" role="status">Getting your payout details ready…</Text>;
-  }
-
-  if (distributions.length === 0) {
-    return (
-      <VStack py={8} spacing={3}>
-        <Box p={4} borderRadius="full" bg="rgba(144, 85, 232, 0.08)">
-          <FiInbox size={28} color="rgba(144, 85, 232, 0.5)" />
-        </Box>
-        <Text color={INK.secondary} textAlign="center" fontSize="sm">
-          No payouts to claim right now
-        </Text>
-        <Text fontSize="xs" color={INK.muted} textAlign="center" maxW="360px">
-          When the group approves one, your share appears here.
-        </Text>
-      </VStack>
-    );
   }
 
   return (
@@ -230,10 +229,9 @@ const CurrentDistributions = ({
 
         return (
           <DistributionCard
-            key={distribution.id}
+            key={`${scopeKey}-${distribution.id}`}
             distribution={distribution}
             paymentManagerAddress={paymentManagerAddress}
-            refetch={refetch}
             onClaim={handleClaim}
             claimData={claimData}
             isLoadingClaim={isLoadingClaim}
@@ -245,5 +243,3 @@ const CurrentDistributions = ({
     </VStack>
   );
 };
-
-export default CurrentDistributions;
