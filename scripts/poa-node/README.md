@@ -4,12 +4,23 @@ Keep a local copy of an organization's public files and serve them to IPFS peers
 
 ## Raspberry Pi 3 on Ethernet
 
-Use a fresh 64-bit Raspberry Pi OS installation with wired Internet and several GiB free. Run as your regular user. From the directory containing the release archive, run the following commands.
+Use a fresh 64-bit Raspberry Pi OS installation with wired Internet and several GiB free. Run as your regular user. From the root of a source checkout, install the node and follow four organizations with
+
+```sh
+sh scripts/poa-node/install-pi3.sh poa dcp argus-ii kubi
+```
+
+If you downloaded the release archive, use this installation command sequence instead.
 
 ```sh
 tar -xzf poa-community-node-0.3.0.tgz
 cd package
 sh install-pi3.sh poa dcp argus-ii kubi
+```
+
+After either installation, start the node in the foreground.
+
+```sh
 export PATH="$HOME/.local/bin:$PATH"
 poa node start
 ```
