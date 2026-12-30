@@ -15,7 +15,7 @@ function amount(value, token) {
 }
 const visible = token => token.balance == null || BigInt(token.balance) > 0n;
 
-function Holding({ token, pool, onFundBounties }) {
+function Holding({ token, pool }) {
   const { logo, symbol, name, projectUrl, balance, committed, shortfall, isStable } = token;
   const fallback = <span className={styles.coin} aria-hidden>{symbol?.[0]}</span>;
   return (
@@ -44,7 +44,6 @@ function Holding({ token, pool, onFundBounties }) {
       {pool && BigInt(shortfall || '0') > 0n && (
         <div className={styles.poolAlert}>
           <p>Open tasks promise {amount(committed, token)} {symbol}. The pool needs {amount(shortfall, token)} {symbol} more to cover them.</p>
-          {onFundBounties && <button className={styles.link} type="button" onClick={onFundBounties}>Top up</button>}
         </div>
       )}
     </div>
@@ -52,10 +51,10 @@ function Holding({ token, pool, onFundBounties }) {
 }
 
 export default function TokenBalancesGrid({
-  totalSupply, onPTClick, isLoading, isUnavailable, erc20Balances = [], bountyPool = [], onFundBounties,
+  totalSupply, onPTClick, isLoading, isUnavailable, balances = [], bountyPool = [],
 }) {
   const { tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
-  const holdings = erc20Balances.filter(visible).sort((a, b) => Number(b.isStable) - Number(a.isStable));
+  const holdings = balances.filter(visible).sort((a, b) => Number(b.isStable) - Number(a.isStable));
   // A pool with no cash still matters if live tasks promise a reward.
   const pools = bountyPool.filter(t => visible(t) || t.committed == null || BigInt(t.committed) > 0n);
   const supply = formatTokenAmount(totalSupply || '0', 18, 0);
@@ -74,7 +73,7 @@ export default function TokenBalancesGrid({
       {isUnavailable ? <p className={styles.empty}>Treasury holdings are unavailable.</p> :
         !holdings.length && !pools.length && !showSupply && <p className={styles.empty}>Nothing in the treasury yet</p>}
       {holdings.map(t => <Holding key={t.address} token={t} />)}
-      {pools.map(t => <Holding key={`pool-${t.address}`} token={t} pool onFundBounties={onFundBounties} />)}
+      {pools.map(t => <Holding key={`pool-${t.address}`} token={t} pool />)}
       {showSupply && (
         <button type="button" onClick={onPTClick} className={styles.supply} aria-label={`${tokenLabel} participation details`}>
           <span className={styles.rowName}>

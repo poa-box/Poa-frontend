@@ -7,13 +7,55 @@ const state = vi.hoisted(() => ({ tokenLabel: 'Shares', address: '0x123', share:
 vi.mock('@/context/POContext', () => ({ usePOContext: () => state }));
 vi.mock('@/context/UserContext', () => ({ useUserContext: () => ({ address: state.address, userData: state.userData, isAccountReady: true, userDataLoading: false }) }));
 vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Test6' }));
-vi.mock('@/hooks/useTreasuryShare', () => ({ useTreasuryShare: () => ({ treasuryShare: 5, stableTotal: 10, userSharePct: 0.5,
+vi.mock('@/hooks/useTreasuryShare', () => ({ useTreasuryShare: () => ({ treasuryShare: 5, stableTotal: 10, combinedTotal: 35, userSharePct: 0.5,
   userPtBalance: 1, totalPtSupply: 2, isLoading: false, ...state.share }) }));
+import { treasuryCurrencies } from '@/services/web3/domain/treasuryBalances';
 import TokenBalancesGrid from '@/components/treasury/TokenBalancesGrid';
 import TreasuryHeader from '@/components/treasury/TreasuryHeader';
 const render = element => renderToStaticMarkup(React.createElement(ChakraProvider, null, element));
 
 describe('treasury label and unknown display preservation', () => {
+  it('shows native and configured holdings and links every account in the total', () => {
+    state.orgChainId = 100;
+    state.executorContractAddress = '0x' + 'a'.repeat(40);
+    state.paymentManagerAddress = '0x' + 'b'.repeat(40);
+    state.taskManagerContractAddress = '0x' + 'c'.repeat(40);
+    try {
+      const quantities = { xDAI: '32001000000000000000', BREAD: '9000000000000000000' };
+      const balances = treasuryCurrencies(state.orgChainId).map(asset => ({ ...asset, balance: quantities[asset.symbol] || '0' }));
+      const grid = render(React.createElement(TokenBalancesGrid, { balances }));
+      expect(grid).toContain('xDAI');
+      expect(grid).toContain('32.001');
+      expect(grid).toContain('BREAD');
+      expect(grid).toContain('9.00');
+      const header = render(React.createElement(TreasuryHeader));
+      expect(header).toContain('$35.00');
+      expect(header).toContain('Treasury funds + task rewards');
+      expect(header).toContain('Counts xDAI, BREAD');
+      expect(header).toContain(`/address/${state.executorContractAddress}`);
+      expect(header).toContain(`/address/${state.paymentManagerAddress}`);
+      expect(header).toContain(`/address/${state.taskManagerContractAddress}`);
+    } finally {
+      delete state.orgChainId;
+      delete state.executorContractAddress;
+      delete state.paymentManagerAddress;
+      delete state.taskManagerContractAddress;
+    }
+  });
+
+  it('offers retry for an incomplete total without hiding the personal estimate', () => {
+    state.share = { combinedTotal: null };
+    try {
+      const html = render(React.createElement(TreasuryHeader, { onRetry: vi.fn() }));
+      expect(html).toContain('Try again');
+      expect(html).toContain('$5.00');
+      expect(html).not.toContain('$10.00');
+      expect(html).not.toContain('$0.00');
+    } finally {
+      state.share = {};
+    }
+  });
+
   it('keeps Shares and configured symbol case in both holdings and personal summary', () => {
     for (const [useTokenSymbol, symbol, expected] of [[undefined, 'ALT', 'Shares'], [false, 'ALT', 'Shares'], [true, 'MiXeD', 'MiXeD'], [true, '', 'Shares']]) {
       state.tokenLabel = resolveTokenLabel({ useTokenSymbol, symbol });

@@ -288,7 +288,7 @@ const CreateDistributionModal = ({
                 <Text as="label" htmlFor="payout-amount" fontSize="sm" fontWeight="medium" color="gray.300">Total payout</Text>
                 {selectedToken && (
                   <Text fontSize="xs" color="gray.400">
-                    Treasury: {pots.loading ? 'Checking…' : formattedBalance} {selectedToken.symbol}
+                    Deposits account: {pots.loading ? 'Checking…' : formattedBalance} {selectedToken.symbol}
                   </Text>
                 )}
               </HStack>
@@ -314,7 +314,7 @@ const CreateDistributionModal = ({
               {amount && selectedToken && !pots.loading && !isAmountValid() && (
                 <Text role="alert" fontSize="sm" color="red.300" mt={1}>
                   {Number(amount) <= 0 ? 'Must be greater than 0' : availability.status !== 'ready'
-                    ? 'Refresh the treasury details before proposing a payout.' : 'Exceeds available treasury balance'}
+                    ? 'Refresh the treasury details before proposing a payout.' : 'Exceeds the amount available for payouts'}
                 </Text>
               )}
             </Box>
