@@ -8,7 +8,7 @@ import { useUserContext } from '@/context/UserContext';
 import { useOrgName } from '@/hooks/useOrgName';
 import { useTreasuryShare } from '@/hooks/useTreasuryShare';
 import { getNetworkByChainId } from '@/config/networks';
-import { getBountyTokenOptions } from '@/util/tokens';
+import { treasuryAccounts, treasuryCurrencies } from '@/services/web3/domain/treasuryBalances';
 import { orgUrl } from '@/util/orgUrl';
 import TreasuryMark from '@/components/treasury/TreasuryMark';
 import styles from '@/components/treasury/Treasury.module.css';
@@ -31,17 +31,22 @@ function Money({ amount }) {
 
 export default function TreasuryHeader({
   memberCount, activeDistributionCount, isAdmin, onCreateDistribution, onDeposit,
-  onClaimScroll, otherHoldings = [], ledgerBalances, ledgerLoading, onRetry,
+  onClaimScroll, otherHoldings = [], ledgerBalances, ledgerPool, ledgerLoading, onRetry,
 }) {
-  const { orgChainId, paymentManagerAddress, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
+  const { orgChainId, executorContractAddress, paymentManagerAddress, taskManagerContractAddress, tokenLabel = DEFAULT_TOKEN_LABEL } = usePOContext();
   const orgName = useOrgName();
   const { address, isAccountReady, userDataLoading, userData } = useUserContext();
   const {
-    treasuryShare, stableTotal, userSharePct, userPtBalance, totalPtSupply,
+    treasuryShare, combinedTotal, userSharePct, userPtBalance, totalPtSupply,
     isLoading, shareLoading, error,
-  } = useTreasuryShare({ ledgerBalances, ledgerLoading });
+  } = useTreasuryShare({ ledgerBalances, ledgerPool, ledgerLoading });
   const explorer = getNetworkByChainId(orgChainId)?.blockExplorer;
-  const stableSymbols = getBountyTokenOptions(orgChainId).filter(t => t.isStable).map(t => t.symbol).join(', ');
+  const accounts = treasuryAccounts(executorContractAddress, paymentManagerAddress);
+  const rewardsAddress = taskManagerContractAddress?.toLowerCase();
+  if (rewardsAddress && !accounts.some(account => account.address === rewardsAddress)) {
+    accounts.push({ address: rewardsAddress, label: 'task rewards' });
+  }
+  const stableSymbols = treasuryCurrencies(orgChainId).filter(t => t.isStable).map(t => t.symbol).join(', ');
   const hasZeroBalance = userData?.participationTokenBalanceWei === '0' &&
     (userPtBalance === '0' || userPtBalance === 0) && userSharePct === 0;
   const knownShare = address && !error && treasuryShare != null && userPtBalance != null && totalPtSupply != null;
@@ -66,23 +71,28 @@ export default function TreasuryHeader({
       <div className={styles.summary}>
         <section className={styles.balance}>
           <div className={styles.balanceText}>
-            <h2>Treasury balance</h2>
+            <h2>Treasury funds + task rewards</h2>
             {isLoading ? <Skeleton height="56px" maxW="210px" borderRadius="md" my={2} /> :
-              error || stableTotal == null ? (
-                <p role="status">Treasury balance unavailable.{' '}
+              error || combinedTotal == null ? (
+                <p role="status">Total unavailable.{' '}
                   {onRetry && <button className={styles.link} type="button" onClick={onRetry}>Try again</button>}
                 </p>
-              ) : <Money amount={stableTotal} />}
+              ) : <Money amount={combinedTotal} />}
             {stableSymbols && <p>Counts {stableSymbols} at about $1 each.</p>}
             {otherHoldings.length > 0 && (
               <p>We also hold {otherHoldings.map(t => `${t.amount} ${t.symbol}`).join(', ')}. Variable prices are excluded from this estimate.</p>
             )}
             <div className={styles.meta}>
               {memberCount != null && <span><FiUsers aria-hidden />{memberCount} {Number(memberCount) === 1 ? 'member' : 'members'}</span>}
-              {explorer && paymentManagerAddress && (
-                <a href={`${explorer}/address/${paymentManagerAddress}`} target="_blank" rel="noopener noreferrer" className={styles.link}>
-                  Verify balance <FiExternalLink aria-hidden />
-                </a>
+              {explorer && accounts.length > 0 && (
+                <details className={styles.accounts}>
+                  <summary>Verify balances</summary>
+                  {accounts.map(({ address, label }) => (
+                    <a key={address} href={`${explorer}/address/${address}`} target="_blank" rel="noopener noreferrer" className={styles.link}>
+                      Verify {label} account <FiExternalLink aria-hidden />
+                    </a>
+                  ))}
+                </details>
               )}
             </div>
           </div>
@@ -91,7 +101,7 @@ export default function TreasuryHeader({
         <section className={styles.personal}>
           <div className={styles.label}>
             <h2>Your estimated share</h2>
-            <Tooltip hasArrow label={`We multiply the treasury’s dollar estimate by the percentage of all ${tokenLabel} you hold.`}>
+            <Tooltip placement="top" hasArrow label={`We multiply the dollar value of treasury funds by the percentage of all ${tokenLabel} you hold. Task rewards are excluded.`}>
               <button type="button" aria-label="How your share is estimated"><FiInfo aria-hidden /></button>
             </Tooltip>
           </div>

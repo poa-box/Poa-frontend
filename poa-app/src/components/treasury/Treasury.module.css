@@ -76,6 +76,10 @@
 .meta { margin-top: 9px; gap: 4px 20px; flex-wrap: wrap; font-size: 13px; }
 .meta span { gap: 7px; }
 .meta .link { font-size: 13px; }
+.accounts summary { color: var(--commons-link); cursor: pointer; font-weight: 620; padding-block: 6px; }
+.accounts summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.accounts[open] { flex-basis: 100%; }
+.accounts .link { display: flex; }
 .personal { align-self: center; }
 .label { gap: 5px; }
 .label button { display: grid; place-items: center; min-width: 30px; height: 30px; color: var(--commons-muted); }

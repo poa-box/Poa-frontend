@@ -16,7 +16,7 @@ import {
 import DepositStatus from '@/components/treasury/DepositStatus';
 import TreasuryDialog from '@/components/treasury/TreasuryDialog';
 import PulseLoader from "@/components/shared/PulseLoader";
-import { FiCheck } from 'react-icons/fi';
+import { FiAward, FiBriefcase, FiCheck, FiChevronRight } from 'react-icons/fi';
 import NextLink from 'next/link';
 import { useOrgName } from '@/hooks/useOrgName';
 import { orgUrl } from '@/util/orgUrl';
@@ -35,13 +35,19 @@ const DepositModal = ({
   onClose,
   paymentManagerAddress,
   orgChainId,
-  // Optional: override deposit target (e.g., TaskManager for bounty funding)
-  targetAddress,       // defaults to paymentManagerAddress
-  targetLabel,         // defaults to "Treasury"
-  useDirectTransfer,   // if true, use ERC20.transfer instead of PaymentManager.payERC20
+  taskManagerAddress,
 }) => {
-  const depositTarget = targetAddress || paymentManagerAddress;
-  const depositLabel = targetLabel || 'the treasury';
+  const [destination, setDestination] = useState(null);
+  const choices = [
+    { id: 'treasury', address: paymentManagerAddress, title: 'Treasury funds', icon: FiBriefcase,
+      description: 'Save for shared expenses and payouts members vote on.' },
+    { id: 'tasks', address: taskManagerAddress, title: 'Task rewards', icon: FiAward,
+      description: 'Pay members when they complete rewarded tasks.' },
+  ].filter(choice => choice.address);
+  const selected = choices.find(choice => choice.id === destination);
+  const depositTarget = selected?.address;
+  const useDirectTransfer = selected?.id === 'tasks';
+  const depositLabel = useDirectTransfer ? 'the task-reward pool' : 'the treasury';
   const services = useWeb3Services();
   const { treasury, isReady } = services;
   const auth = useAuth();
@@ -68,7 +74,14 @@ const DepositModal = ({
     spender: useDirectTransfer ? null : depositTarget,
   });
   const { raw: weiAmount, error } = depositAmount(amount, selectedToken?.decimals, funds.balance);
-  const canDeposit = !!weiAmount && !!treasury && isReady && !isLoading;
+  const canDeposit = !!depositTarget && !!weiAmount && !!treasury && isReady && !isLoading;
+
+  const goBack = () => {
+    if (submitting.current || step !== 'form') return;
+    setAmount('');
+    setSelectedToken(null);
+    setDestination(null);
+  };
 
   const handleTokenChange = (e) => {
     setSelectedToken(tokens.find(t => t.address === e.target.value) || null);
@@ -156,9 +169,41 @@ const DepositModal = ({
   };
 
   return (
-    <TreasuryDialog isOpen={isOpen} onClose={onClose} busy={isLoading} autoClose={step === 'success'} title={useDirectTransfer ? 'Fund task rewards' : 'Deposit to treasury'}>
+    <TreasuryDialog isOpen={isOpen} onClose={onClose} busy={isLoading} autoClose={step === 'success'} title={selected ? `Deposit to ${selected.title}` : 'Where should the money go?'}>
       <ModalBody py={6}>
-        {step === 'success' ? (
+        {!selected ? (
+          <VStack spacing={3} align="stretch">
+            {choices.map(({ id, title, description, icon: Icon }, index) => (
+              <Button
+                key={id}
+                type="button"
+                autoFocus={index === 0}
+                onClick={() => setDestination(id)}
+                variant="outline"
+                h="auto"
+                p={4}
+                gap={3}
+                textAlign="left"
+                whiteSpace="normal"
+                borderRadius="xl"
+                borderColor="whiteAlpha.300"
+                bg="whiteAlpha.50"
+                _hover={{ bg: 'whiteAlpha.100', borderColor: 'purple.300' }}
+              >
+                <Box as="span" p={2} bg="purple.900" color="purple.100" borderRadius="lg">
+                  <Icon size={22} aria-hidden />
+                </Box>
+                <Box as="span" flex="1">
+                  {title}
+                  <Text as="span" display="block" mt={1} color="gray.300" fontSize="sm" fontWeight="normal" lineHeight="short">
+                    {description}
+                  </Text>
+                </Box>
+                <FiChevronRight aria-hidden />
+              </Button>
+            ))}
+          </VStack>
+        ) : step === 'success' ? (
           <VStack role="status" spacing={4} py={8}>
             <Box
               w="64px"
@@ -226,6 +271,7 @@ const DepositModal = ({
                 Asset
               </Text>
               <Select
+                autoFocus
                 id="deposit-asset"
                 placeholder="Select asset"
                 value={selectedToken?.address || ''}
@@ -290,17 +336,17 @@ const DepositModal = ({
 
       {step === 'form' && (
         <ModalFooter borderTop="1px solid" borderColor="whiteAlpha.200" gap={2} px={{ base: 4, sm: 6 }} flexWrap="wrap">
+          {selected && (
+            <Button variant="ghost" color="gray.200" mr="auto" onClick={goBack}>Back</Button>
+          )}
           <Button variant="ghost" color="gray.200" onClick={onClose} isDisabled={isLoading}>
             Cancel
           </Button>
-          <Button
-            colorScheme="purple"
-            onClick={handleDeposit}
-            isDisabled={!canDeposit}
-            isLoading={isLoading}
-          >
-            Deposit
-          </Button>
+          {selected && (
+            <Button colorScheme="purple" onClick={handleDeposit} isDisabled={!canDeposit} isLoading={isLoading}>
+              Deposit
+            </Button>
+          )}
         </ModalFooter>
       )}
     </TreasuryDialog>

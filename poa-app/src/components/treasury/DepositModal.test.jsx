@@ -27,7 +27,8 @@ let host;
 const close = vi.fn();
 const props = { isOpen: true, onClose: close, executeWithNotification: send => send() };
 const render = overrides => host.render(<DepositModal {...props} orgChainId={NETWORKS.gnosis.chainId}
-  paymentManagerAddress="treasury" {...overrides} />);
+  paymentManagerAddress="treasury" taskManagerAddress="tasks" {...overrides} />);
+const choice = title => host.nodes().find(node => node.tagName === 'BUTTON' && node.textContent.startsWith(title));
 const input = () => host.nodes().find(node => node.tagName === 'INPUT');
 const select = asset => host.change(host.nodes().find(node => node.tagName === 'SELECT'), asset);
 const disabled = () => host.props(host.button('Deposit')).disabled;
@@ -47,6 +48,7 @@ afterEach(async () => {
 it('does not misreport a failed read as zero, retries, and approves exactly the displayed amount', async () => {
   state.client.readContract.mockRejectedValueOnce(new Error('offline'));
   await render();
+  await host.click(choice('Treasury funds'));
   expect(state.client.readContract).not.toHaveBeenCalled();
   await select('b');
   await host.change(input(), '1');
@@ -70,7 +72,8 @@ it('does not misreport a failed read as zero, retries, and approves exactly the 
 it('ignores a late response to a different asset and skips approval for direct task funding', async () => {
   let finish;
   state.client.readContract.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  await render({ targetAddress: 'tasks', useDirectTransfer: true });
+  await render();
+  await host.click(choice('Task rewards'));
   await select('b');
   await select('a');
   await act(async () => finish(0n));
@@ -102,6 +105,7 @@ it('starts only one approval and stops before sending if the destination changes
   let approve;
   state.treasury.approveToken.mockImplementation(() => new Promise(resolve => { approve = resolve; }));
   await render({ key: 'first' });
+  await host.click(choice('Treasury funds'));
   await select('b');
   await host.change(input(), '1');
   const submit = host.props(host.button('Deposit')).onClick;
@@ -117,6 +121,39 @@ it('starts only one approval and stops before sending if the destination changes
     await pending;
   });
   expect(state.treasury.depositERC20).not.toHaveBeenCalled();
+  expect(input()).toBeUndefined();
+  await host.click(choice('Treasury funds'));
   expect(host.props(input()).value).toBe('');
   expect(disabled()).toBe(true);
+});
+
+it('requires an explicit choice, resets the form on Back and uses the new destination', async () => {
+  await render();
+  expect(host.container.textContent).toContain('Where should the money go?');
+  expect(input()).toBeUndefined();
+  await host.click(choice('Treasury funds'));
+  await select('b');
+  await host.change(input(), '1');
+  await host.click(host.button('Back'));
+  await host.click(choice('Task rewards'));
+  expect(host.container.textContent).toContain('Deposit to Task rewards');
+  expect(host.container.textContent).toContain('your own funds');
+  expect(host.props(input()).value).toBe('');
+  expect(host.props(host.nodes().find(node => node.tagName === 'SELECT')).value).toBe('');
+  expect(disabled()).toBe(true);
+  await select('b');
+  await host.change(input(), '1');
+  await host.click(host.button('Deposit'));
+  expect(state.treasury.transferERC20).toHaveBeenCalledWith('b', 'tasks', '1000000');
+  expect(state.treasury.depositERC20).not.toHaveBeenCalled();
+  expect(state.treasury.approveToken).not.toHaveBeenCalled();
+});
+
+it('offers only available destinations without choosing for the member', async () => {
+  await render({ paymentManagerAddress: null });
+  expect(choice('Treasury funds')).toBeUndefined();
+  expect(choice('Task rewards')).toBeTruthy();
+  expect(input()).toBeUndefined();
+  await host.click(host.button('Cancel'));
+  expect(close).toHaveBeenCalledOnce();
 });

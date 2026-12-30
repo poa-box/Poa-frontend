@@ -30,7 +30,7 @@ const props = () => ({ isOpen: true, onClose: vi.fn(), paymentManagerAddress: f.
 const render = extra => host.render(<CreateDistributionModal {...props()} {...extra} />);
 async function fill() {
   await host.change(host.nodes().find(node => node.tagName === 'SELECT'), TOKEN);
-  await act(async () => { await vi.waitFor(() => expect(host.container.textContent).toContain('Treasury: 0.001')); });
+  await act(async () => { await vi.waitFor(() => expect(host.container.textContent).toContain('Deposits account: 0.001')); });
   await host.change(host.nodes().find(node => node.tagName === 'INPUT'), '0.00001');
 }
 beforeEach(() => {
@@ -126,8 +126,8 @@ describe('mounted funded treasury and distribution preparation', () => {
     await act(async () => { await vi.waitFor(() => expect(host.button('Create Proposal').disabled).toBe(false)); });
     f.client.readContract.mockRejectedValue(new Error('Mock balance outage'));
     await host.click(host.button('Create Proposal'));
-    expect(host.container.textContent).toContain('Treasury: Unavailable');
-    expect(host.container.textContent).not.toContain('Treasury: 0 TESTASSET');
+    expect(host.container.textContent).toContain('Deposits account: Unavailable');
+    expect(host.container.textContent).not.toContain('Deposits account: 0 TESTASSET');
     expect(host.button('Create Proposal').disabled).toBe(true);
   });
 

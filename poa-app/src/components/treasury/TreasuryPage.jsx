@@ -1,8 +1,7 @@
-import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
+import React, { useMemo, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useTour } from '@/features/tour';
 import { Center, useDisclosure, usePrefersReducedMotion } from '@chakra-ui/react';
-import { FiPlus } from 'react-icons/fi';
 import styles from '@/components/treasury/Treasury.module.css';
 import CommunityLoadingState from "@/components/shared/CommunityLoadingState";
 import { useRouter } from 'next/router';
@@ -18,10 +17,10 @@ import { useRefreshSubscription, RefreshEvent } from '@/context/RefreshContext';
 import Navbar from '@/templateComponents/studentOrgDAO/NavBar';
 import { FETCH_INFRASTRUCTURE_ADDRESSES } from '@/util/queries';
 import { useTreasuryReadQueries } from '@/hooks/useTreasuryReadQueries';
-import { getBountyTokenOptions, getTokenByAddress, hasBounty } from '@/util/tokens';
+import { getBountyTokenOptions, hasBounty } from '@/util/tokens';
 import { committedBountiesByToken, bountyShortfall } from '@/util/bountyFunding';
 import { formatTokenAmount } from '@/util/formatToken';
-import { createPublicClientForChain } from '@/services/web3/utils/publicChainClient';
+import { useTreasuryBalances } from '@/hooks/useTreasuryBalances';
 import TreasuryHeader from '@/components/treasury/TreasuryHeader';
 import TokenBalancesGrid from '@/components/treasury/TokenBalancesGrid';
 import CurrentDistributions from '@/components/treasury/CurrentDistributions';
@@ -38,16 +37,6 @@ const ParticipationTokenModal = dynamic(() => import('@/components/treasury/Part
 const DepositModal = dynamic(() => import('@/components/treasury/DepositModal'));
 const CreateDistributionModal = dynamic(() => import('@/components/treasury/CreateDistributionModal'));
 const GasPoolDepositModal = dynamic(() => import('@/components/treasury/GasPoolDepositModal'));
-
-const BALANCE_OF_ABI = [
-  {
-    type: 'function',
-    name: 'balanceOf',
-    inputs: [{ name: 'account', type: 'address' }],
-    outputs: [{ name: '', type: 'uint256' }],
-    stateMutability: 'view',
-  },
-];
 
 const TreasuryPage = () => {
   const router = useRouter();
@@ -87,7 +76,6 @@ const TreasuryPage = () => {
   const depositScope = notificationIdentity({ auth, po });
   const { isOpen: isPTModalOpen, onOpen: onPTModalOpen, onClose: onPTModalClose } = useDisclosure();
   const { isOpen: isDepositOpen, onOpen: onDepositOpen, onClose: onDepositClose } = useDisclosure();
-  const { isOpen: isBountyDepositOpen, onOpen: onBountyDepositOpen, onClose: onBountyDepositClose } = useDisclosure();
   const { isOpen: isCreateDistOpen, onOpen: onCreateDistOpen, onClose: onCreateDistClose } = useDisclosure();
   const { isOpen: isGasPoolDepositOpen, onOpen: onGasPoolDepositOpen, onClose: onGasPoolDepositClose } = useDisclosure();
 
@@ -152,11 +140,6 @@ const TreasuryPage = () => {
     section.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'instant' : 'smooth', block: 'start' });
   };
 
-  // ERC20 treasury balance fetching
-  const [rawErc20Balances, setErc20Balances] = useState([]);
-  const [rawBountyPoolBalances, setBountyPoolBalances] = useState([]);
-  const [balancesLoading, setBalancesLoading] = useState(false);
-  const [resolvedBalanceScope, setResolvedBalanceScope] = useState(null);
   // Tasks without a monetary reward carry a zero address. Only new, funded
   // assets should change the read plan when the full task history arrives.
   const extraPoolAssets = useMemo(() => {
@@ -165,12 +148,8 @@ const TreasuryPage = () => {
     return [...new Set(promised.filter(row => hasBounty(row.bountyToken, row.bountyPayout))
       .map(row => row.bountyToken.toLowerCase()).filter(address => !configured.includes(address)))].sort().join(',');
   }, [orgChainId, treasury.poolAssetRows]);
-  const balanceScope = [orgId, subgraphUrl, orgChainId, paymentManager?.id, taskManagerAddress, extraPoolAssets].join(':');
-  const balanceScopeRef = useRef(balanceScope);
-  balanceScopeRef.current = balanceScope;
-  const balanceGeneration = useRef(0);
-  const erc20Balances = useMemo(() => resolvedBalanceScope === balanceScope ? rawErc20Balances : [], [resolvedBalanceScope, balanceScope, rawErc20Balances]);
-  const bountyPoolBalances = useMemo(() => resolvedBalanceScope === balanceScope ? rawBountyPoolBalances : [], [resolvedBalanceScope, balanceScope, rawBountyPoolBalances]);
+  const { balances, pool: bountyPoolBalances, loading: ledgerLoading, unavailable, refetch: retryBalances } =
+    useTreasuryBalances({ includePool: true, extraPoolAssets });
 
   // What live tasks promise in bounties, per token — completeTask pays these
   // straight from the TaskManager's balance, so the ledger must show that pot.
@@ -182,56 +161,12 @@ const TreasuryPage = () => {
 
   // Non-stable holdings are disclosed but excluded from the dollar estimate.
   const otherHoldings = useMemo(
-    () => erc20Balances
+    () => balances
       .filter(t => !t.isStable)
       .map(t => ({ symbol: t.symbol, amount: formatTokenAmount(t.balance || '0', t.decimals, 4) }))
       .filter(t => parseFloat(t.amount) > 0),
-    [erc20Balances]
+    [balances]
   );
-
-  const fetchErc20Balances = useCallback(async () => {
-    const request = ++balanceGeneration.current;
-    const current = () => balanceScopeRef.current === balanceScope && balanceGeneration.current === request;
-    if (!paymentManager?.id || !orgChainId) return;
-
-    const tokens = getBountyTokenOptions(orgChainId);
-
-    const poolTokens = extraPoolAssets ? [...tokens, ...extraPoolAssets.split(',').map(getTokenByAddress)] : tokens;
-    const client = createPublicClientForChain(orgChainId);
-    setBalancesLoading(true);
-    try {
-      // All holdings and the personal estimate refer to the same block.
-      const blockNumber = await client?.getBlockNumber();
-      if (!current()) return;
-      if (blockNumber == null) throw new Error('No balance snapshot available');
-      const readAll = (list, holder) => Promise.all(list.map(async token => {
-        try {
-          const balance = await client.readContract({
-            address: token.address, abi: BALANCE_OF_ABI, functionName: 'balanceOf', args: [holder], blockNumber,
-          });
-          return { ...token, balance: balance.toString() };
-        } catch {
-          return { ...token, balance: null };
-        }
-      }));
-      const [balances, poolBalances] = await Promise.all([
-        readAll(tokens, paymentManager.id),
-        taskManagerAddress ? readAll(poolTokens, taskManagerAddress) : [],
-      ]);
-      if (!current()) return;
-      setErc20Balances(balances);
-      setBountyPoolBalances(poolBalances);
-    } catch {
-      if (!current()) return;
-      setErc20Balances(tokens.map(token => ({ ...token, balance: null })));
-      setBountyPoolBalances(taskManagerAddress ? poolTokens.map(token => ({ ...token, balance: null })) : []);
-    } finally {
-      if (current()) {
-        setResolvedBalanceScope(balanceScope);
-        setBalancesLoading(false);
-      }
-    }
-  }, [paymentManager?.id, orgChainId, taskManagerAddress, extraPoolAssets, balanceScope]);
 
   // Task-reward pool rows for the ledger: pool balance beside what live tasks
   // promise, so an underfunded pot is visible before a completion reverts.
@@ -247,34 +182,22 @@ const TreasuryPage = () => {
     [bountyPoolBalances, committedBounties]
   );
 
-  // Fetch balances on initial load
-  useEffect(() => {
-    const sequence = balanceGeneration;
-    fetchErc20Balances();
-    return () => { sequence.current++; };
-  }, [fetchErc20Balances]);
-
   // Refetch immediately — executeWithNotification already waited for the
   // subgraph to index the transaction block before emitting these events.
   // Apollo publishes refresh failures on the observed query. A failed
   // background read must not turn a confirmed deposit into a rejected action.
   const refreshLedger = useCallback(() => refetch().catch(() => {}), [refetch]);
-  useRefreshSubscription(RefreshEvent.TREASURY_DEPOSITED, () => {
-    refreshLedger();
-    fetchErc20Balances();
-  }, [refreshLedger, fetchErc20Balances]);
+  useRefreshSubscription(RefreshEvent.TREASURY_DEPOSITED, refreshLedger, [refreshLedger]);
 
   useRefreshSubscription(RefreshEvent.GAS_POOL_DEPOSITED, () => {
     refetchGasPool().catch(() => {});
   }, [refetchGasPool]);
 
-  const ledgerLoading = !!paymentManager?.id && !!orgChainId && (balancesLoading || resolvedBalanceScope !== balanceScope);
   const activityLoading = treasury.factsLoading || gasPoolLoading;
   const activityUnavailable = !!(treasury.error || treasury.factsError || gasPool.error)
     || !paymentManager || treasury.financialFacts?.payments?.coverage?.status !== 'complete'
     || treasury.financialFacts?.distributions?.coverage?.status !== 'complete';
   const activityCount = payments.length + distributions.length + gasDepositEvents.length + gasUsageEvents.length;
-  const fundRewards = taskManagerAddress ? onBountyDepositOpen : undefined;
 
   if (orgGate) return orgGate;
   return (
@@ -291,28 +214,24 @@ const TreasuryPage = () => {
             activeDistributionCount={openDistributionCount}
             isAdmin={canCreateProposal}
             onCreateDistribution={onCreateDistOpen}
-            onDeposit={paymentManager?.id ? onDepositOpen : undefined}
+            onDeposit={paymentManager?.id || taskManagerAddress ? onDepositOpen : undefined}
             onClaimScroll={() => scrollTo(payoutsRef)}
             otherHoldings={otherHoldings}
-            ledgerBalances={erc20Balances}
+            ledgerBalances={balances}
+            ledgerPool={bountyPoolBalances}
             ledgerLoading={ledgerLoading}
-            onRetry={paymentManager?.id ? fetchErc20Balances : refreshLedger}
+            onRetry={unavailable ? refreshLedger : retryBalances}
           />
           <div className={styles.columns}>
             <section>
-              <SectionHeader mb={0} after={fundRewards && (
-                <button type="button" onClick={fundRewards} className={styles.link}>
-                  <FiPlus aria-hidden /> Fund task rewards
-                </button>
-              )}>What we hold</SectionHeader>
+              <SectionHeader mb={0}>What we hold</SectionHeader>
               <TokenBalancesGrid
                 totalSupply={totalSupply}
                 onPTClick={onPTModalOpen}
                 isLoading={ledgerLoading}
-                isUnavailable={!paymentManager?.id}
-                erc20Balances={erc20Balances}
+                isUnavailable={unavailable}
+                balances={balances}
                 bountyPool={bountyPool}
-                onFundBounties={fundRewards}
               />
             </section>
             <section className={styles.payouts} ref={payoutsRef} tabIndex={-1} aria-label="Payouts">
@@ -336,6 +255,7 @@ const TreasuryPage = () => {
             </section>
             <section>
               <SectionHeader>Money in &amp; out</SectionHeader>
+              <p className={styles.empty}>Direct transfers are included in balances but don’t appear in deposit history.</p>
               <HistoricalOverview
                 financialFacts={treasury.financialFacts}
                 distributions={distributions}
@@ -379,30 +299,15 @@ const TreasuryPage = () => {
         tokenAddress={participationTokenAddress}
       />}
 
-      {/* Deposit Modal (Treasury) */}
-      {isDepositOpen && paymentManager?.id && <DepositModal
-        key={`${depositScope}:${paymentManager.id}`}
+      {isDepositOpen && (paymentManager?.id || taskManagerAddress) && <DepositModal
+        key={JSON.stringify([depositScope, paymentManager?.id, taskManagerAddress])}
         executeWithNotification={executeWithNotification}
         isOpen={isDepositOpen}
         onClose={onDepositClose}
         paymentManagerAddress={paymentManager?.id}
+        taskManagerAddress={taskManagerAddress}
         orgChainId={orgChainId}
       />}
-
-      {/* Deposit Modal (Task Bounties) */}
-      {isBountyDepositOpen && taskManagerAddress && (
-        <DepositModal
-          key={`${depositScope}:${taskManagerAddress}`}
-          executeWithNotification={executeWithNotification}
-          isOpen={isBountyDepositOpen}
-          onClose={onBountyDepositClose}
-          paymentManagerAddress={paymentManager?.id}
-          orgChainId={orgChainId}
-          targetAddress={taskManagerAddress}
-          targetLabel="the task-reward pool"
-          useDirectTransfer
-        />
-      )}
 
       {/* Create Distribution Proposal Modal */}
       {isCreateDistOpen && <CreateDistributionModal
