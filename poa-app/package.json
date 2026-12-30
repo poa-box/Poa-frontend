@@ -30,7 +30,7 @@
     "@ethersproject/bytes": "^5.8.0",
     "@ethersproject/keccak256": "^5.8.0",
     "@ethersproject/strings": "^5.8.0",
-    "@helia/block-brokers": "5.2.3",
+    "@helia/block-brokers": "file:vendor/helia-block-brokers-5.2.3-poa-v3.tgz",
     "@helia/routers": "5.1.1",
     "@helia/utils": "2.5.2",
     "@helia/verified-fetch": "7.2.7",
