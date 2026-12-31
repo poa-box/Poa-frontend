@@ -2,14 +2,15 @@
  * paymasterData.js
  * Encode paymaster-specific data for PaymasterHub.
  *
- * PaymasterHub paymasterAndData format (from _decodePaymasterData):
- *   paymaster(20) | version(1) | orgId(32) | subjectType(1) | subjectId(32) | ruleId(4) | mailboxCommit(8)
- *   Total = 98 bytes
+ * Base payload (after the v0.7 paymaster address and two uint128 gas limits):
+ *   version(1) | orgId(32) | subjectType(1) | subjectId(32) | ruleId(4) | mailboxCommit(8)
+ *   Total = 78 bytes. v24 automatic spending opts in with an extra 8 bytes.
  *
  * The paymaster address (first 20 bytes) is handled by the UserOp builder.
- * This module encodes the remaining 78 bytes (version through mailboxCommit).
+ * The UserOp builder also handles the two gas limits.
  */
 
+import { concatHex, sliceHex, toHex } from 'viem';
 import { encodeSponsorshipPayload, SUBJECT_TYPE, ZERO_SUBJECT } from '@poa-box/core/sponsorship/codec';
 
 export const SubjectType = SUBJECT_TYPE;
@@ -74,6 +75,19 @@ export function encodeOrgDeployPaymasterData() {
     subjectId: ZERO_SUBJECT,
     orgId: ZERO_SUBJECT,
   });
+}
+
+/** Bind v24 automatic coverage to a narrow path and one signed UTC day.
+ * Legacy payloads, including profile changes, retain their approval requirement.
+ */
+export function encodeAutomaticPaymasterData(subjectType, day) {
+  if (!Number.isInteger(day) || day <= 0 || day > 0xffffffff) throw new Error('Invalid coverage day');
+  let base;
+  if (subjectType === SubjectType.ONBOARDING) base = encodeSolidarityOnboardingPaymasterData();
+  else if (subjectType === SubjectType.ORG_DEPLOY) base = encodeOrgDeployPaymasterData();
+  else throw new Error('Unsupported coverage type');
+  // Version 2 is disjoint from all legacy shared-spend approvals.
+  return concatHex(['0x02', sliceHex(base, 1), '0x504f4134', toHex(day, { size: 4 })]);
 }
 
 /**

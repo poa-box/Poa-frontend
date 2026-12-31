@@ -19,8 +19,9 @@ import { UniversalAccountRegistryAbi as UniversalAccountRegistryABI } from '@poa
 import { requireValidUsername } from '@/services/web3/utils/validation';
 import { createPasskeyCredential } from '@/services/web3/passkey/passkeyCreate';
 import { signUserOpWithPasskey, signRegistrationChallenge } from '@/services/web3/passkey/passkeySign';
-import { buildUserOp, getUserOpHash } from '@/services/web3/passkey/userOpBuilder';
-import { encodeOnboardingPaymasterData, encodeSolidarityOnboardingPaymasterData } from '@/services/web3/passkey/paymasterData';
+import { buildSolidarityRegistrationOp, buildUserOp, checkRegistrationFees, getUserOpHash } from '@/services/web3/passkey/userOpBuilder';
+import { encodeOnboardingPaymasterData } from '@/services/web3/passkey/paymasterData';
+import { getRegistrationTerms, checkRegistrationCoverage, recheckSignedRegistration } from '@/services/web3/passkey/automaticSponsorship';
 import { ENTRY_POINT_ADDRESS } from '@/config/passkey';
 import { NETWORKS, DEFAULT_NETWORK } from '@/config/networks';
 
@@ -42,6 +43,7 @@ export const OnboardingStep = {
   CREATING_CREDENTIAL: 'creating_credential',
   COMPUTING_ADDRESS: 'computing_address',
   BUILDING_TRANSACTION: 'building_transaction',
+  CHECKING_COVERAGE: 'checking_coverage',
   SIGNING_REGISTRATION: 'signing_registration',
   SIGNING: 'signing',
   SUBMITTING: 'submitting',
@@ -58,6 +60,7 @@ export const STEP_MESSAGES = {
   [OnboardingStep.CREATING_CREDENTIAL]: 'Creating your passkey...',
   [OnboardingStep.COMPUTING_ADDRESS]: 'Computing your account address...',
   [OnboardingStep.BUILDING_TRANSACTION]: 'Preparing your account...',
+  [OnboardingStep.CHECKING_COVERAGE]: 'Checking coverage for your account…',
   [OnboardingStep.SIGNING_REGISTRATION]: 'Sign with your passkey to register your username...',
   [OnboardingStep.SIGNING]: 'Sign with your passkey to confirm...',
   [OnboardingStep.SUBMITTING]: 'Submitting to the network...',
@@ -254,6 +257,15 @@ export class PasskeyOnboardingService {
       onStep(OnboardingStep.CHECKING_USERNAME);
       const pending = await this._prepareUsername(username);
       this.scopeGuard();
+      const sponsoredSignup = this.mode === 'solidarity';
+      let signupTerms;
+      if (sponsoredSignup) {
+        onStep(OnboardingStep.CHECKING_COVERAGE);
+        const { maxFeePerGas } = await checkRegistrationFees(this.bundlerClient);
+        this.scopeGuard();
+        signupTerms = await getRegistrationTerms(this, maxFeePerGas);
+        this.scopeGuard();
+      }
       // Step 1: Create passkey credential (biometric prompt #1)
       onStep(OnboardingStep.CREATING_CREDENTIAL);
       if (pending && (pending.username !== username || pending.credentialChainId !== this.chainId
@@ -293,8 +305,8 @@ export class PasskeyOnboardingService {
           let callData;
           let paymasterData;
 
-          if (this.mode === 'solidarity') {
-            // Solidarity mode: deploy + register username (contract whitelists registerAccount)
+          if (sponsoredSignup) {
+            // Automatic coverage requires account deployment and username registration together.
             const registerCallData = encodeIntent(buildRegisterAccount({
               registryAddress: this.registryAddress, username,
             })).data;
@@ -303,7 +315,7 @@ export class PasskeyOnboardingService {
               functionName: 'execute',
               args: [this.registryAddress, 0n, registerCallData],
             });
-            paymasterData = encodeSolidarityOnboardingPaymasterData();
+            paymasterData = signupTerms.paymasterData;
           } else {
             // Org mode: registerAndQuickJoinWithPasskey
             // The paymaster sponsors the UserOp against this hat's shared org budget, so a
@@ -323,15 +335,19 @@ export class PasskeyOnboardingService {
             });
           }
 
-          const userOp = await buildUserOp({
+          const build = sponsoredSignup ? buildSolidarityRegistrationOp : buildUserOp;
+          const userOp = await build({
             sender: accountAddress,
             callData,
             bundlerClient: this.bundlerClient,
             publicClient: this.publicClient,
             initCode,
-            paymasterAddress: this.paymasterAddress,
+            paymasterAddress: sponsoredSignup ? signupTerms.paymasterAddress : this.paymasterAddress,
             paymasterData,
           });
+
+          const coverage = { userOp, publicClient: this.publicClient, chainId: this.chainId, guard: this.scopeGuard };
+          if (sponsoredSignup) await checkRegistrationCoverage(coverage);
 
           // Step 4: Sign UserOp hash with passkey (biometric prompt #3 for org, #2 for solidarity)
           onStep(OnboardingStep.SIGNING);
@@ -343,6 +359,8 @@ export class PasskeyOnboardingService {
           prepareForSigning(userOp);
           const signature = await signUserOpWithPasskey(userOpHash, rawCredentialId);
           userOp.signature = signature;
+          // A passkey prompt can cross midnight or outlast the daily allowance.
+          if (sponsoredSignup) await recheckSignedRegistration({ ...coverage, userOpHash });
 
           onStep(OnboardingStep.SUBMITTING);
           return userOp;

@@ -9,7 +9,9 @@ vi.mock('@chakra-ui/react', async () => {
 });
 vi.mock('ethers', async original => {
   const actual = await original();
-  class ReadProvider { constructor(url, network) { this.url = url; this.network = network; fixture.providerCalls.push(this); } }
+  class ReadProvider {
+    async call() { return '0x6427d1a0'; }
+    constructor(url, network) { this.url = url; this.network = network; fixture.providerCalls.push(this); } }
   return { ...actual, ethers: { ...actual.ethers, providers: { ...actual.ethers.providers, JsonRpcProvider: ReadProvider } } };
 });
 vi.mock('@/context/WalletContext', () => ({ useAccount: () => ({ address: `0x${'11'.repeat(20)}`, status: 'connected', chainId: 42161 }),
@@ -33,11 +35,11 @@ vi.mock('@/features/deployer', () => ({ DeployerProvider: ({ children }) => chil
   mapStateToAccessV2DeploymentParams: (...args) => fixture.map(...args),
   validateAccessV2Representability: () => ({ isValid: true }), ORG_DEPLOYER_SCHEMA: { ACCESS_V2: 'v2' },
   detectOrgDeployerSchema: async () => ({ schema: 'v2', version: '2.0.0' }), assertDeployedOrgDeployerSchema: vi.fn(),
-  getPaymasterFundingValue: vi.fn(), decodeOrgDeploymentResult: vi.fn(), getOrgDeployerInterface: vi.fn(), encodeOrgDeploymentCalldata: vi.fn(),
+  getPaymasterFundingValue: vi.fn(), decodeOrgDeploymentResult: () => { throw new Error('Revert data'); }, getOrgDeployerInterface: vi.fn(), encodeOrgDeploymentCalldata: vi.fn(),
 }));
 vi.mock('@/features/deployer/utils/usernameResolver', () => ({ resolveRoleUsernames: async roles => roles }));
 vi.mock('@/features/deployer/utils/orgMetadata', () => ({ buildOrgMetadata: () => ({}), serializeOrgMetadata: () => '{}' }));
-vi.mock('@/config/networks', () => ({ DEFAULT_DEPLOY_CHAIN_ID: 100, getSubgraphUrl: id => `https://chain-${id}.invalid`, getNetworkByChainId: id => ({ name: 'Gnosis', rpcUrl: `https://rpc-${id}.invalid` }) }));
+vi.mock('@/config/networks', () => ({ NETWORKS: { gnosis: { chainId: 100 } }, DEFAULT_DEPLOY_CHAIN_ID: 100, getSubgraphUrl: id => `https://chain-${id}.invalid`, getNetworkByChainId: id => ({ name: 'Gnosis', rpcUrl: `https://rpc-${id}.invalid` }) }));
 vi.mock('@/services/web3/passkey/passkeySign', () => ({ signUserOpWithPasskey: vi.fn() }));
 vi.mock('@/services/web3/passkey/userOpBuilder', () => ({ buildUserOp: vi.fn(), getUserOpHash: vi.fn() }));
 vi.mock('../../../scripts/newDeployment', () => ({ deployWithCalldata: vi.fn() }));
@@ -71,6 +73,13 @@ describe('actual deployment registration preparation callback', () => {
     expect(retry.readProvider).toBe(first.readProvider);
     expect(retry.readProvider).toMatchObject({ url: 'https://rpc-100.invalid', network: { chainId: 100, name: 'Gnosis' } });
     expect(fixture.map.mock.calls.at(-1)[2].regSignatureData).toEqual({ regDeadline: 2000000000n, regNonce: 7n, regSignature: '0x1234' });
+  });
+  it('explains a voting configuration that cannot pass a proposal before any payment choice', async () => {
+    fixture.map.mockReset().mockReturnValue({ roles: [] });
+    renderToStaticMarkup(<CreatePage />);
+    const preparation = fixture.start({ deployerUsername: 'founder' }).catch(error => error);
+    await vi.runAllTimersAsync();
+    expect((await preparation).message).toMatch(/founding members.*Hybrid Proposal Threshold.*Nothing was sent/);
   });
   it('does not retry an explicitly rejected signature', async () => {
     fixture.sign.mockReset().mockRejectedValue(Object.assign(new Error('Rejected'), { code: 'ACTION_REJECTED' }));

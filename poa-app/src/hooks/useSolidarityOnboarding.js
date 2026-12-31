@@ -1,18 +1,9 @@
-/**
- * useSolidarityOnboarding
- * React hook for solidarity-funded passkey account creation (no org context needed).
- * Used on the homepage where there is no POContext available.
- *
- * Targets GNOSIS chain where the solidarity fund is active and onboarding is enabled.
- * Arbitrum does not have onboarding enabled, so all solidarity-funded operations go through Gnosis.
- */
-
+/** Account-only passkey registration through PaymasterHub on Gnosis. */
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useEnrollmentScope, enrollmentInitiator } from '@/hooks/useEnrollmentScope';
 import { useEnrollmentRecovery } from '@/hooks/useEnrollmentRecovery';
 import { removePendingCredential } from '@/services/web3/passkey/passkeyStorage';
-import { print } from 'graphql';
-import { ENROLLMENT_INFRASTRUCTURE } from '@/services/web3/domain/enrollmentQueries';
+import { getRegistrationTerms, registrationNetwork } from '@/services/web3/passkey/automaticSponsorship';
 import { useAuth } from '@/context/authState';
 import {
   createPasskeyOnboardingService,
@@ -20,12 +11,13 @@ import {
   STEP_MESSAGES,
 } from '@/services/web3/domain/PasskeyOnboardingService';
 import { createChainClients } from '@/services/web3/utils/chainClients';
-import { DEFAULT_DEPLOY_CHAIN_ID, getSubgraphUrl } from '@/config/networks';
 
-// Gnosis chain — solidarity fund is active here, not on Arbitrum
-const SOLIDARITY_CHAIN_ID = DEFAULT_DEPLOY_CHAIN_ID;
+const { chainId: SOLIDARITY_CHAIN_ID, registryAddress, factoryAddress, paymasterAddress } = registrationNetwork;
 
-export function useSolidarityOnboarding() {
+const source = Object.freeze({ chainId: SOLIDARITY_CHAIN_ID, registryAddress, factoryAddress,
+  orgId: null, targetAddress: registryAddress, flow: 'onboarding' });
+
+export function useSolidarityOnboarding(isOpen = true) {
   const auth = useAuth();
   const { activatePasskey } = auth;
 
@@ -35,67 +27,43 @@ export function useSolidarityOnboarding() {
   const [result, setResult] = useState(null);
   const [isOnboarding, setIsOnboarding] = useState(false);
 
-  // Infrastructure state (fetched from Gnosis subgraph)
-  const [paymasterAddress, setPaymasterAddress] = useState(null);
-  const [registryAddress, setRegistryAddress] = useState(null);
-  const [factoryAddress, setFactoryAddress] = useState(null);
-  const [isSolidarityFundActive, setIsSolidarityFundActive] = useState(false);
+  const [check, setCheck] = useState(0);
+  const [hasCoverage, setHasCoverage] = useState(false);
   const [solidarityLoading, setSolidarityLoading] = useState(true);
+  const refreshCoverage = useCallback(() => setCheck(value => value + 1), []);
 
   // Create Gnosis-specific clients for the UserOp
   const gnosisClients = useMemo(() => createChainClients(SOLIDARITY_CHAIN_ID), []);
   const publicClient = gnosisClients?.publicClient;
   const bundlerClient = gnosisClients?.bundlerClient;
 
-  // Fetch infrastructure from Gnosis subgraph via direct fetch (not Apollo)
+  // Global coverage depends on the daily policy as well as the shared balance.
+  // Check only when this dialog opens. Pending setup recovery remains available.
   useEffect(() => {
-    const subgraphUrl = getSubgraphUrl(SOLIDARITY_CHAIN_ID);
-    if (!subgraphUrl) return;
-
+    if (!isOpen) return;
     let alive = true;
-    async function fetchInfra() {
-      try {
-        const query = print(ENROLLMENT_INFRASTRUCTURE);
-        const res = await fetch(subgraphUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query }),
-        });
-        const json = await res.json();
-        if (!alive) return;
-        if (json.errors?.length) throw new Error('Account setup information is unavailable.');
-        const data = json?.data;
-
-        setPaymasterAddress(data?.poaManagerContracts?.[0]?.paymasterHubProxy || null);
-        setRegistryAddress(data?.universalAccountRegistries?.[0]?.id || null);
-        setFactoryAddress(data?.passkeyAccountFactories?.[0]?.id || null);
-
-        const balance = data?.paymasterHubContracts?.[0]?.solidarityBalance || '0';
-        setIsSolidarityFundActive(BigInt(balance) > 0n);
-      } catch (err) {
-        if (alive) setIsSolidarityFundActive(false);
-      } finally {
-        if (alive) setSolidarityLoading(false);
-      }
-    }
-
-    fetchInfra();
+    setSolidarityLoading(true);
+    setHasCoverage(false);
+    getRegistrationTerms({ ...registrationNetwork, publicClient, bundlerClient })
+      .then(() => { if (alive) setHasCoverage(true); })
+      .catch(() => { if (alive) setHasCoverage(false); })
+      .finally(() => { if (alive) setSolidarityLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [isOpen, publicClient, bundlerClient, check]);
 
   // Check if all required infrastructure is available
   const isReady = Boolean(
-    auth.isAuthHydrated !== false &&
+    isOpen && !solidarityLoading && auth.isAuthHydrated !== false &&
     publicClient &&
     bundlerClient &&
     factoryAddress &&
     paymasterAddress &&
     registryAddress &&
-    isSolidarityFundActive
+    hasCoverage
   );
 
-  const { guard, scope } = useEnrollmentScope(auth, [SOLIDARITY_CHAIN_ID, getSubgraphUrl(SOLIDARITY_CHAIN_ID), registryAddress, factoryAddress, paymasterAddress]);
-  const source = useMemo(() => ({ chainId: SOLIDARITY_CHAIN_ID, registryAddress, factoryAddress, orgId: null, targetAddress: registryAddress, flow: 'onboarding' }), [registryAddress, factoryAddress]);
+  const { guard, scope } = useEnrollmentScope(auth, [SOLIDARITY_CHAIN_ID, registryAddress, factoryAddress, paymasterAddress]);
+
   useEffect(() => {
     const completed = completedActivation.current;
     completedActivation.current = null;
@@ -104,8 +72,8 @@ export function useSolidarityOnboarding() {
       setIsOnboarding(false); return;
     }
     setStep(OnboardingStep.IDLE); setError(null); setResult(null); setIsOnboarding(false);
-  }, [scope, auth.accountAddress, auth.isPasskeyUser, source]);
-  const onConfirmed = useCallback(value => { guard(); completedActivation.current = { accountAddress: value.accountAddress, source: JSON.stringify(source) }; setResult(value); setStep(OnboardingStep.SUCCESS); }, [guard, source]);
+  }, [scope, auth.accountAddress, auth.isPasskeyUser]);
+  const onConfirmed = useCallback(value => { guard(); completedActivation.current = { accountAddress: value.accountAddress, source: JSON.stringify(source) }; setResult(value); setStep(OnboardingStep.SUCCESS); }, [guard]);
   const recovery = useEnrollmentRecovery({ auth, source, guard, onConfirmed });
 
   const stepMessage = STEP_MESSAGES[step] || '';
@@ -117,7 +85,7 @@ export function useSolidarityOnboarding() {
   const startOnboarding = useCallback(async (displayName) => {
     guard();
     if (!isReady) {
-      setError(new Error('Solidarity fund not available or infrastructure not loaded.'));
+      setError(new Error('We can’t cover account setup right now. Please try again later.'));
       return;
     }
 
@@ -172,7 +140,7 @@ export function useSolidarityOnboarding() {
     } finally {
       try { guard(); setIsOnboarding(false); } catch { /* New scope owns state. */ }
     }
-  }, [guard, auth, source, onConfirmed, isReady, publicClient, bundlerClient, factoryAddress, registryAddress, paymasterAddress, activatePasskey]);
+  }, [guard, auth, onConfirmed, isReady, publicClient, bundlerClient, activatePasskey]);
 
   /**
    * Reset the onboarding state (e.g., to retry).
@@ -193,8 +161,9 @@ export function useSolidarityOnboarding() {
     result,
     isOnboarding,
     isReady,
-    isSolidarityFundActive,
+    isSolidarityFundActive: hasCoverage,
     solidarityLoading,
+    refreshCoverage,
     ...recovery,
 
     // Actions

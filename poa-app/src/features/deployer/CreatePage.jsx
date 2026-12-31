@@ -27,7 +27,8 @@ import { useRouter } from "next/router";
 import { FETCH_INFRASTRUCTURE_ADDRESSES, FETCH_USERNAME_NEW } from "@/util/queries";
 import { ipfsCidToBytes32 } from "@/services/web3/utils/encoding";
 import { buildOrgMetadata, serializeOrgMetadata } from "@/features/deployer/utils/orgMetadata";
-import { encodePasskeyDeploymentCall, encodeDeploymentAccountInitCode } from "@/lib/deployment/passkeyCalls";
+import { useEnrollmentScope } from "@/hooks/useEnrollmentScope";
+import { preparePasskeyOrgDeployment } from "@/services/web3/domain/passkeyOrgDeployment";
 import { requireDeploymentModuleAddresses } from "@poa-box/core/deployment/policy";
 import { signRegistration, getSkipRegistrationDefaults } from "@/services/web3/utils/registrySigner";
 import { ethers } from 'ethers';
@@ -49,16 +50,7 @@ import {
 } from "@/features/deployer";
 import { resolveRoleUsernames } from "@/features/deployer/utils/usernameResolver";
 
-// Passkey deployment via ERC-4337 UserOp
-import { createPublicClient, http, defineChain } from "viem";
-import { createPimlicoClient } from "permissionless/clients/pimlico";
-import { PasskeyAccountFactoryAbi as PasskeyAccountFactoryABI } from "@poa-box/core/abis/PasskeyAccountFactory";
-import { UniversalAccountRegistryAbi as UniversalAccountRegistryABI } from "@poa-box/core/abis/UniversalAccountRegistry";
 import { DeploymentPreviewModal } from "@/features/deployer/components/DeploymentPreviewModal";
-import { buildUserOp, getUserOpHash } from "@/services/web3/passkey/userOpBuilder";
-import { signUserOpWithPasskey } from "@/services/web3/passkey/passkeySign";
-import { encodeOrgDeployPaymasterData } from "@/services/web3/passkey/paymasterData";
-import { getBundlerUrl, ENTRY_POINT_ADDRESS } from "@/config/passkey";
 import { DEFAULT_DEPLOY_CHAIN_ID, getNetworkByChainId, getSubgraphUrl } from "@/config/networks";
 import { FETCH_PASSKEY_FACTORY_ADDRESS } from "@/util/passkeyQueries";
 
@@ -87,6 +79,8 @@ const SIM_FRIENDLY_SELECTORS = {
   '0x70414907': 'a role requires vouches while also being "eligible by default" — turn off "Eligible by default" for that role', // DefaultEligibilityConflictsWithVouch()
   '0x4cd3e2eb': 'a permission points at a role that no longer exists — re-check the Permissions step', // UnregisteredRole(uint256)
   '0xc07a9fb9': 'too many roles are granted automatically on join (the limit is 20)', // TooManyHats()
+  // GovernanceFactory.InvalidElectorate(). New members may have no Shares yet.
+  '0x6427d1a0': 'the founding members cannot pass a proposal. In Governance, check who can propose and vote, the minimum voter count, and whether direct votes can reach the Hybrid Proposal Threshold before members earn Shares',
   '0xfea59956': 'the voting-power split does not add up to 100%', // InvalidSliceSum()
   '0x50d51d8b': 'too many voting classes are configured', // TooManyClasses()
   '0x1e565eaa': 'the voting classes are misconfigured', // InvalidClassCount()
@@ -168,7 +162,8 @@ async function simulateDeployCalldata({ rpcUrl, to, from, calldata, valueWei, or
 function DeployerPageContent() {
   const { address, status, chainId: connectedChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
-  const { passkeyState } = useAuth();
+  const auth = useAuth();
+  const { passkeyState } = auth;
   const signer = useEthersSigner();
   const wagmiConfig = useConfig();
 
@@ -255,6 +250,11 @@ function DeployerPageContent() {
       globalAccountRegistryProxy,
     };
   }, [infraData]);
+
+  const { guard: guardDeployment } = useEnrollmentScope(auth, [
+    deployChainId, deployChainFactoryAddress, infrastructureAddresses.orgDeployerAddress,
+    infrastructureAddresses.registryAddress, infrastructureAddresses.paymasterHubProxy, passkeyState?.accountAddress,
+  ]);
 
   // Modal states
   const [isExitModalOpen, setIsExitModalOpen] = useState(false);
@@ -585,10 +585,8 @@ function DeployerPageContent() {
       // Build the exact deployFullOrg calldata both send paths use, simulate it
       // read-only (no tx sent), then show the user the decoded config + predicted
       // module addresses. The real send only runs after they confirm.
-      // NOTE: this simulates the deployFullOrg call itself (including the selected
-      // schema's full tuple). For the passkey path it does NOT
-      // simulate the ERC-4337 wrapper (executeBatch/registerAccount/initCode/
-      // paymaster) — those are validated by the bundler at send time.
+      // This simulates the exact deployFullOrg call. For passkeys we also
+      // prepare the account call and its payment choice before the preview.
       const simDeployerAddress = isPasskeyDeployer
         ? passkeyState.accountAddress
         : await deploySigner.getAddress();
@@ -655,12 +653,19 @@ function DeployerPageContent() {
         return { success: false, cancelled: true };
       }
 
+      const passkeyPlan = isPasskeyDeployer ? await preparePasskeyOrgDeployment({
+        ...infrastructureAddresses, chainId: targetChainId, factoryAddress: deployChainFactoryAddress,
+        passkey: passkeyState, username: deployerUsername, calldata: deployCalldata,
+        funding: BigInt(paymasterFundingWei.toString()), guard: guardDeployment,
+      }) : null;
+
       // Show the preview modal and wait for the user's decision.
       const confirmed = await new Promise((resolve) => {
         deployResolverRef.current = resolve;
         setPreviewData({
           orgName: state.organization.name,
           isPasskey: isPasskeyDeployer,
+          payment: passkeyPlan?.payment,
           deployerAddress: simDeployerAddress,
           networkName: getNetworkByChainId(targetChainId)?.name || `Chain ${targetChainId}`,
           nativeSymbol: getNetworkByChainId(targetChainId)?.nativeCurrency?.symbol || '',
@@ -691,195 +696,7 @@ function DeployerPageContent() {
       });
 
       if (isPasskeyDeployer) {
-        // === PASSKEY DEPLOYMENT via ERC-4337 UserOp ===
-        // Reuse the exact calldata that was just simulated.
-        const calldata = deployCalldata;
-        const orgDeployerAddress = deployContractAddress;
-
-        const fundingBigInt = paymasterFundingWei.gt(0) ? BigInt(paymasterFundingWei.toString()) : 0n;
-
-        // Create chain-specific clients for deployment target.
-        // AuthContext clients are pinned to the home chain for login/reconnect flows.
-        const targetNetwork = getNetworkByChainId(targetChainId);
-        const targetChain = defineChain({
-          id: targetNetwork.chainId,
-          name: targetNetwork.name,
-          nativeCurrency: targetNetwork.nativeCurrency,
-          rpcUrls: { default: { http: [targetNetwork.rpcUrl] } },
-          blockExplorers: { default: { name: 'Explorer', url: targetNetwork.blockExplorer } },
-        });
-        const deployPublicClient = createPublicClient({
-          chain: targetChain,
-          transport: http(targetNetwork.rpcUrl),
-        });
-        const deployBundlerClient = createPimlicoClient({
-          chain: targetChain,
-          transport: http(getBundlerUrl(targetChainId)),
-          entryPoint: { address: ENTRY_POINT_ADDRESS, version: '0.7' },
-        });
-
-        // --- Cross-chain account handling ---
-        // Check if the passkey smart account exists on the target chain.
-        // If not, include initCode so the EntryPoint deploys it via the factory.
-        let initCode = '0x';
-        const accountBytecode = await deployPublicClient.getBytecode({
-          address: passkeyState.accountAddress,
-        });
-        const accountExistsOnTargetChain = accountBytecode && accountBytecode !== '0x';
-
-        if (!accountExistsOnTargetChain) {
-          if (!deployChainFactoryAddress) {
-            throw new Error(
-              `Passkey account factory not found on ${targetNetwork.name}. ` +
-              `The protocol infrastructure may not be deployed on this chain yet.`
-            );
-          }
-
-          // Verify the target chain's factory produces the same address as our home-chain account.
-          // CREATE2 address depends on factory address, so if factories differ across chains
-          // the account address would differ — causing AA14 (initCode must return sender).
-          const targetAccountAddress = await deployPublicClient.readContract({
-            address: deployChainFactoryAddress,
-            abi: PasskeyAccountFactoryABI,
-            functionName: 'getAddress',
-            args: [
-              passkeyState.credentialId,
-              passkeyState.publicKeyX,
-              passkeyState.publicKeyY,
-              BigInt(passkeyState.salt),
-            ],
-          });
-
-          if (targetAccountAddress.toLowerCase() !== passkeyState.accountAddress.toLowerCase()) {
-            throw new Error(
-              `Account address mismatch: home chain account is ${passkeyState.accountAddress} ` +
-              `but ${targetNetwork.name} factory would create ${targetAccountAddress}. ` +
-              `Cross-chain deployment is not supported for this configuration.`
-            );
-          }
-
-          initCode = encodeDeploymentAccountInitCode({
-            factoryAddress: deployChainFactoryAddress,
-            credentialId: passkeyState.credentialId,
-            publicKeyX: passkeyState.publicKeyX,
-            publicKeyY: passkeyState.publicKeyY,
-            salt: passkeyState.salt,
-          });
-          console.log('[DEPLOY] Account not found on target chain — initCode will deploy it');
-        }
-
-        // Check if the deployer's username is registered on the target chain's registry.
-        // The home chain (Arbitrum) has the username, but this chain's registry may not.
-        let needsUsernameRegistration = false;
-        const registryAddress = infrastructureAddresses.registryAddress;
-        if (deployerUsername && registryAddress) {
-          try {
-            const existingName = await deployPublicClient.readContract({
-              address: registryAddress,
-              abi: UniversalAccountRegistryABI,
-              functionName: 'getUsername',
-              args: [passkeyState.accountAddress],
-            });
-            needsUsernameRegistration = !existingName || existingName.trim().length === 0;
-            console.log('[DEPLOY] Username on target chain:', existingName || '(none)');
-          } catch {
-            // If account doesn't exist yet, getUsername will revert — treat as unregistered
-            needsUsernameRegistration = true;
-            console.log('[DEPLOY] Could not read username on target chain — will register');
-          }
-        }
-
-        // Sponsorship pays gas; both attempts preserve the selected native deposit.
-        const deploymentCallData = encodePasskeyDeploymentCall({
-          accountAddress: passkeyState.accountAddress,
-          registryAddress,
-          username: deployerUsername,
-          register: needsUsernameRegistration && Boolean(registryAddress),
-          to: orgDeployerAddress,
-          data: calldata,
-          value: fundingBigInt.toString(),
-        });
-        const sponsoredCallData = deploymentCallData;
-        const selfFundedCallData = deploymentCallData;
-
-        // Try sponsored deployment first (solidarity fund pays gas via PaymasterHub),
-        // then fall back to self-funded if sponsorship is unavailable.
-        let userOp;
-        const paymasterHubAddress = infrastructureAddresses.paymasterHubProxy;
-
-        if (paymasterHubAddress) {
-          try {
-            userOp = await buildUserOp({
-              sender: passkeyState.accountAddress,
-              callData: sponsoredCallData,
-              bundlerClient: deployBundlerClient,
-              publicClient: deployPublicClient,
-              initCode,
-              paymasterAddress: paymasterHubAddress,
-              paymasterData: encodeOrgDeployPaymasterData(),
-            });
-
-            console.log('[DEPLOY] UserOp built with gas sponsorship (solidarity fund)');
-          } catch (e) {
-            const msg = e.message || e.shortMessage || e.details || '';
-            const isPaymasterRejection = msg.includes('AA31') || msg.includes('AA32') || msg.includes('AA33')
-              || msg.includes('paymaster') || msg.includes('Paymaster')
-              || msg.includes('validatePaymasterUserOp');
-
-            if (isPaymasterRejection) {
-              console.warn('[DEPLOY] Gas sponsorship unavailable, falling back to self-funded:', msg);
-              userOp = null;
-            } else {
-              throw e;
-            }
-          }
-        }
-
-        if (!userOp) {
-          // Self-funded: account pays gas, can include ETH for org paymaster funding
-          userOp = await buildUserOp({
-            sender: passkeyState.accountAddress,
-            callData: selfFundedCallData,
-            bundlerClient: deployBundlerClient,
-            publicClient: deployPublicClient,
-            initCode,
-          });
-
-          console.log('[DEPLOY] UserOp built self-funded (account pays gas)');
-        }
-
-        // Sign with passkey (triggers biometric prompt)
-        toast({
-          title: 'Passkey Signature Required',
-          description: 'Please authenticate with your passkey to deploy.',
-          status: 'info',
-          duration: 5000,
-          isClosable: true,
-        });
-
-        const userOpHash = getUserOpHash(userOp, ENTRY_POINT_ADDRESS, targetChainId);
-        const signature = await signUserOpWithPasskey(userOpHash, passkeyState.rawCredentialId);
-        userOp.signature = signature;
-
-        // Submit to target-chain bundler
-        const opHash = await deployBundlerClient.sendUserOperation({
-          ...userOp,
-          entryPointAddress: ENTRY_POINT_ADDRESS,
-        });
-
-        console.log('[DEPLOY] UserOp submitted:', opHash);
-
-        // Wait for confirmation on target chain
-        const receipt = await deployBundlerClient.waitForUserOperationReceipt({
-          hash: opHash,
-          timeout: 120_000,
-        });
-
-        if (!receipt.success) {
-          throw new Error('Deployment transaction failed on-chain.');
-        }
-
-        console.log('[DEPLOY] Passkey deployment confirmed:', receipt.receipt.transactionHash);
+        await passkeyPlan.submit(confirmed);
       } else {
         // === WALLET DEPLOYMENT via ethers signer ===
         // Send the EXACT bytes that were simulated and shown in the preview modal,
@@ -1026,7 +843,7 @@ function DeployerPageContent() {
       {/* Pre-flight preview + confirm (simulated, before any tx is sent) */}
       <DeploymentPreviewModal
         data={previewData}
-        onConfirm={() => deployResolverRef.current && deployResolverRef.current(true)}
+        onConfirm={() => deployResolverRef.current?.(previewData?.payment?.payer ?? true)}
         onCancel={() => deployResolverRef.current && deployResolverRef.current(false)}
       />
 

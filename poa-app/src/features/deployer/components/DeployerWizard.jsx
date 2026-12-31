@@ -26,7 +26,7 @@ import {
 } from '@chakra-ui/react';
 import { PiCheck, PiWarningCircle, PiUserCircle } from 'react-icons/pi';
 import SignInModal from '../../../components/passkey/SignInModal';
-import PasskeyOnboardingModal from '../../../components/passkey/PasskeyOnboardingModal';
+import SolidarityOnboardingModal from '../../../components/passkey/SolidarityOnboardingModal';
 import { useQuery } from '@apollo/client';
 import { getClient } from '@/util/apolloClient';
 import { useDeployer, STEPS } from '../context/DeployerContext';
@@ -528,10 +528,10 @@ export function DeployerWizard({
       </Container>
 
       {/* Auth modals shared between the upfront account gate and ReviewStep */}
-      <PasskeyOnboardingModal
+      <SolidarityOnboardingModal
         isOpen={isCreateOpen}
         onClose={onCreateClose}
-        showWalletOption
+        variant="founder"
       />
       <SignInModal
         isOpen={isSignInOpen}

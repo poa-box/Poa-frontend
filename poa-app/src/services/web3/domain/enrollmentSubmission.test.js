@@ -14,8 +14,9 @@ import { getPendingCredentialForOrg } from '@/services/web3/passkey/passkeyStora
 import { enrollmentStorageKey } from '@/services/web3/domain/enrollmentSubmission';
 import { listPendingSubmissions } from '@/services/web3/core/submissionJournal';
 
-const mocks = vi.hoisted(() => ({ build: vi.fn(), create: vi.fn(), sign: vi.fn(), register: vi.fn() }));
-vi.mock('@/services/web3/passkey/userOpBuilder', async original => ({ ...await original(), buildUserOp: mocks.build, buildUserOpWithFallback: mocks.build }));
+const mocks = vi.hoisted(() => ({ terms: vi.fn(async () => ({ paymasterAddress: JOIN, paymasterData: '0x00001234' })), approve: vi.fn(), confirm: vi.fn(), build: vi.fn(), create: vi.fn(), sign: vi.fn(), register: vi.fn() }));
+vi.mock('@/services/web3/passkey/automaticSponsorship', () => ({ getRegistrationTerms: mocks.terms, checkRegistrationCoverage: mocks.approve, recheckSignedRegistration: mocks.confirm }));
+vi.mock('@/services/web3/passkey/userOpBuilder', async original => ({ ...await original(), buildSolidarityRegistrationOp: mocks.build, buildUserOp: mocks.build, buildUserOpWithFallback: mocks.build }));
 vi.mock('@/services/web3/passkey/passkeyCreate', () => ({ createPasskeyCredential: mocks.create }));
 vi.mock('@/services/web3/passkey/passkeySign', () => ({ signUserOpWithPasskey: mocks.sign, signRegistrationChallenge: mocks.register }));
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
@@ -57,6 +58,7 @@ function setup(kind, { failure, logs, status = 'success', guard = () => {}, depl
       : functionName === 'getAddressOfUsername' ? ethers.constants.AddressZero : NONCE),
     getTransactionReceipt: vi.fn(async () => rawReceipt) };
   const bundlerClient = {
+    getUserOperationGasPrice: vi.fn(async () => ({ standard: { maxFeePerGas: 1_575_000_000n, maxPriorityFeePerGas: 1_575_000_000n } })),
     sendUserOperation: vi.fn(async userOp => {
       hash = getUserOpHash(userOp, ENTRY_POINT_ADDRESS, 100);
       // Browser persistence precedes every possible transport outcome.
