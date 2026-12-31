@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeFunctionData, encodeFunctionResult, zeroHash } from 'viem';
 import { PasskeyAccountAbi } from '@poa-box/core/abis/PasskeyAccount';
+import { NETWORKS, getNetworkByChainId } from '@/config/networks';
+import { deployerReducer, initialState, ACTION_TYPES } from '@/features/deployer/context/deployerReducer';
+import { getTemplateDefaults, TEMPLATE_IDS } from '@/features/deployer/templates/templateDefinitions';
+import { mapStateToAccessV2DeploymentParams } from '@/features/deployer/utils/deploymentMapperV2';
+import { ORG_DEPLOYER_SCHEMA, getOrgDeployerInterface, encodeOrgDeploymentCalldata } from '@/features/deployer/utils/orgDeployerBoundary';
 import { ENTRY_POINT_ADDRESS } from '@/config/passkey';
 import { ORG_DEPLOYER, registrationNetwork } from '@/services/web3/passkey/automaticSponsorship';
 import { getUserOpHash } from '@/services/web3/passkey/userOpBuilder';
@@ -21,14 +26,26 @@ const day = 21_101n;
 const fee = 1_575_000_000n;
 const defaultEstimate = { callGasLimit: 6_000_000n, verificationGasLimit: 200_000n, preVerificationGas: 100_000n };
 
-function fixture({ chainId = 100, funding = 0n, deployed = true, username = 'founder', existing = 'founder', allowed = true } = {}) {
-  const responses = { hub: registrationNetwork.paymasterAddress, getAddress: sender, getNonce: 1n, getUsername: existing, wouldValidate: [allowed, 'OrgDeploy'] };
+const schema = ORG_DEPLOYER_SCHEMA.ACCESS_V2;
+const deployer = getOrgDeployerInterface(schema);
+const state = deployerReducer(structuredClone(initialState), {
+  type: ACTION_TYPES.APPLY_TEMPLATE, payload: getTemplateDefaults(TEMPLATE_IDS.WORKER_COOP),
+});
+const deployment = mapStateToAccessV2DeploymentParams({
+  ...state, organization: { ...state.organization, name: 'Radio', description: 'Independent radio' },
+}, sender, { registryAddress: registrationNetwork.registryAddress });
+const calldata = encodeOrgDeploymentCalldata({ schema, params: deployment });
+const result = deployer.encodeFunctionResult('deployFullOrg', [Array(10).fill(sender)]);
+
+function fixture({ chainId = NETWORKS.gnosis.chainId, funding = 0n, deployed = true, username = 'founder', existing = 'founder', allowed = true } = {}) {
+  const responses = { hub: registrationNetwork.paymasterAddress, balanceOf: 0n, getNonce: 1n, wouldValidate: [allowed, 'OrgDeploy'] };
   const publicClient = {
     getChainId: vi.fn(async () => chainId),
-    getBytecode: vi.fn(async ({ address }) => address !== sender ? '0xfacade' : deployed ? '0xabcd' : '0x'),
+    getBytecode: vi.fn(async () => '0xfacade'),
+    getBalance: vi.fn(async () => 10n ** 18n),
     getBlock: vi.fn(async () => ({ number: 123n, timestamp: day * 86400n + 100n })),
     readContract: vi.fn(async ({ functionName }) => responses[functionName]),
-    call: vi.fn(async () => ({ data: encodeFunctionResult({ abi: PasskeyAccountAbi, functionName: 'execute', result: zeroHash }) })),
+    call: vi.fn(async () => ({ data: encodeFunctionResult({ abi: PasskeyAccountAbi, functionName: 'execute', result }) })),
   };
   const bundlerClient = {
     getUserOperationGasPrice: vi.fn(async () => ({ standard: { maxFeePerGas: fee, maxPriorityFeePerGas: fee } })),
@@ -38,11 +55,13 @@ function fixture({ chainId = 100, funding = 0n, deployed = true, username = 'fou
   };
   const guard = vi.fn();
   const params = {
-    chainId, funding, username, calldata: '0x972034ae123456',
+    network: getNetworkByChainId(chainId), account: sender, funding, schema, expectedAuthority: sender,
+    registration: { username: existing || username, register: Boolean(!existing && username) },
+    calldata,
     orgDeployerAddress: ORG_DEPLOYER, paymasterHubProxy: registrationNetwork.paymasterAddress,
     registryAddress: registrationNetwork.registryAddress, factoryAddress: registrationNetwork.factoryAddress,
     passkey: { accountAddress: sender, rawCredentialId: 'test', credentialId: zeroHash, publicKeyX: zeroHash, publicKeyY: zeroHash, salt: '1' },
-    clients: { publicClient, bundlerClient }, guard,
+    clients: { publicClient, bundlerClient, initCode: deployed ? '0x' : registrationNetwork.factoryAddress + '1234' }, guard,
   };
   return { responses, publicClient, bundlerClient, guard, params, prepare: () => preparePasskeyOrgDeployment(params) };
 }
@@ -93,7 +112,7 @@ describe('Gnosis organization coverage and payment confirmation', () => {
     expect(op).not.toHaveProperty('paymaster');
     expect(op.factory).toBe(context.deployed === false ? registrationNetwork.factoryAddress : undefined);
     const decoded = decodeFunctionData({ abi: PasskeyAccountAbi, data: op.callData });
-    if (context.existing === '' && params.username) {
+    if (context.existing === '' && params.registration.username) {
       expect(decoded.functionName).toBe('executeBatch');
       expect(decoded.args[0]).toEqual([params.registryAddress, ORG_DEPLOYER]);
     } else {
@@ -114,6 +133,14 @@ describe('Gnosis organization coverage and payment confirmation', () => {
     params.paymasterHubProxy = sender;
     expect((await prepare()).payment.payer).toBe('account');
     expect(publicClient.getBlock).not.toHaveBeenCalled();
+  });
+
+  it('stops when the account simulation and direct preview produce different authorities', async () => {
+    const { prepare, params, bundlerClient } = fixture();
+    params.expectedAuthority = ORG_DEPLOYER;
+    await expect(prepare()).rejects.toThrow(/preview changed/);
+    expect(bundlerClient.estimateUserOperationGas).not.toHaveBeenCalled();
+    expect(signUserOpWithPasskey).not.toHaveBeenCalled();
   });
 
   it.each(['fee', 'execution', 'revert bytes', 'empty', 'disabled'])('only quotes account payment after a failed %s check', async kind => {
@@ -167,7 +194,7 @@ describe('Gnosis organization coverage and payment confirmation', () => {
     const { prepare, bundlerClient } = fixture();
     const plan = await prepare();
     bundlerClient.sendUserOperation.mockResolvedValue(zeroHash);
-    await expect(plan.submit('sponsored')).rejects.toThrow(/confirmation did not match/);
+    await expect(plan.submit('sponsored')).rejects.toThrow(/did not match/);
     expect(bundlerClient.waitForUserOperationReceipt).not.toHaveBeenCalled();
   });
 });

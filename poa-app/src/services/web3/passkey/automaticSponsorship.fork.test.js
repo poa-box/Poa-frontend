@@ -323,20 +323,26 @@ it.runIf(process.env.POA_SPONSORSHIP_FORK_TEST === '1')('sponsors Gnosis passkey
 
   // The actual UI mapper, passkey and account.execute run through EntryPoint.
   // Org coverage has a separate budget and does not consume the signup quota.
-  const { initialState } = await import('@/features/deployer/context/deployerReducer');
+  const { initialState, deployerReducer, ACTION_TYPES } = await import('@/features/deployer/context/deployerReducer');
   const { getTemplateDefaults, TEMPLATE_IDS } = await import('@/features/deployer/templates/templateDefinitions');
   const { mapStateToAccessV2DeploymentParams } = await import('@/features/deployer/utils/deploymentMapperV2');
-  const { encodeOrgDeploymentCalldata, ORG_DEPLOYER_SCHEMA } = await import('@/features/deployer/utils/orgDeployerBoundary');
+  const { encodeOrgDeploymentCalldata, decodeOrgDeploymentResult, ORG_DEPLOYER_SCHEMA } = await import('@/features/deployer/utils/orgDeployerBoundary');
   const { preparePasskeyOrgDeployment } = await import('@/services/web3/domain/passkeyOrgDeployment');
-  const state = { ...structuredClone(initialState), ...getTemplateDefaults(TEMPLATE_IDS.WORKER_COOP) };
+  const state = deployerReducer(structuredClone(initialState), {
+    type: ACTION_TYPES.APPLY_TEMPLATE, payload: getTemplateDefaults(TEMPLATE_IDS.WORKER_COOP),
+  });
   state.organization = { ...initialState.organization, name: 'Passkey launch', description: 'A new community', username: 'service_signup' };
   state.paymaster = { ...initialState.paymaster, fundingAmountEth: '0' };
   const params = mapStateToAccessV2DeploymentParams(state, result.accountAddress, { registryAddress: REGISTRY });
   const calldata = encodeOrgDeploymentCalldata({ schema: ORG_DEPLOYER_SCHEMA.ACCESS_V2, params });
+  const schema = ORG_DEPLOYER_SCHEMA.ACCESS_V2;
+  const { data } = await client.call({ account: result.accountAddress, to: ORG_DEPLOYER, data: calldata });
+  const expectedAuthority = decodeOrgDeploymentResult({ schema, calldata, data }).membershipAuthority;
   const prepare = () => preparePasskeyOrgDeployment({
-    chainId, passkey: result, factoryAddress: FACTORY, registryAddress: REGISTRY, orgDeployerAddress: ORG_DEPLOYER,
-    paymasterHubProxy: HUB, username: 'service_signup', funding: 0n, calldata, guard: () => {},
-    clients: { publicClient: client, bundlerClient },
+    network: NETWORKS.gnosis, account: result.accountAddress, passkey: result, schema, expectedAuthority,
+    factoryAddress: FACTORY, registryAddress: REGISTRY, orgDeployerAddress: ORG_DEPLOYER,
+    paymasterHubProxy: HUB, registration: { username: 'service_signup', register: false }, funding: 0n, calldata, guard: () => {},
+    clients: { publicClient: client, bundlerClient, initCode: '0x' },
   });
   await adminCall(HUB, 'setAutomaticBudget', [4, 50_000_000_000_000_000n]);
   const beforeOrg = await balance();

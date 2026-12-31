@@ -117,85 +117,58 @@ who understand how to build consensus, manage conflict, and serve communities.`,
     {
       id: 'org_purpose',
       question: 'What\'s the main purpose of your organization?',
-      why: `Different types of student organizations have different governance needs.
-Social clubs can be lighter; student government needs more structure.`,
       options: [
         {
           value: 'social',
-          label: 'Social - bringing students together around shared interests',
-          impact: 'Lighter governance, focus on events and community',
-          emoji: '🎉'
+          label: 'Bring students together around shared interests',
         },
         {
           value: 'academic',
-          label: 'Academic - study groups, research, intellectual community',
-          impact: 'Focus on learning and collaboration',
-          emoji: '📚'
+          label: 'Study or do research together',
         },
         {
           value: 'service',
-          label: 'Service - volunteer work, community impact',
-          impact: 'Task-focused governance, project management',
-          emoji: '🤝'
+          label: 'Volunteer in the community',
         },
         {
           value: 'advocacy',
-          label: 'Advocacy - representing student interests',
-          impact: 'Formal governance, elected positions, accountability',
-          emoji: '📢'
+          label: 'Represent student interests',
         },
       ],
     },
     {
       id: 'member_turnover',
       question: 'How much does your membership change each year?',
-      why: `High turnover (students graduating) requires strong onboarding and
-knowledge transfer. Organizations that survive founder departure have figured
-this out.`,
       options: [
         {
           value: 'high',
-          label: 'High - most members are here 1-2 years',
-          impact: 'Strong onboarding needed, education hub essential',
-          emoji: '🔄'
+          label: 'Most members stay for a year or two',
         },
         {
           value: 'moderate',
-          label: 'Moderate - mix of short and long-term members',
-          impact: 'Balance continuity with fresh perspectives',
-          emoji: '⚖️'
+          label: 'Some stay longer than others',
         },
         {
           value: 'low',
-          label: 'Low - members stay throughout their studies',
-          impact: 'Can build deeper institutional knowledge',
-          emoji: '🏠'
+          label: 'Most stay throughout their studies',
         },
       ],
     },
     {
       id: 'org_size',
       question: 'How many active members do you expect?',
-      why: `Small organizations can be informal. Larger ones need more structure
-to prevent chaos and ensure everyone has voice.`,
       options: [
         {
           value: 'small',
-          label: '5-20 members',
-          impact: 'Can use informal consensus, everyone knows everyone',
-          emoji: '👤'
+          label: '1–20 members',
         },
         {
           value: 'medium',
-          label: '20-100 members',
-          impact: 'Need structure but can stay relatively democratic',
-          emoji: '👥'
+          label: '21–100 members',
         },
         {
           value: 'large',
-          label: '100+ members',
-          impact: 'Need clear roles, delegation, and representation',
-          emoji: '👥👥'
+          label: '101 or more members',
         },
       ],
     },
@@ -210,9 +183,7 @@ to prevent chaos and ensure everyone has voice.`,
         participationWeight: 30,
         quorum: 35,
       },
-      reasoning: `The 70/30 split gives every member strong democratic voice while still
-rewarding engagement. Active contributors earn additional influence, but no one is
-marginalized. Elections for executives provide accountability and leadership experience.`,
+      reasoning: 'Give new students a say from the start and recognize the work of returning members.',
     },
     'social-club': {
       name: 'Social Club',
@@ -222,9 +193,7 @@ marginalized. Elections for executives provide accountability and leadership exp
         participationWeight: 30,
         quorum: 25,
       },
-      reasoning: `Social clubs should be welcoming and low-barrier. Higher democracy
-weight ensures new members feel included. Lower quorum reflects that not every
-decision needs full engagement.`,
+      reasoning: 'Give new members a voice in club decisions and recognize the work of people who organize events.',
     },
     'student-government': {
       name: 'Student Government',
@@ -233,13 +202,8 @@ decision needs full engagement.`,
         democracyWeight: 60,
         participationWeight: 40,
         quorum: 40,
-        features: {
-          educationHubEnabled: true,
-        },
       },
-      reasoning: `Student government represents all students and needs legitimacy
-through democratic participation. Higher quorum ensures broad support for
-decisions. Elections are essential.`,
+      reasoning: 'Give students a strong voice in decisions their representatives bring forward.',
     },
     'service-org': {
       name: 'Service Organization',
@@ -249,8 +213,7 @@ decisions. Elections are essential.`,
         participationWeight: 50,
         quorum: 30,
       },
-      reasoning: `Service organizations balance democracy with rewarding those
-who do the work. Task management and project creation are key capabilities.`,
+      reasoning: 'Balance equal votes with the work members put into service projects.',
     },
     'high-turnover': {
       name: 'High Turnover Org',
@@ -259,12 +222,8 @@ who do the work. Task management and project creation are key capabilities.`,
         democracyWeight: 60,
         participationWeight: 40,
         quorum: 30,
-        features: {
-          educationHubEnabled: true,
-        },
       },
-      reasoning: `High turnover requires accessible governance that new members
-can quickly understand and participate in. Education hub is essential.`,
+      reasoning: 'When members change often, give newcomers a say while they find their first projects.',
     },
     'large-org': {
       name: 'Large Organization',
@@ -274,8 +233,7 @@ can quickly understand and participate in. Education hub is essential.`,
         participationWeight: 50,
         quorum: 25,
       },
-      reasoning: `Large organizations need lower quorum to function and clear
-role structures. Consider working groups or committees for specific areas.`,
+      reasoning: 'In a large group, give equal votes and contributions the same weight.',
     },
   },
 
@@ -486,7 +444,7 @@ But be careful it doesn't become gatekeeping.`,
     tooltips: {
       democracyWeight: 'How much each member\'s vote counts equally (one person, one vote)',
       participationWeight: 'How much voting power comes from active participation in the org',
-      quorum: 'Minimum participation for decisions to be valid',
+      quorum: 'Percentage of support needed to pass a decision',
       vouching: 'Existing members sponsoring new members to join',
     },
     contextualHelp: {

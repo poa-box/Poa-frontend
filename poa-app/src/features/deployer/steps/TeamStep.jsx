@@ -1,260 +1,96 @@
-/**
- * TeamStep - Zen-styled team configuration with two-column layout
- *
- * Features:
- * - Inline role editing with all fields visible
- * - "Assign to me" toggle prominently displayed
- * - Visual hierarchy tree preview
- * - Thoughtful, calm design matching Identity step
- */
+import React, { useState } from 'react'
+import { PiUsersThree } from 'react-icons/pi'
+import { useAuth } from '@/context/authState'
+import { nativeMembershipWarnings } from '@/lib/deployment/nativeDraft'
+import { resolveTokenLabel } from '@/util/tokenLabel'
+import { useDeployer } from '@/features/deployer/context/DeployerContext'
+import { NavigationButtons } from '@/features/deployer/components/common'
+import { QuickAddRole } from '@/features/deployer/components/role/QuickAddRole'
+import { RoleEditor } from '@/features/deployer/components/role/RoleEditor'
+import { roleNameError } from '@/features/deployer/validation/schemas'
+import { getAdditionalMembers, setAdditionalMembers } from '@/features/deployer/utils/additionalMembers'
+import styles from '@/features/deployer/components/role/Team.module.css'
 
-import React from 'react';
-import {
-  Box,
-  VStack,
-  Grid,
-  GridItem,
-  Text,
-  Badge,
-  HStack,
-  useToast,
-  useBreakpointValue,
-  Accordion,
-  AccordionItem,
-  AccordionButton,
-  AccordionPanel,
-  AccordionIcon,
-} from '@chakra-ui/react';
-import { useDeployer } from '../context/DeployerContext';
-import { StepHeader, NavigationButtons } from '../components/common';
-import { RoleCardSimple } from '../components/role/RoleCardSimple';
-import { RoleCardAdvanced } from '../components/role/RoleCardAdvanced';
-import { TeamPreview } from '../components/role/TeamPreview';
-import { QuickAddRole } from '../components/role/QuickAddRole';
-import { TaskManagerPermsMatrix } from '../components/permissions/TaskManagerPermsMatrix';
-import { toggleBundleForRole } from '../utils/powerBundles';
+// Mirror usernameResolver's precedence and include address-only saved drafts.
+// Keep the two representations separate when editing to avoid stale assignments.
+export function foundingRole(role) {
+  const members = getAdditionalMembers(role)
+  const distribution = role.distribution || {}
+  const additionalMembers = members.length ? members : getAdditionalMembers({
+    distribution: { additionalMembers: distribution.additionalWearers },
+  })
+  return setAdditionalMembers({ ...role, distribution: { ...distribution, additionalWearers: [] } }, additionalMembers)
+}
 
 export function TeamStep() {
-  const { state, actions, selectors } = useDeployer();
-  const toast = useToast();
-
-  const selectedTemplate = selectors.getSelectedTemplate();
-  const showSidebar = useBreakpointValue({ base: false, lg: true });
-
-  const { roles, permissions } = state;
-
-  // Use global advanced mode from context
-  const isAdvanced = selectors.isAdvancedMode();
-
-  // Choose which card component to render
-  const RoleCard = isAdvanced ? RoleCardAdvanced : RoleCardSimple;
-
-  // Handle role updates
-  const handleUpdateRole = (index, updatedRole) => {
-    actions.updateRole(index, updatedRole);
-
-    // Update quick join permission based on vouching
-    if (updatedRole.vouching?.enabled) {
-      // Remove from quick join if vouching is enabled
-      actions.setPermissionRoles(
-        'quickJoinRoles',
-        permissions.quickJoinRoles.filter((i) => i !== index)
-      );
-    } else {
-      // Add to quick join if vouching is disabled (open)
-      if (!permissions.quickJoinRoles.includes(index)) {
-        actions.setPermissionRoles('quickJoinRoles', [
-          ...permissions.quickJoinRoles,
-          index,
-        ]);
-      }
+  const { state, actions, selectors } = useDeployer()
+  const { accountAddress } = useAuth()
+  const [editing, setEditing] = useState(null)
+  const { roles, organization, permissions, features } = state
+  const label = resolveTokenLabel({ useTokenSymbol: organization.useTokenSymbol, symbol: organization.tokenSymbol })
+  const founding = roles.map(foundingRole)
+  const nameErrors = roles.map((role, index) => roleNameError(role.name, roles, index))
+  const warnings = nativeMembershipWarnings(founding, accountAddress)
+  const learningOff = !features.educationHubEnabled &&
+    (permissions.educationMemberRoles?.length || permissions.educationCreatorRoles?.length)
+  const people = new Set()
+  for (const { distribution } of founding) {
+    if (distribution.mintToDeployer) people.add(accountAddress?.toLowerCase() || 'founder')
+    for (const member of distribution.additionalMembers) {
+      people.add(member.address || member.username.toLowerCase())
     }
-  };
+  }
 
-  // Handle role deletion
-  const handleDeleteRole = (index) => {
-    if (roles.length <= 2) {
-      toast({
-        title: 'Cannot delete',
-        description: 'You need at least 2 roles for your organization.',
-        status: 'warning',
-        duration: 3000,
-      });
-      return;
+  function updateMembership(index, role) {
+    actions.updateRole(index, role)
+    // Only a change of admission rule should set the Quick Join default.
+    // Editing the name, members or permissions must preserve an explicit opt-out.
+    const quick = permissions.quickJoinRoles || []
+    if (role.open && !roles[index].open && !quick.includes(index)) {
+      actions.setPermissionRoles('quickJoinRoles', [...quick, index])
+    } else if (!role.open && quick.includes(index)) {
+      actions.setPermissionRoles('quickJoinRoles', quick.filter(i => i !== index))
     }
-    actions.removeRole(index);
-    toast({
-      title: 'Role removed',
-      status: 'info',
-      duration: 2000,
-    });
-  };
-
-  // Handle power bundle toggle
-  const handleTogglePower = (roleIndex, bundleKey) => {
-    const newPermissions = toggleBundleForRole(permissions, roleIndex, bundleKey);
-    // Update each permission that changed
-    Object.keys(newPermissions).forEach((key) => {
-      if (JSON.stringify(newPermissions[key]) !== JSON.stringify(permissions[key])) {
-        actions.setPermissionRoles(key, newPermissions[key]);
-      }
-    });
-  };
-
-  // Handle individual permission toggle (for granular permissions modal)
-  const handleTogglePermission = (permissionKey, roleIndex) => {
-    actions.togglePermission(permissionKey, roleIndex);
-  };
-
-  // Handle adding new role
-  const handleAddRole = (name) => {
-    actions.addRole(name);
-    toast({
-      title: 'Role added',
-      description: `${name} has been added to your team.`,
-      status: 'success',
-      duration: 2000,
-    });
-  };
-
-  // Validation before proceeding (informational only - doesn't block)
-  const handleNext = () => {
-    if (roles.length === 0) {
-      toast({
-        title: 'Step incomplete',
-        description: 'Add at least one role. You can come back to finish later.',
-        status: 'info',
-        duration: 3000,
-      });
-    }
-
-    // Always proceed to next step
-    actions.nextStep();
-  };
-
-  // Count assigned roles for mobile summary
-  const assignedCount = roles.filter((r) => r.distribution?.mintToDeployer).length;
-
-  const guidanceText = selectedTemplate?.ui?.guidanceText?.team;
+  }
 
   return (
     <>
-      <StepHeader
-        title="Who's in your organization?"
-        description={
-          guidanceText ||
-          "Create roles for the people who'll make this work. Give each role a clear purpose and decide how new members join."
-        }
-      />
-
-      <Grid
-        templateColumns={{ base: '1fr', lg: '1fr 340px' }}
-        gap={{ base: 6, lg: 8 }}
-        alignItems="start"
-      >
-        {/* Main Form Column */}
-        <GridItem>
-          <VStack spacing={5} align="stretch">
-            {/* Role Cards */}
-            {roles.map((role, index) => (
-              <RoleCard
-                key={role.id || index}
-                role={role}
-                roleIndex={index}
-                roles={roles}
-                permissions={permissions}
-                onUpdate={handleUpdateRole}
-                onDelete={handleDeleteRole}
-                onTogglePower={handleTogglePower}
-                onTogglePermission={isAdvanced ? handleTogglePermission : undefined}
-                canDelete={roles.length > 2}
-              />
-            ))}
-
-            {/* Quick Add Role */}
-            <QuickAddRole onAdd={handleAddRole} />
-
-            {/* Org-wide task permissions (optional, collapsed by default) */}
-            <Accordion allowToggle borderColor="warmGray.100">
-              <AccordionItem border="1px solid" borderColor="warmGray.100" borderRadius="xl" overflow="hidden">
-                <AccordionButton _hover={{ bg: 'warmGray.50' }} py={3}>
-                  <Box flex="1" textAlign="left">
-                    <Text fontWeight="semibold" fontSize="sm">Org-wide task permissions</Text>
-                    <Text fontSize="xs" color="warmGray.500">
-                      Optional — grant roles extra TaskManager rights (claim, review, assign, budget, edit) across every project.
-                    </Text>
-                  </Box>
-                  <AccordionIcon />
-                </AccordionButton>
-                <AccordionPanel pb={4}>
-                  <TaskManagerPermsMatrix />
-                </AccordionPanel>
-              </AccordionItem>
-            </Accordion>
-
-            {/* Mobile Summary (when sidebar is hidden) */}
-            {!showSidebar && roles.length > 0 && (
-              <Box
-                bg="warmGray.50"
-                p={4}
-                borderRadius="xl"
-                border="1px solid"
-                borderColor="warmGray.100"
-              >
-                <HStack spacing={3} flexWrap="wrap">
-                  <Badge
-                    bg="amethyst.50"
-                    color="amethyst.600"
-                    px={3}
-                    py={1}
-                    borderRadius="full"
-                    fontSize="sm"
-                  >
-                    {roles.length} {roles.length === 1 ? 'role' : 'roles'}
-                  </Badge>
-                  {assignedCount > 0 && (
-                    <Badge
-                      bg="green.50"
-                      color="green.600"
-                      px={3}
-                      py={1}
-                      borderRadius="full"
-                      fontSize="sm"
-                    >
-                      {assignedCount} assigned to you
-                    </Badge>
-                  )}
-                  <Badge
-                    bg="amethyst.50"
-                    color="amethyst.600"
-                    px={3}
-                    py={1}
-                    borderRadius="full"
-                    fontSize="sm"
-                  >
-                    Membership decided together
-                  </Badge>
-                </HStack>
-              </Box>
-            )}
-
-            {/* Navigation */}
-            <NavigationButtons
-              onNext={handleNext}
-              nextLabel="Continue"
-            />
-          </VStack>
-        </GridItem>
-
-        {/* Preview Sidebar */}
-        {showSidebar && (
-          <GridItem>
-            <TeamPreview roles={roles} />
-          </GridItem>
-        )}
-      </Grid>
+      <div className={styles.team}>
+        <header>
+          <h1>Who’s on your team?</h1>
+          <div className={styles.tally} aria-live="polite">
+            <PiUsersThree size={22} aria-hidden />
+            <strong>{people.size} founding {people.size === 1 ? 'member' : 'members'} · {roles.length} {roles.length === 1 ? 'role' : 'roles'}</strong>
+            <span>One person can hold several roles.</span>
+          </div>
+        </header>
+        <div aria-live="polite">
+          {warnings.map((message, index) => <p className={styles.warning} key={index}>{message}</p>)}
+          {!roles.some(role => role.canVote) && <p className={styles.warning}>Give at least one role a vote on proposals.</p>}
+        </div>
+        <div className={editing == null ? styles.cards : styles.stack}>
+          {roles.map((role, index) => (
+            <RoleEditor key={role.id || index} index={index} founding={founding[index]}
+              nameError={nameErrors[editing] && editing !== index ? '' : nameErrors[index]}
+              accountAddress={accountAddress} label={label} advanced={selectors.isAdvancedMode()}
+              expanded={editing === index} onEdit={() => setEditing(editing === index ? null : index)}
+              onMembership={updated => updateMembership(index, updated)}
+              onRemove={() => { setEditing(null); actions.removeRole(index) }} />
+          ))}
+        </div>
+        <div className={styles.extras}>
+          {roles.length < 16 ? (
+            <QuickAddRole roles={roles} onAdd={name => { actions.addRole(name); setEditing(roles.length) }} />
+          ) : <p>You’ve reached the limit of 16 roles.</p>}
+          {(!features.rewardLimits || !!learningOff) && <p>
+            {!features.rewardLimits && `To award ${label}, set reward limits in Tools. `}
+            {!!learningOff && 'Turn on learning in Tools for lesson permissions to apply.'}
+          </p>}
+        </div>
+      </div>
+      <NavigationButtons onNext={() => actions.nextStep()} nextDisabled={nameErrors.some(Boolean)} nextLabel="Continue to voting" />
     </>
-  );
+  )
 }
 
-export default TeamStep;
+export default TeamStep

@@ -52,7 +52,7 @@ describe('native membership controls and saved-draft guard', () => {
     expect(onChange.mock.calls[0][0]).toMatchObject({ open: false, vouching: { enabled: true, quorum: 1 } });
     const vouched = changeMembershipMethod(state.roles[0], 'vouching');
     vouched.vouching.quorum = 3; vouched.vouching.voucherRoleIndex = 1;
-    expect(membershipSummary(vouched, state.roles)).toBe('3 vouches from members of Executive');
+    expect(membershipSummary(vouched, state.roles)).toBe('3 people with the Executive role must vouch');
     expect(changeMembershipMethod(vouched, 'governance')).toMatchObject({ open: false, vouching: { enabled: false, quorum: 3 } });
   });
   it.each([

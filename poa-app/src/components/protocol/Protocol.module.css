@@ -1,0 +1,137 @@
+.dashboard {
+  --gap: clamp(42px, 6cqw, 104px);
+  padding-block: var(--gap);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.015em;
+}
+
+.dashboard h1, .dashboard h2 {
+  font: 780 clamp(48px, 6.5cqw, 104px)/1.01 var(--display);
+  letter-spacing: -.052em;
+}
+
+.dashboard h2 { font-size: clamp(36px, 4.4cqw, 72px); }
+.dashboard > h2 { margin-bottom: 28px; }
+.dashboard a { text-decoration: underline; text-underline-offset: .23em; }
+.dashboard a:hover { text-decoration-thickness: 2px; }
+.intro, .fund {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  align-items: center;
+  gap: 6cqw;
+}
+
+.art svg { display: block; width: 100%; }
+.intro p, .fund > div > p {
+  font-size: clamp(17px, 1.6cqw, 23px);
+  max-width: 45ch;
+  margin: 1em 0 .65em;
+}
+
+.guide {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font: 710 clamp(16px, 1.34cqw, 23px)/1.2 var(--display);
+  letter-spacing: -.024em;
+}
+
+.guide::after { content: '→'; font: 400 22px var(--sans); }
+.snapshot, .counts, .status, .donations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.snapshot, .counts { border-bottom: 1px solid; }
+.snapshot { margin-top: 4cqw; padding-block: 12px; font-size: 15px; }
+.snapshot strong { font-weight: 640; }
+.counts { padding-block: 2cqw 2.2cqw; font-size: clamp(15px, 1.48cqw, 23px); }
+.counts > div { display: flex; flex-direction: column-reverse; max-width: 100%; }
+.counts dd {
+  margin: 0;
+  font: 670 clamp(42px, 5cqw, 90px)/1.2 var(--display);
+  letter-spacing: -.055em;
+}
+
+.note, .status { margin-top: 15px; color: var(--steel); font-size: 16px; }
+.status { margin-top: 24px; justify-content: flex-start; }
+.status button { min-height: 44px; color: var(--ink); background: var(--lilac); }
+.donations { margin-top: 20px; justify-content: flex-start; }
+
+.fund {
+  margin-block: var(--gap);
+  padding: 3.5cqw;
+  background: #d7cef9;
+  border-radius: 14px;
+  grid-template-columns: 1fr 1.26fr;
+  align-items: start;
+}
+
+.fund > div { min-width: 0; }
+.dashboard details { border-bottom: 1px solid; }
+.dashboard summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  list-style: none;
+  cursor: pointer;
+  min-height: 52px;
+  padding-block: 1.5cqw;
+  font-size: clamp(17px, 1.6cqw, 22px);
+  font-weight: 570;
+}
+
+.dashboard summary::-webkit-details-marker { display: none; }
+.dashboard summary::after { content: '+'; }
+.dashboard details[open] > summary::after { content: '−'; }
+.dashboard details p { max-width: 68ch; margin-bottom: 16px; }
+.fund summary { font-size: 16px; padding-block: 8px; }
+.records {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  margin-bottom: 24px;
+  font-size: clamp(15px, 1.25cqw, 18px);
+}
+
+.records th, .records td {
+  border-bottom: 1px solid var(--hair);
+  padding: 12px 22px 12px 0;
+}
+
+.fund .records { --hair: #9990ad; }
+.records th { font-weight: 590; text-align: left; }
+.records :is(td, th):last-child { padding-right: 0; }
+.records td > span { display: none; }
+.records a { font: 14px/1.5 var(--mono); }
+.address { display: flex; align-items: center; flex-wrap: wrap; }
+.address button { width: 44px; height: 44px; }
+.address button:hover { background: var(--lilac); border-radius: 50%; }
+
+@container (max-width: 900px) {
+  .fund { grid-template-columns: 1fr; gap: 22px; }
+  .intro { grid-template-columns: 1.4fr 1fr; }
+}
+
+@container (max-width: 675px) {
+  .intro { display: block; }
+  .art { display: none; }
+  .counts { display: grid; grid-template-columns: 1fr 1fr; padding-block: 16px; align-items: start; }
+  .snapshot { font-size: 14px; gap: 4px 14px; }
+  .fund { padding: 24px 16px; }
+  .records, .records tbody, .records tr, .records th { display: block; }
+  .records thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .records tr { border-bottom: 1px solid var(--hair); padding-block: 12px; }
+  .records th, .records td { padding: 3px 0; border: none; }
+  .records th { font-size: 16px; margin-bottom: 2px; }
+  .records td { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: right; }
+  .records td > span { display: block; font-size: 14px; color: var(--steel); text-align: left; }
+  .records a { font-size: 13px; display: inline-flex; align-items: center; min-height: 34px; }
+  .address { justify-content: flex-end; }
+}

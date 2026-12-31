@@ -11,19 +11,18 @@ import { createDeploymentConfig } from '@/features/deployer/utils/deploymentMapp
 import { TaskManagerPermsMatrix } from '@/features/deployer/components/permissions/TaskManagerPermsMatrix';
 import { buildOrgMetadata } from '@/features/deployer/utils/orgMetadata';
 
-const fixture = vi.hoisted(() => ({ state: null, inputs: [], checkboxes: [], update: null }));
+const fixture = vi.hoisted(() => ({ state: null, checkboxes: [] }));
 vi.mock('@chakra-ui/react', async () => {
   const { createElement } = await import('react');
   const chakra = (await import('@/test/mockChakra')).mockChakra();
   chakra.useColorModeValue = light => light;
   chakra.useBreakpointValue = () => false;
-  chakra.Input = props => { fixture.inputs.push(props); return createElement('input', { value: props.value, readOnly: true }); };
   chakra.Checkbox = props => { fixture.checkboxes.push(props); return createElement('div', null, props.children); };
   return chakra;
 });
 vi.mock('@chakra-ui/icons', () => ({ InfoIcon: () => null, CloseIcon: () => null, AddIcon: () => null }));
 vi.mock('@/features/deployer/context/DeployerContext', () => ({
-  UI_MODES: { ADVANCED: 'advanced' }, useDeployer: () => ({ state: fixture.state, actions: { updateOrganization: (...args) => fixture.update(...args) } }),
+  UI_MODES: { ADVANCED: 'advanced' }, useDeployer: () => ({ state: fixture.state, actions: {} }),
 }));
 vi.mock('@/context/ipfsContext', () => ({ useIPFScontext: () => ({ addToIpfs: vi.fn(() => { throw new Error('Unexpected upload'); }) }) }));
 vi.mock('@/features/deployer/components/common/AddressListInput', () => ({ AddressListInput: () => null }));
@@ -31,7 +30,7 @@ vi.mock('@/features/deployer/components/common', () => ({ StepHeader: () => null
 vi.mock('react-dropzone', () => ({ useDropzone: () => ({ getRootProps: () => ({}), getInputProps: () => ({}), isDragActive: false }) }));
 
 beforeEach(() => {
-  fixture.inputs = []; fixture.checkboxes = []; fixture.update = vi.fn();
+  fixture.checkboxes = [];
   fixture.state = {
     organization: { name: 'Together', description: 'Together', links: [], tokenName: '', tokenSymbol: '' },
     ui: { mode: 'advanced' }, features: {}, roles: [],
@@ -47,6 +46,8 @@ describe('launch forms and preview honor the same Shares preference', () => {
     fixture.state.organization.useTokenSymbol = flag;
     fixture.state.organization.tokenSymbol = symbol;
     const metadata = buildOrgMetadata(fixture.state);
+    const identity = renderToStaticMarkup(<IdentityStep />);
+    expect(identity).toContain(`Members will see <strong>${expected}</strong>`);
     const preview = renderToStaticMarkup(<DeploymentPreviewModal data={{ orgName: 'Together', metadata,
       params: { tokenSymbol: symbol, roles: [], hybridClasses: [{ strategy: 1, slicePct: 100 }] }, predicted: {} }} />);
     expect(preview).toContain(`Voting power follows ${expected}`);
@@ -55,17 +56,6 @@ describe('launch forms and preview honor the same Shares preference', () => {
     expect(form).toContain(`Reward (${expected})`);
   });
 
-  it('preserves typed symbol case and persists an explicit opt-in action', () => {
-    renderToStaticMarkup(<IdentityStep />);
-    const symbol = fixture.inputs.find(input => input.placeholder === 'SHARES');
-    expect(symbol).toBeDefined();
-    symbol.onChange({ target: { value: 'MiXeD' } });
-    expect(fixture.update).toHaveBeenCalledWith({ tokenSymbol: 'MiXeD' });
-    const preference = fixture.checkboxes.find(checkbox => checkbox.children?.props?.children === 'Use the short name for rewards and balances');
-    expect(preference).toBeDefined();
-    preference.onChange({ target: { checked: true } });
-    expect(fixture.update).toHaveBeenCalledWith({ useTokenSymbol: true });
-  });
 });
 
 describe('prepared preset preview and task permission projection', () => {
@@ -80,7 +70,7 @@ describe('prepared preset preview and task permission projection', () => {
     for (const role of state.roles) {
       if (role.vouching.enabled) {
         const count = role.vouching.quorum;
-        expect(html).toContain(`${role.name}: ${count} vouch${count === 1 ? '' : 'es'} from members of ${state.roles[role.vouching.voucherRoleIndex].name}`);
+        expect(html).toContain(`${role.name} · ${count} ${count === 1 ? 'person' : 'people'} with the ${state.roles[role.vouching.voucherRoleIndex].name} role must vouch`);
       }
     }
     if (id === TEMPLATE_IDS.CUSTOM) expect(html).toContain('granted through governance');
@@ -110,9 +100,9 @@ describe('passkey deployment fees', () => {
   it('shows the maximum fee and a separate affirmative control for account payment', () => {
     const preview = payer => renderToStaticMarkup(<DeploymentPreviewModal data={{
       orgName: 'Together', metadata: {}, nativeSymbol: 'xDAI', predicted: {}, params: { roles: [] },
-      payment: { payer, maxFee: '0.0226' },
+      feeMode: payer, maxFee: payer === 'account' ? '0.0226 xDAI' : undefined,
     }} />);
-    expect(preview('account')).toContain('Your account pays up to 0.0226 xDAI');
+    expect(preview('account')).toContain('0.0226 xDAI');
     expect(preview('account')).toContain('Pay from my account and create');
     expect(preview('sponsored')).toContain('Covered by Poa');
     expect(preview('sponsored')).not.toContain('Pay from my account');

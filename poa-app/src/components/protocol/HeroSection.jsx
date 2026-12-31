@@ -1,41 +1,44 @@
 import React from 'react';
 import Link from 'next/link';
-import { Box, Container, Flex, Heading, SimpleGrid, Text } from '@chakra-ui/react';
+import { count } from '@/components/protocol/Records';
+import styles from '@/components/protocol/Protocol.module.css';
 
 const figures = [
-  ['totalOrgs', 'Organizations'],
-  ['totalAccounts', 'Accounts'],
   ['chainsActive', 'Networks reporting'],
-  ['totalBeacons', 'Beacon types'],
-  ['totalUserOps', 'Sponsored transactions'],
+  ['totalOrgs', 'Organizations created'],
+  ['totalAccounts', 'Accounts'],
+  ['totalUserOps', 'Actions sponsored'],
 ];
 
-const HeroSection = ({ aggregated, isLoading }) => (
-  <Box bg="#1a1030" pt={{ base: 24, md: 28 }} pb={8} color="white" textAlign="center">
-    <Container maxW="6xl">
-      <Heading as="h1" fontSize={{ base: '2xl', md: '4xl' }} fontWeight="600" mb={3}>
-        Poa protocol activity
-      </Heading>
-      <Text color="whiteAlpha.900" maxW="64ch" mx="auto" lineHeight="1.6">
-        Track organizations, the solidarity fund, sponsored transactions and upgrades across supported networks.
-        Updates may be delayed. Unavailable sources are listed separately.
-      </Text>
-      <SimpleGrid as="dl" columns={{ base: 2, md: 5 }} gap={4} my={6} aria-busy={isLoading}>
+export default function HeroSection({ aggregated, isLoading }) {
+  return (
+    <>
+      <div className={styles.intro}>
+        <div>
+          <h1>Poa in public.</h1>
+          <p>Explore the networks that keep Poa running, the fees that groups cover for members and the fund that helps new groups get started.</p>
+          <Link className={styles.guide} href="/docs/TheGraph">How Poa collects these figures</Link>
+        </div>
+        <div className={styles.art} aria-hidden="true">
+          <svg viewBox="0 0 540 300">
+            <image href="/images/poa_logo.webp" x="20" y="95" width="155" height="116" transform="rotate(-5 98 153)" />
+            <path d="M175 156 Q241 143 244 158 T229 166 Q205 136 234 135 Q250 134 249 151 Q246 168 291 153 H326" fill="none" stroke="currentColor" strokeWidth="3.2" />
+            <image href="/images/poa-hardhat.webp" x="305" y="61" width="185" height="185" transform="rotate(5 397 153)" />
+          </svg>
+        </div>
+      </div>
+      <div className={styles.snapshot}>
+        <strong>Protocol activity</strong>
+        {!isLoading && aggregated.chainsActive > 0 && (
+          <span>Viewed · {new Date().toLocaleDateString('en-US', { dateStyle: 'long' })}</span>
+        )}
+      </div>
+      <dl className={styles.counts} aria-busy={isLoading}>
         {figures.map(([key, label]) => (
-          <Flex key={key} direction="column-reverse" justify="flex-end" gridColumn={{ base: key === 'totalUserOps' ? '1 / -1' : 'auto', md: 'auto' }}>
-            <Text as="dt" fontSize="sm" color="whiteAlpha.900">{label}</Text>
-            <Text as="dd" m={0} fontSize="2xl" fontWeight="600" sx={{ fontVariantNumeric: 'tabular-nums' }} overflowWrap="anywhere">
-              {isLoading ? '…' : (aggregated[key] ?? '—')}
-            </Text>
-          </Flex>
+          <div key={key}><dt>{label}</dt><dd>{isLoading ? '…' : count(aggregated[key])}</dd></div>
         ))}
-      </SimpleGrid>
-      <Flex justify="center" wrap="wrap" columnGap={5} color="#C4B5FD" fontSize="sm">
-        <Box as={Link} href="/docs/what-is-poa" py={3} textDecoration="underline">Introduction to Poa</Box>
-        <Box as={Link} href="/docs/TheGraph" py={3} textDecoration="underline">How Poa collects this data</Box>
-      </Flex>
-    </Container>
-  </Box>
-);
-
-export default HeroSection;
+      </dl>
+      <p className={styles.note}>Network totals include organizations created over time. The <Link href="/explore">organization directory</Link> shows groups currently supported by Poa.</p>
+    </>
+  );
+}

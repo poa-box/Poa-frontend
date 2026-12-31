@@ -118,95 +118,79 @@ Start with 50/50 if unsure. You can always adjust based on experience.`,
   selfAssessment: [
     {
       id: 'why_custom',
-      question: 'Why are you choosing custom governance?',
-      why: `Understanding your motivation helps determine if custom is the right
-choice. Sometimes custom is necessary; sometimes a template would serve you better.`,
+      question: 'Why start with your own rules?',
       options: [
         {
           value: 'unique',
-          label: 'Our organization is genuinely unique and doesn\'t fit templates',
-          feedback: 'Custom may be appropriate. Consider what makes you unique and why templates don\'t work.',
+          label: 'Our group needs its own rules',
+          feedback: 'List the decisions your group needs to make together.',
           riskLevel: 'low',
-          emoji: '✨'
         },
         {
           value: 'control',
-          label: 'I want full control over every setting',
-          feedback: 'Consider: is this about control or about meeting specific needs? Templates can be customized too.',
+          label: 'I want to choose every setting',
+          feedback: 'You can also edit any of the other templates.',
           riskLevel: 'medium',
-          emoji: '🎛️'
         },
         {
           value: 'learning',
-          label: 'I want to learn how governance works by building it',
-          feedback: 'Great reason! Just remember that learning experiments can be forked later if they don\'t work.',
+          label: 'I want to learn by trying different rules',
+          feedback: 'Try comparing two voting rules before launch.',
           riskLevel: 'medium',
-          emoji: '📚'
         },
         {
           value: 'unsure',
-          label: 'Not sure - none of the templates seemed right',
-          feedback: 'Consider looking at templates again. They\'re flexible and might work with customization.',
+          label: 'I’m still exploring',
+          feedback: 'You can explore another template before you decide.',
           riskLevel: 'high',
-          emoji: '🤔'
         },
       ],
     },
     {
       id: 'experience_level',
-      question: 'How much experience do you have with governance design?',
-      why: `Governance design is harder than it looks. Honest self-assessment helps
-you know when to rely on patterns vs. innovate.`,
+      question: 'Have you helped set up a group before?',
       options: [
         {
           value: 'expert',
-          label: 'Expert - I\'ve designed or led multiple organizations',
-          feedback: 'You likely know the tradeoffs. Trust your experience, but stay humble.',
+          label: 'I’ve helped lead several groups',
+          feedback: 'Which rules have worked well for your other groups?',
           riskLevel: 'low',
-          emoji: '🎯'
         },
         {
           value: 'moderate',
-          label: 'Moderate - I\'ve been part of organizations and understand basics',
-          feedback: 'Start with simpler governance and evolve. You don\'t need everything figured out day one.',
+          label: 'I’ve taken part in group decisions',
+          feedback: 'Start with a decision you remember making together.',
           riskLevel: 'medium',
-          emoji: '📈'
         },
         {
           value: 'beginner',
-          label: 'Beginner - this is my first time designing governance',
-          feedback: 'Strongly consider starting with a template and customizing. You can always change later.',
+          label: 'This is my first time setting up a group',
+          feedback: 'Start with who can join and how each member can vote.',
           riskLevel: 'high',
-          emoji: '🌱'
         },
       ],
     },
     {
       id: 'studied_similar',
       question: 'Have you studied similar organizations?',
-      why: `The best custom governance builds on what's worked elsewhere. Original
-doesn't mean ignoring prior art.`,
       options: [
         {
           value: 'yes_deeply',
-          label: 'Yes - I\'ve researched several similar organizations',
-          feedback: 'Excellent. Apply what you\'ve learned.',
+          label: 'I’ve looked closely at several groups',
+          feedback: 'Pick one rule you’d like to borrow.',
           riskLevel: 'low',
-          emoji: '📚'
         },
         {
           value: 'somewhat',
-          label: 'Somewhat - I know of some but haven\'t studied deeply',
-          feedback: 'Consider spending more time researching before finalizing. It\'s worth the investment.',
+          label: 'I know a little about similar groups',
+          feedback: 'Consider asking a similar group how it welcomes new members.',
           riskLevel: 'medium',
-          emoji: '🔍'
         },
         {
           value: 'no',
-          label: 'No - I\'m building something new',
-          feedback: 'Strong recommendation: study at least 3 similar organizations before proceeding.',
+          label: 'I’m starting fresh',
+          feedback: 'Walk through your first decision with a teammate.',
           riskLevel: 'high',
-          emoji: '⚠️'
         },
       ],
     },
@@ -217,81 +201,68 @@ doesn't mean ignoring prior art.`,
     {
       id: 'governance_style',
       question: 'What\'s your preferred decision-making style?',
-      why: `This fundamental choice shapes everything else about your governance.`,
       options: [
         {
           value: 'democratic',
-          label: 'Democratic - every member has equal say',
-          impact: 'High democracy weight (70-100%)',
-          emoji: '🗳️'
+          label: 'Each member has an equal say',
+          feedback: 'Give equal votes all the weight in your voting rules.',
         },
         {
           value: 'meritocratic',
-          label: 'Meritocratic - influence earned through contribution',
-          impact: 'High participation weight (60-80%)',
-          emoji: '🏆'
+          label: 'Contributions carry more weight',
+          feedback: 'Decide which kinds of work earn rewards and how they affect voting.',
         },
         {
           value: 'balanced',
-          label: 'Balanced - mix of equal voice and earned influence',
-          impact: 'Even split (40-60% democracy)',
-          emoji: '⚖️'
+          label: 'Equal votes and contributions count equally',
+          feedback: 'Try an even split between equal votes and rewards for work.',
         },
         {
           value: 'hierarchical',
-          label: 'Hierarchical - leaders decide with input from members',
-          impact: 'Lower quorum, stronger role distinctions',
-          emoji: '📊'
+          label: 'Leaders decide with input from members',
+          feedback: 'Choose who can propose changes and who can vote. Use polls to hear from others.',
         },
       ],
     },
     {
       id: 'decision_frequency',
       question: 'How often will your organization make collective decisions?',
-      why: `Frequent voting requires different governance than occasional major decisions.`,
       options: [
         {
           value: 'frequent',
-          label: 'Frequently - multiple decisions per week',
-          impact: 'Lower quorum, streamlined processes',
-          emoji: '⚡'
+          label: 'Several times a week',
+          feedback: 'Decide which routine choices a project team can make together.',
         },
         {
           value: 'moderate',
-          label: 'Moderately - a few decisions per month',
-          impact: 'Balanced quorum and process',
-          emoji: '📅'
+          label: 'A few times a month',
+          feedback: 'Agree on a regular time to read and discuss proposals.',
         },
         {
           value: 'rare',
-          label: 'Rarely - only major decisions come to vote',
-          impact: 'Higher quorum, more deliberation',
-          emoji: '🏔️'
+          label: 'Only for major decisions',
+          feedback: 'List the decisions that need a vote from the whole group.',
         },
       ],
     },
     {
       id: 'member_commitment',
       question: 'What level of commitment do you expect from members?',
-      why: `Governance should match realistic engagement levels, not ideal ones.`,
       options: [
         {
           value: 'high',
-          label: 'High - members are deeply committed',
-          impact: 'Can expect higher participation, more complex processes work',
-          emoji: '🔥'
+          label: 'Regular involvement',
+          feedback: 'Consider how many members can reliably vote on each proposal.',
         },
         {
           value: 'medium',
-          label: 'Medium - members are engaged but have other priorities',
-          impact: 'Need accessible governance, async options',
-          emoji: '⚖️'
+          label: 'Occasional help alongside other commitments',
+          feedback: 'Choose a minimum voter count that works during busy weeks.',
         },
         {
           value: 'low',
-          label: 'Low - casual membership, variable engagement',
-          impact: 'Simple governance, low barriers, delegation',
-          emoji: '🌊'
+          label: 'Casual participation',
+          feedback: 'Plan how to reach members who check in less often.',
         },
       ],
     },
@@ -416,7 +387,7 @@ for review and change. Expect to iterate. First-time-right is unrealistic.`,
     tooltips: {
       democracyWeight: 'How much voting power comes from equal membership (one person, one vote)',
       participationWeight: 'How much voting power is earned through active engagement',
-      quorum: 'Minimum participation for valid decisions',
+      quorum: 'Percentage of support needed to pass a decision',
     },
     contextualHelp: {
       'high-risk-warning': {

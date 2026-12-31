@@ -133,81 +133,54 @@ works beautifully in small teams but needs structure as organizations grow.`,
     {
       id: 'group_size',
       question: 'How many people will be in your cooperative?',
-      why: `Group size fundamentally changes how democracy works. Small groups can
-make decisions around a table. Larger groups need more structure to coordinate
-effectively without endless meetings.`,
       options: [
         {
           value: 'small',
-          label: '2-10 people',
-          impact: 'Can handle more direct democracy—everyone knows everyone',
-          emoji: '👥'
+          label: '1–10 people',
         },
         {
           value: 'medium',
-          label: '11-50 people',
-          impact: 'Benefits from clear processes while staying highly democratic',
-          emoji: '👥👥'
+          label: '11–50 people',
         },
         {
           value: 'large',
-          label: '50+ people',
-          impact: 'Needs delegation and working groups to function smoothly',
-          emoji: '👥👥👥'
+          label: '51 or more people',
         },
       ],
     },
     {
       id: 'trust_level',
       question: 'How well do the founding members know each other?',
-      why: `Trust determines how much structure you need initially. Close friends
-can make informal decisions. New acquaintances benefit from clear processes
-that build trust over time through consistent, fair governance.`,
       options: [
         {
           value: 'high',
-          label: 'Close friends or long-time colleagues',
-          impact: 'Can lean more democratic from day one',
-          emoji: '🤝'
+          label: 'We’re close friends or longtime colleagues',
         },
         {
           value: 'medium',
-          label: 'Know each other somewhat',
-          impact: 'Moderate structure helps build deeper trust',
-          emoji: '🤝'
+          label: 'We know each other a little',
         },
         {
           value: 'low',
-          label: 'Just met or new acquaintances',
-          impact: 'More structure builds trust through consistent process',
-          emoji: '🤝'
+          label: 'We’ve just met',
         },
       ],
     },
     {
       id: 'decision_speed',
       question: 'How quickly do you need to make decisions?',
-      why: `Fast-moving industries need efficient governance. More deliberative
-organizations can take time for consensus-building. Neither is better—it
-depends on your context.`,
       options: [
         {
           value: 'fast',
-          label: 'Fast - competitive industry, need to move quickly',
-          impact: 'Delegate routine decisions, reserve voting for big ones',
-          emoji: '⚡'
+          label: 'We often need to decide quickly',
         },
         {
           value: 'moderate',
-          label: 'Moderate - some decisions are time-sensitive',
-          impact: 'Balanced approach with clear escalation paths',
-          emoji: '⏱️'
+          label: 'Some decisions have deadlines',
         },
         {
           value: 'slow',
-          label: 'Deliberative - can take time for consensus',
-          impact: 'More discussion and broader participation per decision',
-          emoji: '🐢'
+          label: 'We usually have time to talk things through',
         },
       ],
     },
@@ -222,9 +195,7 @@ depends on your context.`,
         participationWeight: 20,
         quorum: 50,
       },
-      reasoning: `80% democracy / 20% participation is the sweet spot for most
-cooperatives. Everyone has strong voice, but active engagement is rewarded.
-Half the members need to participate for decisions to be valid.`,
+      reasoning: 'Give each worker a strong voice and recognize the work people put into the cooperative.',
     },
     'small-high-trust': {
       name: 'Founding Team',
@@ -234,9 +205,7 @@ Half the members need to participate for decisions to be valid.`,
         participationWeight: 5,
         quorum: 60,
       },
-      reasoning: `With high trust and small numbers, you can embrace near-pure
-democracy. The small participation weight still rewards consistent engagement
-without dominating outcomes. Higher quorum ensures broad buy-in.`,
+      reasoning: 'For a small team that knows each other well, keep votes nearly equal and ask for broad support.',
     },
     'growing-mixed-trust': {
       name: 'Growing Cooperative',
@@ -246,9 +215,7 @@ without dominating outcomes. Higher quorum ensures broad buy-in.`,
         participationWeight: 30,
         quorum: 40,
       },
-      reasoning: `As you grow and bring in people who don't know each other yet,
-more participation weight creates healthy structure. Lower quorum prevents
-decision paralysis. Increase democracy weight as trust develops.`,
+      reasoning: 'As new workers join, let equal votes carry most of the decision while recognizing contributions.',
     },
     'large-enterprise': {
       name: 'Enterprise Cooperative',
@@ -258,9 +225,7 @@ decision paralysis. Increase democracy weight as trust develops.`,
         participationWeight: 40,
         quorum: 30,
       },
-      reasoning: `At scale, you need efficient coordination. 60/40 maintains
-democratic foundations while empowering engaged members to move things forward.
-Lower quorum acknowledges that not everyone can participate in every decision.`,
+      reasoning: 'Give workers across teams a say and recognize the work they do for the whole cooperative.',
     },
     'fast-paced': {
       name: 'Agile Cooperative',
@@ -270,9 +235,7 @@ Lower quorum acknowledges that not everyone can participate in every decision.`,
         participationWeight: 30,
         quorum: 35,
       },
-      reasoning: `Fast-moving environments need efficient decision-making. Higher
-participation weight empowers those actively engaged to move quickly on routine
-matters while preserving democracy for strategic decisions.`,
+      reasoning: 'When decisions come up often, give equal votes the larger share and set a lower bar for approval.',
     },
   },
 
@@ -497,7 +460,7 @@ typically vote, a 50% quorum means nothing ever passes.`,
     tooltips: {
       democracyWeight: 'Percentage of voting power from equal membership (one person, one vote)',
       participationWeight: 'Percentage of voting power earned through active contribution',
-      quorum: 'Minimum percentage of members who must participate for a decision to be valid',
+      quorum: 'Percentage of support needed to pass a decision',
       hybridVoting: 'Combines democratic equality with recognition for active engagement',
     },
     contextualHelp: {

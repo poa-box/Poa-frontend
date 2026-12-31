@@ -13,6 +13,7 @@ import {
   decodeOrgDeploymentResult,
   detectOrgDeployerSchema,
   encodeOrgDeploymentCalldata,
+  getOrgDeployFunctionName,
   getOrgDeployerInterface,
   parseOrgDeploymentReceipt,
 } from './orgDeployerBoundary';
@@ -111,6 +112,7 @@ describe('exact OrgDeployer ABI boundary', () => {
     expect(ORG_DEPLOYER_SELECTORS[ORG_DEPLOYER_SCHEMA.ACCESS_V2]).toEqual({
       deployFullOrg: '0x972034ae',
       deployFullOrgWithZkEmail: '0x45a5da08',
+      deployFullOrgWithIssuanceLimits: '0xd123afc8',
       orgDeployed: '0x77520609d4c0603098a23801e4e2cc75fa112e7cbb7d1520376e4d76834cd70e',
     });
   });
@@ -172,6 +174,54 @@ describe('exact OrgDeployer ABI boundary', () => {
       schema: ORG_DEPLOYER_SCHEMA.LEGACY,
       calldata: legacy.slice(0, -64),
     })).toThrow(/Legacy organization deployment is retired/i);
+  });
+});
+
+describe('opt-in initial reward limits', () => {
+  const schema = ORG_DEPLOYER_SCHEMA.ACCESS_V2;
+  const iface = getOrgDeployerInterface(schema);
+  const rewardLimits = {
+    epochCap: '9007199254740993.000000000000000001',
+    delegatedAwardCap: '100.125',
+    creatorRewardCap: '1.000000000000000001',
+  };
+
+  it.each([true, false])('encodes the same deployment and optional email settings (email=%s)', zkEmailEnabled => {
+    const params = accessV2Params();
+    params.educationHubConfig.enabled = true;
+    const calldata = encodeOrgDeploymentCalldata({ schema, params, zkEmailEnabled, rewardLimits });
+    expect(calldata.slice(0, 10)).toBe('0xd123afc8');
+    const method = getOrgDeployFunctionName(zkEmailEnabled, rewardLimits);
+    expect(method).toBe('deployFullOrgWithIssuanceLimits');
+    expect(assertOrgDeploymentCalldataSchema({ schema, calldata })).toBe(method);
+    const [deployment, email, policy] = iface.decodeFunctionData(method, calldata);
+    expect(iface.encodeFunctionData('deployFullOrg', [deployment]))
+      .toBe(encodeOrgDeploymentCalldata({ schema, params }));
+    expect(email.enabled).toBe(zkEmailEnabled);
+    expect(email.initialRoot).toBe(ethers.constants.HashZero);
+    expect(email.initialCid).toBe(ethers.constants.HashZero);
+    expect(policy.map(value => value.toString())).toEqual([
+      '9007199254740993000000000000000001', '100125000000000000000', '1000000000000000001',
+    ]);
+    const data = iface.encodeFunctionResult(method, [ADDRESSES.slice(0, 10)]);
+    const result = decodeOrgDeploymentResult({ schema, calldata, data });
+    expect(result.membershipAuthority).toBe(ADDRESSES[8]);
+    expect(result.zkEmailInvites).toBe(ADDRESSES[9]);
+  });
+
+  it('preserves the standard methods when limits are absent and refuses malformed opt-ins', () => {
+    const params = accessV2Params();
+    const encode = (limits, zkEmailEnabled = false) =>
+      encodeOrgDeploymentCalldata({ schema, params, zkEmailEnabled, rewardLimits: limits });
+    expect(encode(null, true).slice(0, 10)).toBe('0x45a5da08');
+    expect(encode(undefined).slice(0, 10)).toBe('0x972034ae');
+    expect(() => encode({}, true)).toThrow(/seven-day limit/);
+    expect(() => encode(rewardLimits)).toThrow(/enable learning/i);
+    expect(() => encode({ ...rewardLimits, creatorRewardCap: '0', epochCap: '1' })).toThrow(/cannot exceed/);
+    expect(() => encode({ ...rewardLimits, creatorRewardCap: '' })).not.toThrow();
+    expect(() => encodeOrgDeploymentCalldata({ schema, params: { ...params, rewardLimits } })).toThrow(/separately/);
+    expect(() => encodeOrgDeploymentCalldata({ schema: ORG_DEPLOYER_SCHEMA.LEGACY, params: legacyParams(), rewardLimits }))
+      .toThrow(/retired/);
   });
 });
 

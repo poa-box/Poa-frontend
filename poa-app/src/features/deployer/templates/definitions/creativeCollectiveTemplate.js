@@ -116,78 +116,54 @@ community and creative freedom.`,
     {
       id: 'creative_process',
       question: 'How do you make creative decisions together?',
-      why: `Some collectives collaborate on every piece. Others share resources
-but keep creative work individual. This fundamentally shapes your governance.`,
       options: [
         {
           value: 'consensus',
-          label: 'Consensus on everything - we create together',
-          impact: 'Higher quorum, more discussion, slower but unified',
-          emoji: '🤝'
+          label: 'We create together and decide by consensus',
         },
         {
           value: 'individual',
-          label: 'Individual ownership - we share resources, not creative control',
-          impact: 'Lower quorum for collective matters, full autonomy for creative work',
-          emoji: '🎭'
+          label: 'We share resources and make our own creative decisions',
         },
         {
           value: 'mixed',
-          label: 'Mixed - some collaborative projects, some individual',
-          impact: 'Flexible governance with clear boundaries',
-          emoji: '🎪'
+          label: 'We mix group and individual projects',
         },
       ],
     },
     {
       id: 'conflict_style',
       question: 'How do you prefer to resolve creative disagreements?',
-      why: `Creative visions can clash. Your conflict resolution style should
-match your collective's culture, not fight against it.`,
       options: [
         {
           value: 'discussion',
-          label: 'Extended discussion until we find common ground',
-          impact: 'Higher quorum, longer timelines, consensus-focused',
-          emoji: '💭'
+          label: 'Talk until we agree',
         },
         {
           value: 'vote',
-          label: 'Vote and move on - we respect the majority decision',
-          impact: 'Lower quorum, faster decisions, some may disagree',
-          emoji: '🗳️'
+          label: 'Vote and follow the result',
         },
         {
           value: 'defer',
-          label: 'Defer to the creator - whoever leads the project decides',
-          impact: 'Project-level autonomy, collective governance minimal',
-          emoji: '🎬'
+          label: 'Let the project lead decide',
         },
       ],
     },
     {
       id: 'collective_size',
       question: 'How many artists are in your collective?',
-      why: `Small collectives can govern informally. Larger ones need more
-structure to prevent chaos or invisible hierarchies.`,
       options: [
         {
           value: 'small',
-          label: '2-5 artists',
-          impact: 'Can discuss everything, informal governance works',
-          emoji: '🎨'
+          label: '1–5 artists',
         },
         {
           value: 'medium',
-          label: '6-15 artists',
-          impact: 'Need some structure, but can stay relatively flat',
-          emoji: '🎨🎨'
+          label: '6–15 artists',
         },
         {
           value: 'large',
-          label: '15+ artists',
-          impact: 'Need clear processes to prevent informal hierarchies',
-          emoji: '🎨🎨🎨'
+          label: '16 or more artists',
         },
       ],
     },
@@ -202,9 +178,7 @@ structure to prevent chaos or invisible hierarchies.`,
         participationWeight: 10,
         quorum: 50,
       },
-      reasoning: `High democracy weight ensures equal creative voice. The small
-participation weight recognizes those who engage with collective governance
-while preserving fundamental equality.`,
+      reasoning: 'Give each artist a strong voice in shared decisions, with a little extra weight for contributions.',
     },
     'consensus-focused': {
       name: 'Consensus Collective',
@@ -214,8 +188,7 @@ while preserving fundamental equality.`,
         participationWeight: 0,
         quorum: 80,
       },
-      reasoning: `Pure democracy with high quorum ensures broad agreement before
-action. This works for collectives where unity is more important than speed.`,
+      reasoning: 'Give each artist an equal vote and ask for broad agreement before a proposal passes.',
     },
     'autonomous-artists': {
       name: 'Autonomous Artists',
@@ -225,8 +198,7 @@ action. This works for collectives where unity is more important than speed.`,
         participationWeight: 5,
         quorum: 40,
       },
-      reasoning: `Lower quorum for collective matters (space, money, events) while
-preserving democracy. Individual creative work isn't governed by the collective.`,
+      reasoning: 'For artists who work independently, keep shared decisions about space and resources close to one person, one vote.',
     },
     'project-based': {
       name: 'Project-Based Collective',
@@ -236,9 +208,7 @@ preserving democracy. Individual creative work isn't governed by the collective.
         participationWeight: 15,
         quorum: 35,
       },
-      reasoning: `Projects have creators who lead. Collective governance handles
-shared resources. Participation weight rewards those who engage with collective
-matters.`,
+      reasoning: 'When artists lead their own projects, keep group decisions mostly equal across members.',
     },
     'large-collective': {
       name: 'Large Collective',
@@ -248,8 +218,7 @@ matters.`,
         participationWeight: 15,
         quorum: 35,
       },
-      reasoning: `Larger collectives need lower quorum to function and slightly
-more participation weight to encourage engagement in governance.`,
+      reasoning: 'As more artists join, give everyone a voice and recognize the work that keeps the collective running.',
     },
   },
 
@@ -457,7 +426,7 @@ tension from personal conflict dressed up as creative disagreement.`,
     tooltips: {
       democracyWeight: 'In creative collectives, high democracy (90%+) ensures every artist has equal voice in collective matters',
       participationWeight: 'Low participation weight (5-15%) recognizes engagement without undermining equality',
-      quorum: 'How many must participate for collective decisions. Higher for consensus-focused, lower for autonomous collectives',
+      quorum: 'Percentage of support needed to pass a decision',
     },
     contextualHelp: {
       'pure-democracy': {

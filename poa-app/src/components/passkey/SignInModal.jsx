@@ -4,7 +4,7 @@
  * Does NOT handle account creation (use SolidarityOnboardingModal for that).
  */
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   ModalOverlay,
@@ -26,6 +26,29 @@ import { useWalletAction } from '@/components/common/WalletActionButton';
 import { useWalletUI } from '@/context/WalletContext';
 import useOnboardingColors from '@/components/shared/useOnboardingColors';
 import { useAuth } from '@/context/authState';
+
+const marketingFocus = { outline: '3px solid #4536bb', outlineOffset: '2px' };
+
+function MarketingAction({ label, hint, ...action }) {
+  return (
+    <Button
+      type="button" variant="unstyled" display="flex" alignItems="center" justifyContent="space-between"
+      w="100%" h="auto" minH="64px" py="13px" px={0} gap={3}
+      borderTop="1px solid #c9cfc1" borderRadius={0} color="inherit" fontFamily="inherit"
+      textAlign="left" whiteSpace="normal" lineHeight="1.55" fontSize="18px" fontWeight="600"
+      _hover={{ bg: '#f5f1e5' }} _active={{ bg: '#efe8d9' }} _focusVisible={marketingFocus}
+      {...action}
+    >
+      <span>
+        {label}
+        <Text as="span" display="block" fontSize="14px" color="#485c54" fontWeight="400">{hint}</Text>
+      </span>
+      <Icon viewBox="0 0 24 24" boxSize="22px" flexShrink={0} aria-hidden="true">
+        <path d="M3 12h17M12 4l8 8-8 8" stroke="currentColor" strokeWidth="1.75" fill="none" />
+      </Icon>
+    </Button>
+  );
+}
 
 export default function SignInModal({ isOpen, onClose, onSuccess, onCreateAccount, variant }) {
   const { connectPasskey, passkeyConnecting } = useAuth();
@@ -70,6 +93,58 @@ export default function SignInModal({ isOpen, onClose, onSuccess, onCreateAccoun
     onCreateAccount?.();
   };
 
+  const prepare = { onMouseEnter: walletIntent.prepare, onFocus: walletIntent.prepare };
+  const passkeyAction = {
+    ...prepare,
+    onClick: passkeyIntent.run,
+    isLoading: passkeyIntent.pending || passkeyConnecting,
+    isDisabled: walletIntent.pending,
+    loadingText: 'Signing in...',
+  };
+  const walletAction = {
+    ...prepare,
+    onClick: walletIntent.run,
+    isLoading: walletIntent.pending,
+    isDisabled: passkeyIntent.pending || passkeyConnecting,
+    loadingText: 'Opening…',
+  };
+
+  if (variant === 'marketing') {
+    // The modal portal is outside MarketingRoot, including on static page sign-in.
+    const inset = 'clamp(21px, 4vw, 36px)';
+    return (
+      <Modal isOpen={isOpen} onClose={handleClose} isCentered scrollBehavior="inside" size="xl">
+        <ModalOverlay bg="rgba(14, 28, 26, .66)" />
+        <ModalContent
+          bg="#fffaf0" color="#173329" border="1px solid #142b22" borderRadius="4px"
+          w="calc(100% - 32px)" maxW="575px" maxH="calc(100dvh - 32px)" my={4}
+          fontFamily="'Public Sans', system-ui, sans-serif" lineHeight="1.55"
+        >
+          <ModalHeader
+            pt={inset} pl={inset} pr="56px" pb="18px" fontFamily="'Bricolage Grotesque', system-ui, sans-serif"
+            fontSize="clamp(31px, 4vw, 42px)" fontWeight="780" letterSpacing="-.052em" lineHeight="1.02"
+          >
+            Sign in to Poa
+          </ModalHeader>
+          <ModalCloseButton aria-label="Close" boxSize="44px" top="5px" right="5px" _focusVisible={marketingFocus} />
+          <ModalBody px={inset} pt={0} pb={inset}>
+            <Text mb="20px" fontSize="16px">Use the same method you chose when you joined.</Text>
+            {error && <Alert status="error" role="alert"><AlertIcon />{error}</Alert>}
+            <MarketingAction
+              label="Sign in with a passkey" hint="Use your fingerprint, face or device PIN."
+              {...passkeyAction}
+            />
+            {walletIntent.error && <Alert status="error" role="alert"><AlertIcon />Couldn’t open wallets. Try again below.</Alert>}
+            <MarketingAction label="Connect a wallet" hint="Choose your existing wallet." {...walletAction} />
+            {onCreateAccount && (
+              <MarketingAction label="Create an account" hint="For people joining Poa for the first time." onClick={handleCreateAccount} />
+            )}
+          </ModalBody>
+        </ModalContent>
+      </Modal>
+    );
+  }
+
   return (
     <Modal isOpen={isOpen} onClose={handleClose} isCentered size="md">
       <ModalOverlay bg="blackAlpha.600" />
@@ -100,15 +175,9 @@ export default function SignInModal({ isOpen, onClose, onSuccess, onCreateAccoun
               {isJoin ? 'Sign in to pick up where you left off.' : "Choose how you'd like to sign in"}
             </Text>
 
-            {/* Passkey sign-in */}
             {/* Passkey sign-in — always visible */}
               <Button
-                onClick={passkeyIntent.run}
-                onMouseEnter={walletIntent.prepare}
-                onFocus={walletIntent.prepare}
-                isLoading={passkeyIntent.pending || passkeyConnecting}
-                isDisabled={walletIntent.pending}
-                loadingText="Signing in..."
+                {...passkeyAction}
                 w="100%"
                 h="auto"
                 py={4}
@@ -149,12 +218,7 @@ export default function SignInModal({ isOpen, onClose, onSuccess, onCreateAccoun
             {walletIntent.error && <Alert status="error" role="alert"><AlertIcon />Couldn’t open wallets. Try again below.</Alert>}
             {/* Wallet sign-in */}
             <Button
-              onClick={walletIntent.run}
-              onMouseEnter={walletIntent.prepare}
-              onFocus={walletIntent.prepare}
-              isLoading={walletIntent.pending}
-              isDisabled={passkeyIntent.pending || passkeyConnecting}
-              loadingText="Opening…"
+              {...walletAction}
               w="100%"
               h="auto"
               py={4}

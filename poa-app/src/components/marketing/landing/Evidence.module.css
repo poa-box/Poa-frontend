@@ -1,0 +1,33 @@
+.link { color: inherit; text-align: left; }
+.dialog {
+  width: min(42rem, 92vw);
+  max-height: 90dvh;
+  padding: 0;
+  margin: auto;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 400 1rem/1.5 var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+  text-align: left;
+}
+.dialog::backdrop { background: rgb(21 19 41 / 65%); }
+.inside { padding: clamp(20px, 4vw, 36px); }
+.close {
+  float: right;
+  position: sticky;
+  top: 6px;
+  font: 500 32px/1 var(--display);
+  background: var(--paper);
+  width: 44px;
+  height: 44px;
+  margin: -9px -10px 6px 8px;
+  border-radius: 100px;
+}
+.close:hover { background: var(--lilac); }
+.inside h2 { font: 750 clamp(28px, 3.5vw, 40px)/1 var(--display); letter-spacing: -.04em; }
+.inside p, .inside figure { margin: 1em 0; }
+.inside img { max-height: 49vh; width: 100%; object-fit: contain; }
+.inside figcaption { color: var(--steel); font-size: 14px; margin-top: 12px; }

@@ -118,80 +118,54 @@ and Bankless prove that decentralized communities can coordinate at scale.`,
     {
       id: 'community_type',
       question: 'What kind of community are you building?',
-      why: `Geographic communities have different dynamics than interest-based or
-professional ones. Local communities often need representation; digital communities
-can be more direct.`,
       options: [
         {
           value: 'geographic',
-          label: 'Geographic - neighbors, local area, city',
-          impact: 'May need elected representatives for non-digital members',
-          emoji: '📍'
+          label: 'Neighbors in the same area',
         },
         {
           value: 'interest',
-          label: 'Interest-based - hobby, cause, fandom',
-          impact: 'Can use direct participation more easily',
-          emoji: '🎯'
+          label: 'People with a shared interest or cause',
         },
         {
           value: 'professional',
-          label: 'Professional - industry, field, practice',
-          impact: 'Balance expertise with democratic participation',
-          emoji: '💼'
+          label: 'People in the same profession',
         },
       ],
     },
     {
       id: 'existing_structure',
-      question: 'Does your community have existing governance?',
-      why: `New communities can design governance from scratch. Established
-communities with existing structures need to transition carefully.`,
+      question: 'How does your community make decisions today?',
       options: [
         {
           value: 'none',
-          label: 'None - we\'re starting fresh',
-          impact: 'Can design governance optimally from day one',
-          emoji: '🌱'
+          label: 'We’re starting fresh',
         },
         {
           value: 'informal',
-          label: 'Informal - we have leaders but no formal structure',
-          impact: 'Need to formalize existing power dynamics',
-          emoji: '🤝'
+          label: 'We have informal leaders',
         },
         {
           value: 'formal',
-          label: 'Formal - we have bylaws, committees, or similar',
-          impact: 'Need to map existing structure to new governance',
-          emoji: '📋'
+          label: 'We have written rules or committees',
         },
       ],
     },
     {
       id: 'expected_participation',
       question: 'How engaged do you expect members to be?',
-      why: `Some communities have highly engaged members. Others have many
-casual members. Your governance needs to work with your actual participation
-patterns, not ideal ones.`,
       options: [
         {
           value: 'high',
-          label: 'High - most members actively participate',
-          impact: 'Can use higher quorums, more direct democracy',
-          emoji: '🔥'
+          label: 'Most members will take part regularly',
         },
         {
           value: 'moderate',
-          label: 'Moderate - a core group plus occasional participants',
-          impact: 'Balance direct participation with delegation',
-          emoji: '⚖️'
+          label: 'A core group will take part regularly and others occasionally',
         },
         {
           value: 'low',
-          label: 'Low - many members, few consistently active',
-          impact: 'Need low quorums, strong delegates, async voting',
-          emoji: '🌙'
+          label: 'Only a few members will take part regularly',
         },
       ],
     },
@@ -206,9 +180,7 @@ patterns, not ideal ones.`,
         participationWeight: 50,
         quorum: 30,
       },
-      reasoning: `The 50/50 split balances equal voice with rewarding engagement.
-30% quorum acknowledges that not everyone participates in every decision while
-ensuring decisions have legitimacy.`,
+      reasoning: 'Give everyone a voice in neighborhood decisions while recognizing the work members do together.',
     },
     'active-community': {
       name: 'Active Community',
@@ -218,8 +190,7 @@ ensuring decisions have legitimacy.`,
         participationWeight: 30,
         quorum: 40,
       },
-      reasoning: `High-engagement communities can lean more democratic because
-participation is already strong. Higher quorum ensures broad agreement.`,
+      reasoning: 'When many members take part, equal votes can carry most of the decision.',
     },
     'broad-community': {
       name: 'Broad Community',
@@ -229,9 +200,7 @@ participation is already strong. Higher quorum ensures broad agreement.`,
         participationWeight: 70,
         quorum: 20,
       },
-      reasoning: `When participation is low, weight governance toward those who
-do show up. Low quorum prevents paralysis. This rewards engagement while
-keeping the door open for all members.`,
+      reasoning: 'When a smaller group does much of the work, you can give their contributions more weight.',
     },
     'neighborhood': {
       name: 'Neighborhood Organization',
@@ -241,10 +210,7 @@ keeping the door open for all members.`,
         participationWeight: 40,
         quorum: 25,
       },
-      reasoning: `Geographic communities include people with varying digital
-access. Moderate democracy weight ensures non-digital participants still
-have voice. Consider elected representatives for those who can't participate
-directly.`,
+      reasoning: 'Give neighbors an equal say on local issues, with extra weight for work they do together.',
     },
     'professional-community': {
       name: 'Professional Community',
@@ -254,9 +220,7 @@ directly.`,
         participationWeight: 60,
         quorum: 25,
       },
-      reasoning: `Professional communities benefit from weighting toward active
-contributors who understand the field deeply. But democracy ensures newcomers
-and diverse perspectives have voice.`,
+      reasoning: 'Recognize members who contribute to the field while giving newcomers a say.',
     },
     'transitioning': {
       name: 'Transitioning Community',
@@ -266,9 +230,7 @@ and diverse perspectives have voice.`,
         participationWeight: 50,
         quorum: 35,
       },
-      reasoning: `Transitioning from existing governance needs careful balance.
-Start at 50/50 and adjust based on how the community adapts. Higher quorum
-ensures legitimacy during the transition.`,
+      reasoning: 'As your group moves from existing rules, try giving equal votes and contributions the same weight.',
     },
   },
 
@@ -476,7 +438,7 @@ community's actual participation patterns.`,
     tooltips: {
       democracyWeight: 'How much voting power comes from equal membership (one person, one vote)',
       participationWeight: 'How much voting power comes from active engagement in the community',
-      quorum: 'Minimum participation needed for a decision to be valid',
+      quorum: 'Percentage of support needed to pass a decision',
     },
     contextualHelp: {
       'low-quorum-warning': {

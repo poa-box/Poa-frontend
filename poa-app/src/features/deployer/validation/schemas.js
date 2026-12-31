@@ -33,7 +33,7 @@ export const ipfsHashSchema = z.string().optional();
  */
 export const linkSchema = z.object({
   name: z.string().min(1, 'Link name is required').max(50, 'Link name too long'),
-  url: z.string().url('Invalid URL'),
+  url: z.string().url('Invalid URL').regex(/^https?:\/\//i, 'Links must start with https:// or http://'),
 });
 
 // ============================================
@@ -116,15 +116,24 @@ export const hatConfigSchema = z.object({
   mutableHat: z.boolean(),
 });
 
-/**
- * Single role schema
- */
+// Keep case and internal spaces for display. Only compare the trimmed names
+// case-insensitively, including when checking a draft outside the editor.
+const roleNameKey = name => typeof name === 'string' ? name.trim().toLowerCase() : '';
+const missingRoleName = 'Role name is required';
+export function roleNameError(name, roles, index) {
+  const key = roleNameKey(name);
+  if (!key) return missingRoleName;
+  return roles.some((role, i) => i !== index && roleNameKey(role.name) === key)
+    ? 'Role names must be unique' : '';
+}
+
 export const roleSchema = z.object({
   id: z.string(),
   name: z
     .string()
-    .min(1, 'Role name is required')
-    .max(32, 'Role name must be less than 32 characters'),
+    .trim()
+    .min(1, missingRoleName)
+    .max(32, 'Role names can have up to 32 characters'),
   image: z.string().optional(),
   canVote: z.boolean(),
   vouching: vouchingSchema,
@@ -144,17 +153,9 @@ export const rolesArraySchema = z
   .min(1, 'At least one role is required')
   .max(16, 'Maximum 16 roles allowed')
   .superRefine((roles, ctx) => {
-    // Check for unique names
-    const names = roles.map((r) => r.name.toLowerCase());
-    const uniqueNames = new Set(names);
-    if (uniqueNames.size !== names.length) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Role names must be unique',
-      });
-    }
-
     roles.forEach((role, idx) => {
+      const nameError = role.name && roleNameError(role.name, roles, idx);
+      if (nameError) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [idx, 'name'], message: nameError });
       if (legacyDraftIssues({ roles: [role] }).length) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: [idx],
           message: LEGACY_DRAFT_MESSAGE });

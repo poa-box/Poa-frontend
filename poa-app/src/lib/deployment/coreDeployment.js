@@ -5,7 +5,7 @@ import { buildDeploymentParams, deriveOrgId } from '@poa-box/core/tx/org';
 import { buildBootstrapConfig } from '@poa-box/core/deployment/bootstrap';
 import { validateParticipationTokenText } from '@poa-box/core/deployment/policy';
 import { parseDecimalAmountToRaw } from '@poa-box/core/amounts';
-import { getTokenByAddress } from '@/util/tokens';
+import { findCurrency, startingCurrencies } from '@/features/deployer/utils/startingWork';
 import { sliderToVotingConfig } from '@/features/deployer/utils/philosophyMapper';
 
 const deploymentType = new ethers.utils.Interface(OrgDeployerNewAbi)
@@ -29,13 +29,20 @@ const decimal = value => {
   }
   return value === undefined || value === null || value === '' ? '0' : String(value);
 };
-const decimalsFor = token => getTokenByAddress(token)?.decimals ?? 18;
 const amount = (value, decimals = 18) => ({ decimal: decimal(value), decimals });
 
 /** Form names retain their historical spelling; these are genesis role indices. */
-export function toCoreBootstrap(bootstrap = {}) {
+export function toCoreBootstrap(bootstrap = {}, chainId) {
+  const { projects = [], tasks = [] } = bootstrap;
+  const currencies = projects.length || tasks.length ? startingCurrencies(chainId) : [];
+  const decimalsFor = address => {
+    if (!address || address === ethers.constants.AddressZero) return 18; // no bounty
+    const currency = findCurrency(currencies, address);
+    if (!currency) throw new Error('Choose a bounty currency available on the selected network.');
+    return currency.decimals;
+  };
   return {
-    projects: (bootstrap.projects || []).map(project => {
+    projects: projects.map(project => {
       // A completely blank optional composer row has no protocol meaning.
       const bounties = (project.bounties || []).filter(bounty => bounty?.token || bounty?.cap);
       return {
@@ -51,7 +58,7 @@ export function toCoreBootstrap(bootstrap = {}) {
         bountyCaps: bounties.map(bounty => amount(bounty.cap, decimalsFor(bounty.token))),
       };
     }),
-    tasks: (bootstrap.tasks || []).map(task => ({
+    tasks: tasks.map(task => ({
       projectIndex: Number(task.projectIndex),
       payout: amount(task.payout),
       title: task.title,
@@ -63,9 +70,9 @@ export function toCoreBootstrap(bootstrap = {}) {
   };
 }
 
-export function buildHostBootstrap(bootstrap, roleCount = 16) {
+export function buildHostBootstrap(bootstrap, roleCount = 16, chainId) {
   const type = deploymentType.components.find(component => component.name === 'bootstrap');
-  return nameDeploymentTuple(buildBootstrapConfig(toCoreBootstrap(bootstrap), roleCount), type);
+  return nameDeploymentTuple(buildBootstrapConfig(toCoreBootstrap(bootstrap, chainId), roleCount), type);
 }
 
 export function toCorePaymaster(paymaster) {
@@ -169,7 +176,7 @@ export function toCoreDeployConfig(state, deployerAddress, options = {}) {
     ...(adminIndex == null || String(adminIndex) === ethers.constants.MaxUint256.toString()
       ? {} : { metadataAdminRoleIndex: Number(adminIndex) }),
     educationHub: { enabled: state.features?.educationHubEnabled === true },
-    bootstrap: toCoreBootstrap(state.bootstrap),
+    bootstrap: toCoreBootstrap(state.bootstrap, state.selectedChainId),
     paymaster: toCorePaymaster(state.paymaster),
     taskManagerPerms: { roleIndices: rows.map(([index]) => index), masks: rows.map(([, mask]) => mask) },
     token: { name: (organization.tokenName || '').trim(), symbol: (organization.tokenSymbol || '').trim() },

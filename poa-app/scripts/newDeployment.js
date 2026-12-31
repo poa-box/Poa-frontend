@@ -1,7 +1,7 @@
 import { ethers } from 'ethers';
 import { buildDeploymentParams, buildDeployFullOrg, buildDeployFullOrgWithZkEmail, deriveOrgId } from '@poa-box/core/tx/org';
 import { encodeIntent } from '@poa-box/core/tx/intent';
-import { ipfsCidToBytes32 } from '@poa-box/core/encoding/cid';
+import { cidV0ToBytes32 } from '@poa-box/core/encoding/cid';
 import { nameDeploymentTuple } from '@/lib/deployment/coreDeployment';
 import {
   ORG_DEPLOYER_SCHEMA, OrgDeployerBoundaryError, assertDeployedOrgDeployerSchema,
@@ -26,7 +26,7 @@ export function buildDeployCalldata({ config, deployerAddress, username = '',
   const orgId = deriveOrgId(config.orgName).orgId;
   const deployParams = buildDeploymentParams(config, {
     orgId, registryAddr: registryAddress, deployerAddress, deployerUsername: username,
-    metadataHash: infoIPFSHash ? ipfsCidToBytes32(infoIPFSHash) : ethers.constants.HashZero,
+    metadataHash: infoIPFSHash ? cidV0ToBytes32(infoIPFSHash) : ethers.constants.HashZero,
     regDeadline: regSignatureData?.regDeadline ?? 0, regNonce: regSignatureData?.regNonce ?? 0,
     regSignature: regSignatureData?.regSignature ?? '0x',
   });
@@ -55,6 +55,9 @@ export function buildDeployCalldata({ config, deployerAddress, username = '',
  * @param {ethers.BigNumber|null} [args.valueWei] - msg.value for paymaster funding
  * @param {string} args.orgDeployerSchema - Schema selected from VERSION(); required
  * @param {number} args.expectedChainId - Chain the user selected; required
+ * @param {string} [args.expectedAccount] - Founder who confirmed the preview
+ * @param {Function} [args.beforeSend] - Check that the preview scope is still current
+ * @param {Function} [args.onSubmitted] - Capture the hash before waiting for a receipt
  * @returns {Promise<{ receipt: Object, deployment: Object|null }>}
  */
 export async function deployWithCalldata({
@@ -64,6 +67,9 @@ export async function deployWithCalldata({
   valueWei = null,
   orgDeployerSchema,
   expectedChainId,
+  expectedAccount,
+  beforeSend,
+  onSubmitted,
 }) {
   assertOrgDeploymentCalldataSchema({ schema: orgDeployerSchema, calldata });
   if (!Number.isInteger(Number(expectedChainId)) || Number(expectedChainId) <= 0) {
@@ -85,21 +91,56 @@ export async function deployWithCalldata({
 
   const value = valueWei || ethers.BigNumber.from(0);
 
-  // The read-only simulation in /create already proved this reverts nowhere, so a
-  // failed estimate here is a node quirk rather than a bad config — fall back to a
-  // high ceiling rather than aborting a deploy the user already confirmed.
-  let gasLimit;
+  // The account balance or contract state can change while the preview is open.
+  // A failed estimate is not permission to send with a guessed gas limit.
+  const request = { to, data: calldata, value };
+  let estimate;
+  let blockLimit;
   try {
-    gasLimit = (await wallet.estimateGas({ to, data: calldata, value })).mul(120).div(100);
+    const [cost, block] = await Promise.all([wallet.estimateGas(request), wallet.provider.getBlock('latest')]);
+    estimate = ethers.BigNumber.from(cost);
+    blockLimit = ethers.BigNumber.from(block.gasLimit);
+    if (estimate.lte(0) || blockLimit.lte(0)) throw new Error('Invalid estimate.');
   } catch {
-    console.warn('[DEPLOY] Gas estimation failed after simulation; using fallback limit.');
-    gasLimit = ethers.BigNumber.from(25000000);
+    throw new OrgDeployerBoundaryError('We couldn’t estimate the cost. Check your wallet balance and try again. Nothing was sent.');
   }
+  if (estimate.gt(blockLimit)) {
+    throw new OrgDeployerBoundaryError('This setup is too large for the selected network. Try adding fewer projects or tasks at launch.');
+  }
+  const buffered = estimate.mul(120).div(100);
+  const gasLimit = buffered.gt(blockLimit) ? blockLimit : buffered;
+  if ((expectedAccount && (await wallet.getAddress()).toLowerCase() !== expectedAccount.toLowerCase())
+    || Number(await wallet.getChainId()) !== Number(expectedChainId)) {
+    throw new OrgDeployerBoundaryError('Your account or network changed. Review your setup again. Nothing was sent.');
+  }
+  await beforeSend?.();
 
-  const tx = await wallet.sendTransaction({ to, data: calldata, value, gasLimit });
-  console.log('[DEPLOY] Transaction sent:', tx.hash);
-  const receipt = await tx.wait();
-  console.log('[DEPLOY] Deployment confirmed:', receipt.transactionHash);
+  const tx = await wallet.sendTransaction({ ...request, gasLimit });
+  onSubmitted?.(tx.hash);
+  let timer;
+  let receipt;
+  try {
+    receipt = await Promise.race([
+      tx.wait(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Confirmation is taking longer than usual. Check the status before trying again.')), 120_000);
+      }),
+    ]);
+  } catch (error) {
+    // ethers rejects wait() on a mined revert and on a user-requested speed-up.
+    // Only follow a replacement ethers classified as the identical call.
+    if (error?.code === 'TRANSACTION_REPLACED' && error.reason === 'repriced'
+        && !error.cancelled && error.receipt?.transactionHash) {
+      receipt = error.receipt;
+      onSubmitted?.(receipt.transactionHash);
+    } else if (error?.receipt?.transactionHash === tx.hash && error.receipt.status === 0) {
+      receipt = error.receipt;
+    } else {
+      throw error;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
   const deployment = parseOrgDeploymentReceipt(receipt, orgDeployerSchema);
   return { receipt, deployment };
 }

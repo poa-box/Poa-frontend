@@ -1,39 +1,54 @@
-import { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
+import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { orgEntryPath } from '@/config/hostDefaultOrg';
 import SEOHead from '@/components/common/SEOHead';
 import { getPoaSchema, POA_DESCRIPTION } from '@/lib/seo.mjs';
 import { useLandingAccount } from '@/components/marketing/LandingAccountContext';
-import { PRODUCT_SHOTS } from '@/components/marketing/productShots';
+import { MarketingRoot } from '@/components/marketing/primitives';
+import MarketingNav from '@/components/marketing/chrome/MarketingNav';
+import MarketingFooter from '@/components/marketing/chrome/MarketingFooter';
+import Bakery from '@/components/marketing/landing/Bakery';
+import OvenVote from '@/components/marketing/landing/OvenVote';
+import { resolveTokenLabel } from '@/util/tokenLabel';
+import Campus from '@/components/marketing/landing/Campus';
+import GroupsAndQuestions from '@/components/marketing/landing/GroupsAndQuestions';
+import styles from '@/components/marketing/landing/Stories.module.css';
 
-// Marketing landing — direction A ("public works"). All sections share the
-// single scrollable page, so bundling them into the page chunk is cheaper than
-// separate HTTP requests with duplicated imports.
-import { MarketingRoot } from "@/components/marketing/primitives";
-import MarketingNav from "@/components/marketing/chrome/MarketingNav";
-import MarketingFooter from "@/components/marketing/chrome/MarketingFooter";
-import {
-  Hero,
-  LedgerStrip,
-  Problem,
-  TheWork,
-  TheSay,
-  TheMoney,
-  ThePeople,
-  Ethos,
-  StartClose,
-} from "@/components/marketing/landing";
+// The fictional bakery and radio station use Poa's default organization settings.
+const sampleLabel = resolveTokenLabel();
+
+function Examples() {
+  const [rule, setRule] = useState(0);
+  const oven = useRef(null);
+
+  function showVote(selectedRule) {
+    setRule(selectedRule);
+    oven.current.focus({ preventScroll: true });
+    oven.current.scrollIntoView({ block: 'start' });
+  }
+
+  return (
+    <>
+      <Bakery tokenLabel={sampleLabel} onVote={() => showVote(1)} />
+      <section id="how-it-works" className={styles.decision} ref={oven} tabIndex={-1} aria-label="How it works">
+        <div className={styles.vote}>
+          <OvenVote rule={rule} onRule={setRule} tokenLabel={sampleLabel} />
+        </div>
+      </section>
+      <Campus tokenLabel={sampleLabel} onCompare={() => showVote(0)} />
+    </>
+  );
+}
 
 export default function LandingPage() {
   const router = useRouter();
   const { accountNav, isSignInOpen, setIsSignInOpen } = useLandingAccount();
-  // Keep the static markup, but wait for the destination before starting
-  // the marketing directory and historical inflow requests.
   const [openingOrg, setOpeningOrg] = useState(null);
 
-  // The initial query can be empty in a static export. Read the browser URL
-  // on mount and again when navigating between root URLs client-side.
+  // Never begin the marketing directory reads while resolving an organization
+  // deep link or a custom domain from the statically exported root.
   useEffect(() => {
     if (!router.isReady) return;
     const path = orgEntryPath(window.location);
@@ -41,9 +56,7 @@ export default function LandingPage() {
     if (path) router.replace(path);
   }, [router, router.asPath]);
 
-  if (openingOrg) {
-    return <div style={{ minHeight: "100vh", background: "#ffffff" }} />;
-  }
+  if (openingOrg) return <div className={styles.opening} />;
 
   return (
     <>
@@ -54,22 +67,11 @@ export default function LandingPage() {
         ogImageAlt="Poa.box — Build together. Own Together"
         jsonLd={getPoaSchema()}
       />
-
-      {/* Prioritize the visible hero image and the exact font faces it uses. */}
       <Head>
-        <link rel="preload" href="/fonts/archivo-vf.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/fonts/public-sans-vf.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/fonts/plex-mono-400-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href={PRODUCT_SHOTS.taskDetail.src} as="image" />
+        <link rel="preload" href="/fonts/caveat.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </Head>
-
       <MarketingRoot className="pa-landing">
-        {/* Skip link — off-screen until focused, then pinned top-left. Same
-            anchor semantics + focus behavior as before, plain <a> + styled-jsx. */}
-        <a href="#main-content" className="pa-skip">
-          Skip to content
-        </a>
-
+        <a href="#main-content" className="pa-skip">Skip to content</a>
         <MarketingNav
           mounted
           isAuthHydrated={!!accountNav?.isAuthHydrated}
@@ -81,44 +83,18 @@ export default function LandingPage() {
           onSignInOpen={() => setIsSignInOpen(true)}
           signInPending={isSignInOpen && !accountNav}
         />
-
-        <main id="main-content">
-          <Hero />
-          <Problem />
-          <TheWork />
-          <TheSay />
-          <TheMoney />
-          <ThePeople />
-          <LedgerStrip enabled={openingOrg === false} />
-          <Ethos enabled={openingOrg === false} />
-          <StartClose />
+        <main id="main-content" tabIndex={-1}>
+          <Examples />
+          <GroupsAndQuestions enabled={openingOrg === false} />
+          <section id="start" className={styles.closing}>
+            <div className="pa-shell">
+              <h2>What will you build together?</h2>
+              <Link href="/create" prefetch={false} className="pa-action">Start an organization <span aria-hidden>→</span></Link>
+            </div>
+          </section>
         </main>
-
         <MarketingFooter />
-
-        <style jsx>{`
-          .pa-skip {
-            position: absolute;
-            left: -9999px;
-            top: 0;
-            z-index: 100;
-            background: var(--paper);
-            color: var(--ink);
-            font-family: var(--mono);
-            font-size: 0.875rem;
-            padding: 12px 16px;
-            border: 2px solid var(--signal);
-            text-decoration: none;
-          }
-          .pa-skip:focus {
-            left: 8px;
-            top: 8px;
-            outline: none;
-            box-shadow: none;
-          }
-        `}</style>
       </MarketingRoot>
-
     </>
   );
 }

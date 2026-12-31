@@ -1,0 +1,169 @@
+.question > div {
+  transform: rotate(-3deg);
+  font: 700 clamp(23px, 2.4cqw, 42px)/1 var(--hand);
+  color: #ffc1da;
+}
+.question h2 {
+  font: 735 clamp(40px, 4.4cqw, 72px)/1.02 var(--display);
+  margin: .51em 0 .44em;
+  max-width: 15ch;
+  letter-spacing: -.05em;
+}
+.question p { font-size: clamp(17px, 1.53cqw, 26px); line-height: 1.43; max-width: 35ch; margin-top: 1em; }
+.question .note { font-size: clamp(15px, 1.18cqw, 21px); max-width: 41ch; }
+.model { --yes: #e6fb7d; --no: #ffc1da; }
+.label { font-size: clamp(15px, 1.2cqw, 22px); font-weight: 620; text-align: center; margin-bottom: 12px; }
+.rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1.5px solid; border-radius: 9px; padding: 4px; }
+.rules button {
+  text-align: center;
+  font: 690 clamp(16px, 1.52cqw, 27px)/1.2 var(--display);
+  padding: 12px 5px;
+  border-radius: 5px;
+  min-height: 46px;
+}
+.rules button[aria-pressed=true] { background: #fffce8; color: var(--ink); }
+.rules button[aria-pressed=false]:hover { background: #27574d; }
+.ballots {
+  display: grid;
+  list-style: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3.1%;
+  margin: clamp(26px, 2.6cqw, 49px) 1.15%;
+  padding: 0;
+}
+.ballots li {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  color: #1d1b26;
+  border: 1.5px solid;
+  border-radius: 3px;
+  transform: rotate(-4deg);
+  background: #fffdf3;
+  box-shadow: 2px 2px #121a1a;
+  padding: .65em 0 .35em;
+  font: 600 clamp(17px, 1.6cqw, 27px)/1.1 var(--display);
+}
+.ballots li:nth-child(even) { transform: rotate(3deg); }
+.ballots small { font: 500 clamp(12px, 1.06cqw, 17px)/1.35 var(--sans); margin: 4px auto; max-width: 100%; }
+.ballots em {
+  font: 700 1.25em/1 var(--hand);
+  align-self: center;
+  padding: .12em .56em .18em;
+  border-radius: 50%;
+  background: var(--no);
+  transform: rotate(-5deg);
+  margin: .11em 0 auto;
+}
+.ballots em[data-yes=true] { background: var(--yes); }
+.ballots b { margin: .44em .3em 0; padding-top: .28em; font-size: 1.32em; letter-spacing: -.04em; border-top: 1px dashed #8b8a83; }
+.sr { position: absolute; clip-path: inset(50%); white-space: nowrap; width: 1px; height: 1px; overflow: hidden; }
+.bar { display: flex; color: var(--ink); }
+.bar span { padding: 1cqw 1.2cqw; font: 780 clamp(21px, 2.7cqw, 45px)/1.1 var(--display); letter-spacing: -.04em; }
+.bar span:first-child { background: var(--yes); border-right: 2px solid; }
+.bar span:last-child { flex: 1; text-align: right; background: var(--no); }
+.result strong {
+  display: block;
+  font: 730 clamp(20px, 1.7cqw, 33px)/1.18 var(--display);
+  letter-spacing: -.016em;
+  margin: 1em 0 .36em;
+}
+.result p { margin: .4em 0 .55em; font-size: clamp(16px, 1.35cqw, 22px); min-height: 4.4em; line-height: 1.43; }
+.links { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.links dialog {
+  width: min(42rem, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+}
+.breakdown { clear: both; padding-top: 14px; }
+.breakdown .rules { background: var(--leaf); color: #fffce8; border: none; }
+.breakdown .rules button { font-size: clamp(14px, 3.8vw, 18px); min-height: 44px; padding: 6px 1px; }
+.breakdown .method { margin: 15px 0; line-height: 1.42; min-height: 2lh; }
+.slip {
+  padding: 13px clamp(12px, 3vw, 23px);
+  color: var(--navy);
+  background: #fff6d8;
+  border: 1.5px solid;
+  box-shadow: 3px 3px var(--navy);
+  font: 720 clamp(20px, 4vw, 25px)/1.1 var(--display);
+  letter-spacing: -.025em;
+}
+.slip h3 {
+  position: relative;
+  font: 700 1.17em/1.1 var(--hand);
+  color: var(--rust);
+  padding: 1px 2em 11px 0;
+  border-bottom: 1.5px solid var(--navy);
+}
+.slip h3 svg {
+  position: absolute;
+  width: 2.05em;
+  right: 0;
+  bottom: .25em;
+  transform: rotate(-12deg);
+  color: var(--navy);
+}
+.slip dl > div { display: flex; gap: 6px; justify-content: space-between; align-items: center; padding: 10px 0; }
+.slip dl > div + div { border-top: 1px dashed currentColor; }
+.slip dt { display: grid; align-items: center; grid-template-columns: 3em 1fr; }
+.slip dt span {
+  letter-spacing: 0;
+  font: 500 16px/1.35 var(--mono);
+}
+.slip dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.slip dl .total { border-top: 2px solid; padding-bottom: 0; font-size: 1.16em; }
+.slip .total dt {
+  display: block;
+  padding: .1em .55em .18em;
+  font: 700 1.07em/1.1 var(--hand);
+  border-radius: 50%;
+  transform: rotate(-4deg);
+  background: var(--no);
+}
+.slip .total dt[data-approved=true] { background: var(--yes); }
+.slip .opposed {
+  font: 500 clamp(14px, 2.65vw, 16px)/1.4 var(--sans);
+  letter-spacing: -.01em;
+  text-align: right;
+  margin: .9em 0 .18em;
+}
+.slip .opposed strong { background: var(--no); padding: 1px 4px; white-space: nowrap; }
+.breakdown .minimum strong { color: var(--ink); }
+.breakdown .minimum { color: var(--steel); font-size: 15px; line-height: 1.4; margin: 18px 0 4px; }
+@media (max-width: 625px) {
+  .breakdown .method { min-height: 3lh; }
+}
+@media (max-width: 520px) {
+  .links dialog > div { padding: 19px 17px 12px; }
+  .breakdown .method { min-height: 4lh; }
+  .breakdown { padding-top: 6px; }
+  .slip dt { display: block; }
+  .slip dt span { display: block; margin: 2px 0 0; font-size: 14px; }
+  .slip dl > div { padding-block: 7px; }
+}
+@media (max-width: 370px), (max-height: 710px) {
+  .links dialog > div { padding: 14px 14px 8px; }
+  .breakdown { padding-top: 4px; }
+  .breakdown .method, .breakdown .minimum { font-size: 14px; margin: 10px 0; }
+  .breakdown .rules button { font-size: 14px; }
+  .slip { padding: 10px; }
+  .slip h3 { font-size: 1.05em; padding-bottom: 7px; }
+  .slip .opposed { margin: 9px 0 0; }
+  .slip dl > div { padding-block: 5px; }
+}
+@container (max-width: 1020px) {
+  .ballots { gap: 2%; }
+}
+@container (max-width: 760px) {
+  .question > div { transform: none; }
+  .question h2 { font-size: clamp(36px, 9cqw, 50px); margin: 10px 0; }
+  .question p { font-size: 16px; margin-top: 12px; max-width: 43ch; }
+  .rules button { font-size: clamp(14px, 3.7cqw, 19px); padding: 10px 1px; }
+  .ballots li { font-size: clamp(16px, 4.1cqw, 21px); }
+  .bar span { padding: 12px 9px; }
+}
+@container (max-width: 365px) {
+  .ballots b { font-size: 1.14em; margin-inline: .14em; white-space: nowrap; }
+  .ballots small { font-size: 11px; }
+  .ballots em { font-size: 19px; }
+}

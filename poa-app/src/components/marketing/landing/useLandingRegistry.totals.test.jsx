@@ -22,4 +22,10 @@ describe('landing registry current-member aggregate availability', () => {
     expect(observe().counts.members).toBe(11);
     f.directory.isComplete = false; expect(observe().counts.members).toBeNull();
   });
+  it('features each destination once, preferring its current name and filling gaps from the public directory', () => {
+    f.directory = { perpetualOrganizations: [
+      { id: 'Test6' }, { id: 'KUBI' }, { id: 'Local club' }, { id: 'Kansas Blockchain' }, { id: 'Garden' },
+    ] };
+    expect(observe().featured.map(org => org.id)).toEqual(['Kansas Blockchain', 'Local club', 'Garden']);
+  });
 });

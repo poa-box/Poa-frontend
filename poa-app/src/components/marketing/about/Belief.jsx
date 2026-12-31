@@ -1,104 +1,30 @@
 import React from 'react';
-import { BELIEF } from '@/components/marketing/aboutCopy';
+import Image from 'next/image';
+import Link from 'next/link';
+import styles from '@/components/marketing/about/About.module.css';
 
-// Block 1 · The belief. The page's one strong display moment: the belief line
-// set large in Archivo, opened by the direction-A rule pair, with the dual-read
-// paragraph beneath. Uses .poa-fade (transform-free, visible without JS) so the
-// display line paints even before hydrate. This is the loud moment; the rest of
-// the page is editorial calm.
-
-const C = BELIEF;
-
-export default function Belief() {
+export default function Belief({ href }) {
   return (
-    <section className="pa-section pa-belief" id="belief" aria-labelledby="belief-heading">
-      <div className="pa-container pa-grid">
-        <span className="pa-rail" aria-hidden="true">
-          {C.rail}
-        </span>
-
-        <div className="pa-belief-inner poa-fade">
-          <div className="pa-belief-rule" aria-hidden="true">
-            <span className="pa-belief-rule-sig" />
-            <span className="pa-belief-rule-hair" />
+    <header id="belief" className={styles.hero}>
+      <div className={`pa-shell ${styles.intro}`}>
+        <div>
+          <h1>We make the <br />tools. You <br />make the <em>rules.</em></h1>
+          <p>You should be free to start something with the people you trust. And when it takes off, the people who made it possible should have a say in its future.</p>
+          <Link prefetch={false} className={styles.cta} href={href}>See who runs Poa →</Link>
+        </div>
+        <div aria-hidden="true" className={styles.handoff}>
+          <div className={styles.key}>
+            <svg viewBox="0 0 159 55">
+              <path d="M3 38Q64 -20 151 39M144 21L153 41L132 42" />
+            </svg>
+            <svg viewBox="0 0 104 55">
+              <path fillRule="evenodd" d="M46 34A21 21 0 1 1 45 22L97 22L97 43L86 43L86 33L76 33L76 39L66 39L66 34ZM23 28A5.5 5.5 0 1 1 12 28A5.5 5.5 0 1 1 23 28" />
+            </svg>
           </div>
-          <p className="pa-kicker">
-            <span className="pa-kicker-no">01</span>
-            {C.kicker}
-          </p>
-          <h1 className="pa-belief-head" id="belief-heading">
-            {C.headline}
-          </h1>
-          <p className="pa-belief-body">{C.body}</p>
+          <Image alt="" src="/images/poa-graduate.webp" width={360} height={360} priority />
+          <Image alt="" src="/images/poa-hardhat.webp" width={360} height={360} priority />
         </div>
       </div>
-
-      <style jsx>{`
-        .pa-belief {
-          padding: 84px 0 76px;
-        }
-        .pa-belief-inner {
-          grid-column: 2 / 13;
-        }
-        .pa-belief-rule {
-          margin-bottom: 28px;
-        }
-        .pa-belief-rule-sig,
-        .pa-belief-rule-hair {
-          display: block;
-        }
-        .pa-belief-rule-sig {
-          width: 64px;
-          height: 3px;
-          background: var(--signal);
-        }
-        .pa-belief-rule-hair {
-          width: 100%;
-          max-width: 420px;
-          height: 1px;
-          background: var(--hair-strong);
-          margin-top: 7px;
-        }
-        .pa-belief-head {
-          font-family: var(--archivo);
-          font-variation-settings: 'wght' 640;
-          font-weight: 640;
-          font-size: clamp(2.6rem, 6vw, 4.8rem);
-          line-height: 1.0;
-          letter-spacing: -0.026em;
-          color: var(--ink);
-          margin: 0 0 30px;
-          max-width: 15ch;
-        }
-        .pa-belief-body {
-          font-size: clamp(1.15rem, 1.7vw, 1.4rem);
-          line-height: 1.55;
-          color: var(--steel);
-          margin: 0;
-          max-width: 54ch;
-        }
-
-        @media (max-width: 1080px) {
-          .pa-belief-inner {
-            grid-column: 2 / 14;
-          }
-        }
-        @media (max-width: 720px) {
-          .pa-belief {
-            padding: 52px 0 48px;
-          }
-          .pa-belief-inner {
-            grid-column: 1 / 2;
-          }
-          .pa-belief-head {
-            font-size: clamp(2.3rem, 11vw, 3.4rem);
-            max-width: 100%;
-          }
-          .pa-belief-body {
-            max-width: 100%;
-          }
-        }
-      `}</style>
-    </section>
+    </header>
   );
 }

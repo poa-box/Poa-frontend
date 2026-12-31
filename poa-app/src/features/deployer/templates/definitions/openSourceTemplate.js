@@ -116,74 +116,50 @@ contribution—never inherited or purchased.`,
     {
       id: 'project_maturity',
       question: 'What stage is your project in?',
-      why: `Early projects need to attract contributors and benefit from more
-democratic governance. Established projects have earned the trust for stronger
-meritocracy.`,
       options: [
         {
           value: 'new',
-          label: 'New - just getting started',
-          impact: 'More democratic to attract initial contributors',
-          emoji: '🌱'
+          label: 'Just getting started',
         },
         {
           value: 'growing',
-          label: 'Growing - have some contributors, building momentum',
-          impact: 'Balance democracy with rewarding active contributors',
-          emoji: '🌿'
+          label: 'Growing with a few regular contributors',
         },
         {
           value: 'established',
-          label: 'Established - stable contributor base, mature codebase',
-          impact: 'Can lean more heavily on contribution-based governance',
-          emoji: '🌳'
+          label: 'Established with a steady team',
         },
       ],
     },
     {
       id: 'contributor_count',
       question: 'How many active contributors do you have?',
-      why: `Small teams can make decisions more informally. Larger contributor
-bases need clearer structures to coordinate effectively.`,
       options: [
         {
           value: 'small',
-          label: '1-5 contributors',
-          impact: 'Can use informal consensus for most decisions',
-          emoji: '👤'
+          label: '1–5 contributors',
         },
         {
           value: 'medium',
-          label: '6-20 contributors',
-          impact: 'Need some structure but can stay relatively flat',
-          emoji: '👥'
+          label: '6–20 contributors',
         },
         {
           value: 'large',
-          label: '20+ contributors',
-          impact: 'Need clear governance structures and delegation',
-          emoji: '👥👥'
+          label: '21 or more contributors',
         },
       ],
     },
     {
       id: 'contribution_types',
       question: 'What types of contributions does your project value?',
-      why: `Some projects are code-focused. Others thrive on diverse contributions
-like documentation, community building, design, and testing. This affects how
-you measure participation.`,
       options: [
         {
           value: 'code_only',
-          label: 'Primarily code contributions',
-          impact: 'Simpler contribution tracking, clearer metrics',
-          emoji: '⌨️'
+          label: 'Mostly code',
         },
         {
           value: 'mixed',
-          label: 'Code, docs, community, design, etc.',
-          impact: 'Need broader definition of contribution, more complex tracking',
-          emoji: '🎨'
+          label: 'A mix of code, writing, design and community work',
         },
       ],
     },
@@ -198,9 +174,7 @@ you measure participation.`,
         participationWeight: 70,
         quorum: 25,
       },
-      reasoning: `The 30/70 split rewards active contributors while ensuring
-all contributors have meaningful voice. Low quorum acknowledges that not everyone
-can participate in every decision.`,
+      reasoning: 'Give more weight to the work people contribute while keeping a place for new voices.',
     },
     'early-stage': {
       name: 'Early Stage Project',
@@ -210,9 +184,7 @@ can participate in every decision.`,
         participationWeight: 50,
         quorum: 40,
       },
-      reasoning: `New projects need to attract contributors. Higher democracy
-weight gives newcomers meaningful voice from day one, encouraging them to
-stay and contribute more.`,
+      reasoning: 'Give early contributors an equal say in shaping the project and room to earn more influence.',
     },
     'growing-project': {
       name: 'Growing Project',
@@ -222,9 +194,7 @@ stay and contribute more.`,
         participationWeight: 65,
         quorum: 30,
       },
-      reasoning: `As the project grows, shift toward rewarding active contributors
-while keeping the door open. This stage is about building a strong contributor
-culture.`,
+      reasoning: 'As the team grows, give more weight to members who help maintain the project.',
     },
     'large-established': {
       name: 'Large Established Project',
@@ -234,9 +204,7 @@ culture.`,
         participationWeight: 80,
         quorum: 20,
       },
-      reasoning: `Established projects with many contributors need strong
-meritocracy to coordinate effectively. Low quorum and high participation weight
-empower those actively building the project.`,
+      reasoning: 'In an established project, let contributions carry most of the vote.',
     },
     'community-focused': {
       name: 'Community-Focused Project',
@@ -246,9 +214,7 @@ empower those actively building the project.`,
         participationWeight: 60,
         quorum: 30,
       },
-      reasoning: `Projects that value diverse contributions benefit from higher
-democracy weight, ensuring non-code contributors have meaningful voice even
-if contribution tracking is harder.`,
+      reasoning: 'Give people who contribute in different ways a say, from writing guides to reviewing code.',
     },
   },
 
@@ -450,7 +416,7 @@ maintainers shape the project for everyone.`,
     tooltips: {
       democracyWeight: 'The percentage of voting power from equal contributor rights',
       participationWeight: 'The percentage of voting power earned through active contribution',
-      quorum: 'The minimum participation needed for a decision to be valid',
+      quorum: 'Percentage of support needed to pass a decision',
     },
     contextualHelp: {
       'high-meritocracy-warning': {
