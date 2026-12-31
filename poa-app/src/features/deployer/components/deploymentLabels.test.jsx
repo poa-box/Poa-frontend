@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PasskeySetupReview } from '@/features/deployer/components/review/PasskeySetupReview';
 import { DeploymentPreviewModal } from '@/features/deployer/components/DeploymentPreviewModal';
 import { BootstrapSection } from '@/features/deployer/components/bootstrap/BootstrapSection';
 import IdentityStep from '@/features/deployer/steps/IdentityStep';
@@ -90,5 +91,30 @@ describe('prepared preset preview and task permission projection', () => {
     renderToStaticMarkup(<TaskManagerPermsMatrix />);
     expect(fixture.checkboxes.slice(0, 2).map(control => control.isChecked)).toEqual([false, true]);
     expect(fixture.checkboxes.slice(0, 2).every(control => control.isDisabled)).toBe(true);
+  });
+});
+
+describe('passkey deployment fees', () => {
+  const passkey = { accountAddress: '0x' + '11'.repeat(20) };
+  const review = (account, chainId, fundingAmountEth) => renderToStaticMarkup(<PasskeySetupReview
+    passkey={account} chainId={chainId} paymaster={{ enabled: true, fundingAmountEth }} />);
+  it('offers to defer the initial deposit only to Gnosis passkey founders', () => {
+    expect(review(passkey, 100, '0.0002')).toContain('Fund later');
+    expect(review(passkey, 100, '0.0002')).toContain('0.0002 xDAI');
+    expect(review(passkey, 100, '0')).toContain('daily budget');
+    expect(review(passkey, 100, '0')).not.toContain('Fund later');
+    expect(review(passkey, 42161, '0.003')).toBe('');
+    expect(review(undefined, 100, '0.0002')).toBe('');
+  });
+
+  it('shows the maximum fee and a separate affirmative control for account payment', () => {
+    const preview = payer => renderToStaticMarkup(<DeploymentPreviewModal data={{
+      orgName: 'Together', metadata: {}, nativeSymbol: 'xDAI', predicted: {}, params: { roles: [] },
+      payment: { payer, maxFee: '0.0226' },
+    }} />);
+    expect(preview('account')).toContain('Your account pays up to 0.0226 xDAI');
+    expect(preview('account')).toContain('Pay from my account and create');
+    expect(preview('sponsored')).toContain('Covered by Poa');
+    expect(preview('sponsored')).not.toContain('Pay from my account');
   });
 });

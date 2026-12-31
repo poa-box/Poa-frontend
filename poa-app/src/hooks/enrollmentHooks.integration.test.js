@@ -5,7 +5,7 @@ import { mergeVerifiedAllowlist } from '@poa-box/core/email/allowlist';
 import { ENTRY_POINT_ADDRESS } from '@/config/passkey';
 import { savePendingCredential, readPendingEnrollment } from '@/services/web3/passkey/passkeyStorage';
 import { createSubmissionJournal } from '@/services/web3/core/submissionJournal';
-const f = vi.hoisted(() => ({ slots: [], cursor: 0, effects: [], auth: {}, po: {}, create: vi.fn(), onboard: vi.fn(), service: {}, activate: vi.fn(),
+const f = vi.hoisted(() => ({ terms: vi.fn(), slots: [], cursor: 0, effects: [], auth: {}, po: {}, create: vi.fn(), onboard: vi.fn(), service: {}, activate: vi.fn(),
   proof: vi.fn(), fetchDoc: vi.fn(), publicClient: {}, bundlerClient: {}, configs: [], notify: vi.fn() }));
 vi.mock('react', async original => {
   const actual = await original();
@@ -26,6 +26,10 @@ vi.mock('@/context/WalletContext', () => ({ useAccount: () => ({}), useSwitchCha
 vi.mock('@/context/ipfsContext', () => ({ useIPFScontext: () => ({ safeFetchFromIpfs: f.fetchDoc, bytes32ToIpfsCid: () => 'QmMock' }) }));
 vi.mock('@/hooks/useOrgName', () => ({ useOrgName: () => 'Display name' }));
 vi.mock('@/hooks/useWeb3Services', () => ({ useWeb3Services: () => ({ zkEmailInvites: f.service }), useTransactionWithNotification: () => ({ executeWithNotification: f.notify }) }));
+vi.mock('@/services/web3/passkey/automaticSponsorship', () => ({
+  registrationNetwork: { chainId: 100, registryAddress: '0x' + '22'.repeat(20), factoryAddress: '0x' + '33'.repeat(20), paymasterAddress: '0x' + '44'.repeat(20) },
+  getRegistrationTerms: f.terms,
+}));
 vi.mock('@/services/web3/utils/chainClients', () => ({ createChainClients: () => ({ publicClient: f.publicClient, bundlerClient: f.bundlerClient }) }));
 vi.mock('@/services/web3/domain/PasskeyOnboardingService', () => ({ OnboardingStep: { IDLE: 'idle', ERROR: 'error', SUCCESS: 'success' }, STEP_MESSAGES: {},
   createPasskeyOnboardingService: config => { f.configs.push(config); return { onboard: f.onboard }; } }));
@@ -57,7 +61,7 @@ function seed(record) {
 }
 beforeEach(() => {
   vi.stubGlobal('navigator', { locks: fakeBrowserLocks() });
-  vi.clearAllMocks(); resetHooks(); f.configs = [];
+  vi.clearAllMocks(); resetHooks(); f.configs = []; f.terms.mockResolvedValue({});
   const records = new Map(); storage = { get length() { return records.size; }, key: i => [...records.keys()][i], getItem: key => records.get(key) || null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key) };
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('window', { localStorage: storage, addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() });
@@ -80,6 +84,20 @@ describe('actual enrollment hooks with offline host dependencies', () => {
     resetHooks(); render(useSolidarityOnboarding); await flush();
     expect(render(useSolidarityOnboarding).hasPendingEnrollment).toBe(true);
     expect(f.create).not.toHaveBeenCalled(); expect(f.onboard).not.toHaveBeenCalled();
+  });
+  it('checks only when open and lets a user retry unavailable sponsorship without creating a passkey', async () => {
+    f.terms.mockRejectedValueOnce(new Error('Paused'));
+    render(() => useSolidarityOnboarding(false)); await flush();
+    expect(f.terms).not.toHaveBeenCalled();
+    render(useSolidarityOnboarding); await flush();
+    const disabled = render(useSolidarityOnboarding);
+    expect(disabled.solidarityLoading).toBe(false);
+    expect(disabled.isReady).toBe(false);
+    await disabled.startOnboarding('member');
+    expect(f.onboard).not.toHaveBeenCalled();
+    disabled.refreshCoverage(); render(useSolidarityOnboarding); await flush();
+    expect(render(useSolidarityOnboarding).isReady).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
   });
   it('passes a captured service guard and never activates a solidarity completion from an old session', async () => {
     render(useSolidarityOnboarding); await flush(); const hook = render(useSolidarityOnboarding);

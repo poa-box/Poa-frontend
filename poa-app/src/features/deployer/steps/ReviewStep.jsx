@@ -61,7 +61,7 @@ import {
   PiUserPlus,
 } from 'react-icons/pi';
 import SignInModal from '../../../components/passkey/SignInModal';
-import PasskeyOnboardingModal from '../../../components/passkey/PasskeyOnboardingModal';
+import SolidarityOnboardingModal from '../../../components/passkey/SolidarityOnboardingModal';
 import { useDeployer, PERMISSION_KEYS, PERMISSION_DESCRIPTIONS, VOTING_STRATEGY, STEPS } from '../context/DeployerContext';
 import { validateDeployerState } from '../validation/schemas';
 import { validateAccessV2Representability } from '@/features/deployer/utils/deploymentMapperV2';
@@ -71,6 +71,7 @@ import { membershipSummary } from '@/features/deployer/components/role/NativeMem
 import NavigationButtons from '../components/common/NavigationButtons';
 import { roleHasBundle } from '../utils/powerBundles';
 import { getAdditionalMembers, countGenesisVoters, memberLabel } from '../utils/additionalMembers';
+import { PasskeySetupReview } from '../components/review/PasskeySetupReview';
 import { DeployerUsernameSection } from '../components/review/DeployerUsernameSection';
 import { getNetworkByChainId, DEFAULT_DEPLOY_CHAIN_ID } from '../../../config/networks';
 import { TaskPermission, hasPermission } from '@/util/permissions';
@@ -885,7 +886,7 @@ export function ReviewStep({
   const { state, actions, selectors } = useDeployer();
   // Passkey-aware: the founder may have no wagmi address. Used to count them
   // once in the genesis-voter warning below.
-  const { accountAddress } = useAuth();
+  const { accountAddress, passkeyState } = useAuth();
   const toast = useToast();
   const metadataAdminLabel = useMemo(() => {
     try {
@@ -1690,10 +1691,10 @@ export function ReviewStep({
                     Sign in with Passkey or Wallet
                   </Button>
                 </Box>
-                <PasskeyOnboardingModal
+                <SolidarityOnboardingModal
                   isOpen={isCreateOpen}
                   onClose={onCreateClose}
-                  showWalletOption
+                  variant="founder"
                 />
                 <SignInModal
                   isOpen={isSignInOpen}
@@ -1705,6 +1706,13 @@ export function ReviewStep({
               <VStack spacing={4} w="100%" align="center">
                 {/* Username Section - Required before deployment */}
                 <DeployerUsernameSection onUsernameReady={handleUsernameReady} />
+
+                <PasskeySetupReview
+                  passkey={passkeyState}
+                  chainId={selectedChainId}
+                  paymaster={state.paymaster}
+                  onDefer={() => actions.updatePaymaster({ fundingAmountEth: '0' })}
+                />
 
                 {/* Deploy Button */}
                 <Button

@@ -30,6 +30,7 @@ const STEP_PROGRESS = {
   [OnboardingStep.CREATING_CREDENTIAL]: 15,
   [OnboardingStep.COMPUTING_ADDRESS]: 30,
   [OnboardingStep.BUILDING_TRANSACTION]: 45,
+  [OnboardingStep.CHECKING_COVERAGE]: 12,
   [OnboardingStep.SIGNING]: 55,
   [OnboardingStep.SUBMITTING]: 70,
   [OnboardingStep.CONFIRMING]: 85,
@@ -96,6 +97,7 @@ export default function PasskeyOnboardingDialog({
   // Only the join presentation translates phase labels; the service's step data is unchanged.
   const joinStepLabels = {
     [OnboardingStep.CHECKING_USERNAME]: 'Checking your username…',
+    [OnboardingStep.CHECKING_COVERAGE]: 'Checking coverage for your account…',
     [OnboardingStep.CREATING_CREDENTIAL]: 'Create your passkey to continue.',
     [OnboardingStep.COMPUTING_ADDRESS]: 'Setting up your account…',
     [OnboardingStep.BUILDING_TRANSACTION]: accountOnly ? 'Preparing your account…' : 'Preparing your membership…',
@@ -177,7 +179,7 @@ export default function PasskeyOnboardingDialog({
               <Box textAlign={isJoin ? 'left' : 'center'}>
                 <Icon as={FaFingerprint} w={isJoin ? 8 : 12} h={isJoin ? 8 : 12} color={isJoin ? joinColors.accent : 'amethyst.500'} mb={3} aria-hidden="true" />
                 <Text fontSize="sm" color={isJoin ? joinColors.muted : 'warmGray.600'} lineHeight={isJoin ? '1.7' : '1.6'}>
-                  {isJoin ? 'You’ll sign in with your face, fingerprint, or device PIN. Your passkey replaces a password.' : <>Create an account using your device&apos;s biometric authentication. No wallet extension or ETH needed.</>}
+                  {isJoin || accountOnly ? 'You’ll sign in with your face, fingerprint, or device PIN. Your passkey replaces a password.' : <>Create an account using your device&apos;s biometric authentication. No wallet extension or ETH needed.</>}
                 </Text>
               </Box>
 
@@ -204,9 +206,14 @@ export default function PasskeyOnboardingDialog({
                 />
               </Box>
 
-              {!isReady && (
+              {!isReady && accountOnly && onboarding.solidarityLoading === false ? (
+                <VStack spacing={1}>
+                  <Text role="status" fontSize="sm" textAlign="center">We can’t cover account setup right now.</Text>
+                  <Button size="sm" variant="link" onClick={onboarding.refreshCoverage}>Check again</Button>
+                </VStack>
+              ) : !isReady && (
                 <Text fontSize="xs" color={isJoin ? joinColors.muted : 'warmGray.500'} textAlign="center">
-                  {isJoin ? 'Getting things ready…' : 'Loading infrastructure...'}
+                  Getting things ready…
                 </Text>
               )}
             </VStack>

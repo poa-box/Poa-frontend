@@ -22,13 +22,14 @@ vi.mock('@/features/deployer/components/LegacyDraftNotice', () => ({ default: ()
 vi.mock('@/features/deployer/utils/deploymentMapper', () => ({}));
 vi.mock('@/features/deployer/templates', () => ({}));
 vi.mock('@/components/passkey/SignInModal', () => ({ default: () => null }));
-vi.mock('@/components/passkey/PasskeyOnboardingModal', () => ({ default: () => null }));
+vi.mock('@/components/passkey/SolidarityOnboardingModal', () => ({ default: ({ variant }) => <span>{variant}</span> }));
 vi.mock('@/util/queries', () => ({ FETCH_INFRASTRUCTURE_ADDRESSES: {} }));
 vi.mock('@/util/apolloClient', () => ({ getClient: () => ({}) }));
 vi.mock('@apollo/client', () => ({ useQuery: () => ({}) }));
 
 it('renders one native button per step with visited status and only visited destinations enabled', () => {
   const html = renderToStaticMarkup(<DeployerWizard deployerAddress="connected" />);
+  expect(html).toContain('founder');
   const buttons = html.match(/<button\b[^>]*>/g);
   expect(buttons).toHaveLength(6);
   buttons.forEach((button, index) => {

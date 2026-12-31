@@ -149,6 +149,7 @@ export function DeploymentPreviewModal({ data, onConfirm, onCancel }) {
   const hasEducation = !isZeroAddr(predicted?.educationHub);
   const hasEmailInvites = !isZeroAddr(predicted?.zkEmailInvites);
   const fundsGas = Number(fundingEth) > 0;
+  const paysSetup = data.payment?.payer === 'account';
 
   // Review the exact native membership rules in the prepared payload.
   const isOpenRole = role => role.open === true;
@@ -184,8 +185,13 @@ export function DeploymentPreviewModal({ data, onConfirm, onCancel }) {
             <Section title="Your organization">
               <Line label="Lives on">{networkName}</Line>
               <Line label="Contributions earn">{tokenWord}</Line>
+              {data.payment && (
+                <Line label="Setup fee">
+                  {paysSetup ? `Your account pays up to ${data.payment.maxFee} ${nativeSymbol}` : 'Covered by Poa'}
+                </Line>
+              )}
               {fundsGas && (
-                <Line label="Gas">
+                <Line label="Member fees">
                   you&apos;re pre-paying {fundingEth}{nativeSymbol ? ` ${nativeSymbol}` : ''} so members
                   don&apos;t have to
                 </Line>
@@ -319,7 +325,9 @@ export function DeploymentPreviewModal({ data, onConfirm, onCancel }) {
         </ModalBody>
         <ModalFooter>
           <Button variant="ghost" mr={3} onClick={onCancel}>Not yet</Button>
-          <Button colorScheme="purple" onClick={onConfirm}>Create {orgName}</Button>
+          <Button colorScheme="purple" onClick={onConfirm}>
+            {paysSetup ? 'Pay from my account and create' : `Create ${orgName}`}
+          </Button>
         </ModalFooter>
       </ModalContent>
     </Modal>

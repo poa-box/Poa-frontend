@@ -7,10 +7,116 @@
  */
 
 import { hashUserOperationV07 } from '@poa-box/core/accounts/userop-v07';
+import { SubjectType, encodeAutomaticPaymasterData } from '@/services/web3/passkey/paymasterData';
 import { entryPoint07Abi } from 'viem/account-abstraction';
 import { ENTRY_POINT_ADDRESS, GAS_BUFFER_PERCENT, MAX_USEROP_GAS } from '@/config/passkey';
 import { extractRevertDataFromText, decodeRevertData } from '@/lib/errors/contractErrors';
 import { budgetRejection, checkSponsorship, isPaymasterRejection } from '@/services/web3/passkey/sponsorshipBudget';
+
+// PaymasterHub v23 enforces these bounds even when the bundler omits its postOp estimate.
+const MIN_POST_OP_GAS = 80_000n;
+const DEFAULT_POST_OP_GAS = 100_000n;
+const MAX_POST_OP_GAS = 150_000n;
+// PaymasterHub v24 automatic operations use a fixed envelope. The public
+// bundler's estimator substitutes larger limits which the policy rejects.
+export const AUTOMATIC_MAX_FEE = 1_600_000_000n;
+export const SIGNUP_GAS = 2_500_000n;
+const automaticLimits = {
+  [SubjectType.ONBOARDING]: { callGasLimit: 300_000n, preVerificationGas: 100_000n },
+  [SubjectType.ORG_DEPLOY]: { callGasLimit: 12_000_000n, preVerificationGas: 250_000n },
+};
+
+async function standardFees(bundlerClient, automatic, requireEstimate = false) {
+  let quote;
+  try {
+    quote = (await bundlerClient.getUserOperationGasPrice())?.standard;
+  } catch {
+    // Only the general builder supports a fallback price.
+  }
+  const { maxFeePerGas, maxPriorityFeePerGas } = quote ?? {};
+  if ((automatic || requireEstimate) && (
+    typeof maxFeePerGas !== 'bigint' || maxFeePerGas <= 0n || (automatic && maxFeePerGas > AUTOMATIC_MAX_FEE)
+    || typeof maxPriorityFeePerGas !== 'bigint' || maxPriorityFeePerGas < 0n
+    || maxPriorityFeePerGas > maxFeePerGas
+  )) {
+    throw new Error(automatic ? 'We can’t cover account creation right now. Please try again later.' : 'Could not check the setup fee. Please try again later.');
+  }
+  return {
+    maxFeePerGas: maxFeePerGas ?? 500_000_000n,
+    maxPriorityFeePerGas: maxPriorityFeePerGas ?? 100_000_000n,
+  };
+}
+
+// Check before the credential ceremony, then fetch a fresh quote when building.
+export const checkRegistrationFees = bundlerClient => standardFees(bundlerClient, true);
+
+async function baseOperation({
+  sender, callData, publicClient, bundlerClient, initCode, authorization, dummySignatureLength, gasOverrides,
+}, automatic = false) {
+  const [nonce, fees] = await Promise.all([
+    publicClient.readContract({
+      address: ENTRY_POINT_ADDRESS,
+      abi: entryPoint07Abi,
+      functionName: 'getNonce',
+      args: [sender, 0n],
+    }),
+    standardFees(bundlerClient, automatic, gasOverrides?.requireEstimate),
+  ]);
+  // v0.7 separates the 20-byte factory address from its calldata.
+  const hasFactory = initCode && initCode.length > 2;
+  return {
+    sender,
+    nonce,
+    factory: hasFactory ? initCode.slice(0, 42) : undefined,
+    factoryData: hasFactory ? '0x' + initCode.slice(42) : undefined,
+    callData,
+    callGasLimit: 500_000n,
+    verificationGasLimit: 1_500_000n,
+    preVerificationGas: 100_000n,
+    ...fees,
+    ...(authorization ? { authorization } : {}),
+    signature: dummySignatureLength ? '0x' + 'ff'.repeat(dummySignatureLength) : DUMMY_SIGNATURE,
+  };
+}
+
+function sponsorshipFields(paymaster, paymasterData) {
+  return {
+    paymaster,
+    paymasterVerificationGasLimit: 200_000n,
+    paymasterPostOpGasLimit: DEFAULT_POST_OP_GAS,
+    paymasterData,
+  };
+}
+
+async function automaticOperation({ sender, callData, initCode, paymasterAddress, paymasterData, publicClient, bundlerClient }, subject) {
+  const day = Number.parseInt(paymasterData?.slice(-8), 16);
+  if (!paymasterAddress || !day || paymasterData !== encodeAutomaticPaymasterData(subject, day)) {
+    throw new Error('Account setup is incomplete. Please try again.');
+  }
+  const fields = await baseOperation({ sender, callData, initCode, publicClient, bundlerClient }, true);
+  return {
+    ...fields,
+    ...sponsorshipFields(paymasterAddress, paymasterData),
+    ...automaticLimits[subject],
+    paymasterVerificationGasLimit: 500_000n,
+  };
+}
+
+export async function buildSolidarityRegistrationOp(params) {
+  const { initCode } = params;
+  if (!initCode || initCode === '0x') {
+    throw new Error('This account already exists. Your passkey is saved, but we can only cover setup for a new account.');
+  }
+  if (!/^0x[0-9a-f]{304}$/i.test(initCode)) throw new Error('Account setup is incomplete. Please try again.');
+  const op = await automaticOperation(params, SubjectType.ONBOARDING);
+  if (op.nonce !== 0n) throw new Error('We can only cover setup for a new account.');
+  return op;
+}
+
+export async function buildSponsoredOrgDeploymentOp(params) {
+  if (params.initCode !== '0x' || params.authorization) throw new Error('Setup requires a registered passkey account.');
+  return automaticOperation(params, SubjectType.ORG_DEPLOY);
+}
 
 /**
  * Build a complete UserOp ready for signing.
@@ -23,74 +129,16 @@ import { budgetRejection, checkSponsorship, isPaymasterRejection } from '@/servi
  * @param {string} [params.initCode='0x'] - Factory address + init calldata for account deployment
  * @param {string} params.paymasterAddress - PaymasterHub address
  * @param {string} params.paymasterData - Encoded paymaster-specific data (after address)
+ * @param {Object} [params.authorization] - EIP-7702 authorization for delegated EOAs
+ * @param {number} [params.dummySignatureLength] - Estimation signature length in bytes
  * @param {Object} [params.gasOverrides] - Optional gas override params (see estimateGas)
  * @returns {Object} UserOperation object ready for signing
  */
-export async function buildUserOp({
-  sender,
-  callData,
-  bundlerClient,
-  publicClient,
-  initCode = '0x',
-  paymasterAddress,
-  paymasterData,
-  authorization,
-  dummySignatureLength,
-  gasOverrides,
-}) {
-  const entryPoint = ENTRY_POINT_ADDRESS;
-
-  // 1. Fetch nonce and gas prices in parallel (single round-trip)
-  const [nonce, gasPrices] = await Promise.all([
-    publicClient.readContract({
-      address: entryPoint,
-      abi: entryPoint07Abi,
-      functionName: 'getNonce',
-      args: [sender, 0n],
-    }),
-    bundlerClient.getUserOperationGasPrice().catch(() => {
-      console.warn('Failed to get gas price from bundler, using defaults.');
-      return null;
-    }),
-  ]);
-
-  // Parse initCode into factory + factoryData (v0.7 format)
-  let factory = undefined;
-  let factoryData = undefined;
-  if (initCode && initCode !== '0x' && initCode.length > 2) {
-    factory = '0x' + initCode.slice(2, 42);
-    factoryData = '0x' + initCode.slice(42);
-  }
-
-  // 2. Build base UserOp with placeholder gas values and dummy signature
-  const dummySig = dummySignatureLength
-    ? '0x' + 'ff'.repeat(dummySignatureLength)
-    : DUMMY_SIGNATURE;
-
-  const userOp = {
-    sender,
-    nonce,
-    factory,
-    factoryData,
-    callData,
-    callGasLimit: 500_000n,
-    verificationGasLimit: 1_500_000n,
-    preVerificationGas: 100_000n,
-    maxFeePerGas: gasPrices?.standard?.maxFeePerGas ?? 500_000_000n,
-    maxPriorityFeePerGas: gasPrices?.standard?.maxPriorityFeePerGas ?? 100_000_000n,
-    ...(paymasterAddress ? {
-      paymaster: paymasterAddress,
-      paymasterVerificationGasLimit: 200_000n,
-      paymasterPostOpGasLimit: 200_000n,
-      paymasterData,
-    } : {}),
-    ...(authorization ? { authorization } : {}),
-    signature: dummySig,
-  };
-
-  // 3. Estimate gas via bundler
-  await estimateGas(userOp, bundlerClient, gasOverrides);
-
+export async function buildUserOp(params) {
+  const { paymasterAddress, paymasterData, gasOverrides } = params;
+  const userOp = await baseOperation(params);
+  if (paymasterAddress) Object.assign(userOp, sponsorshipFields(paymasterAddress, paymasterData));
+  await estimateGas(userOp, params.bundlerClient, gasOverrides);
   return userOp;
 }
 
@@ -109,64 +157,14 @@ export async function buildUserOp({
  * @param {string} [params.paymasterAddress] - PaymasterHub address (optional)
  * @param {string} [params.paymasterData] - Paymaster-specific data (optional, single entry)
  * @param {string[]} [params.paymasterDataEntries] - Array of paymaster data to try (tries each before self-pay)
+ * @param {Object} [params.authorization] - EIP-7702 authorization for delegated EOAs
+ * @param {number} [params.dummySignatureLength] - Estimation signature length in bytes
  * @param {Object} [params.gasOverrides] - Optional gas override params (see estimateGas)
  * @returns {Object} UserOperation ready for signing
  */
-export async function buildUserOpWithFallback({
-  sender,
-  callData,
-  bundlerClient,
-  publicClient,
-  initCode = '0x',
-  paymasterAddress,
-  paymasterData,
-  paymasterDataEntries,
-  authorization, // EIP-7702 authorization (optional — for delegated EOAs)
-  dummySignatureLength, // Override dummy sig length (65 for ECDSA, 640 for passkey)
-  gasOverrides, // { callGasLimit, callGasLimitMultiplier, callGasLimitFloor }
-}) {
-  const entryPoint = ENTRY_POINT_ADDRESS;
-
-  // 1. Fetch nonce and gas prices in parallel — done once regardless of fallback
-  const [nonce, gasPrices] = await Promise.all([
-    publicClient.readContract({
-      address: entryPoint,
-      abi: entryPoint07Abi,
-      functionName: 'getNonce',
-      args: [sender, 0n],
-    }),
-    bundlerClient.getUserOperationGasPrice().catch(() => {
-      console.warn('Failed to get gas price from bundler, using defaults.');
-      return null;
-    }),
-  ]);
-
-  // Parse initCode into factory + factoryData (v0.7 format)
-  let factory = undefined;
-  let factoryData = undefined;
-  if (initCode && initCode !== '0x' && initCode.length > 2) {
-    factory = '0x' + initCode.slice(2, 42);
-    factoryData = '0x' + initCode.slice(42);
-  }
-
-  const dummySig = dummySignatureLength
-    ? '0x' + 'ff'.repeat(dummySignatureLength)
-    : DUMMY_SIGNATURE;
-
-  const baseFields = {
-    sender,
-    nonce,
-    factory,
-    factoryData,
-    callData,
-    callGasLimit: 500_000n,
-    verificationGasLimit: 1_500_000n,
-    preVerificationGas: 100_000n,
-    maxFeePerGas: gasPrices?.standard?.maxFeePerGas ?? 500_000_000n,
-    maxPriorityFeePerGas: gasPrices?.standard?.maxPriorityFeePerGas ?? 100_000_000n,
-    signature: dummySig,
-    ...(authorization ? { authorization } : {}),
-  };
+export async function buildUserOpWithFallback(params) {
+  const { bundlerClient, publicClient, paymasterAddress, paymasterData, paymasterDataEntries, gasOverrides } = params;
+  const baseFields = await baseOperation(params);
 
   // Normalize: support both single paymasterData and paymasterDataEntries array
   const dataEntries = paymasterDataEntries || (paymasterData ? [paymasterData] : []);
@@ -177,15 +175,12 @@ export async function buildUserOpWithFallback({
   // "your account has no funds".
   let lastPaymasterRejection = null;
 
-  // 2. Try with paymaster if available — iterate through all entries before giving up
+  // Try each sponsorship entry before falling back to self-payment.
   if (paymasterAddress && dataEntries.length > 0) {
     for (let i = 0; i < dataEntries.length; i++) {
       const userOp = {
         ...baseFields,
-        paymaster: paymasterAddress,
-        paymasterVerificationGasLimit: 200_000n,
-        paymasterPostOpGasLimit: 200_000n,
-        paymasterData: dataEntries[i],
+        ...sponsorshipFields(paymasterAddress, dataEntries[i]),
       };
 
       try {
@@ -218,7 +213,7 @@ export async function buildUserOpWithFallback({
     console.warn('All paymaster entries rejected, falling back to self-funded');
   }
 
-  // 3. Self-funded (no paymaster fields)
+  // Self-funded (no paymaster fields)
   const userOp = { ...baseFields };
   console.log('Building self-funded UserOp (account pays gas)');
   try {
@@ -289,6 +284,24 @@ async function estimateGas(userOp, bundlerClient, gasOverrides = {}) {
       entryPointAddress: ENTRY_POINT_ADDRESS,
     });
 
+    if (gasOverrides.requireEstimate && [gasEstimate.callGasLimit, gasEstimate.preVerificationGas, gasEstimate.verificationGasLimit]
+      .some(limit => typeof limit !== 'bigint' || limit <= 0n)) throw new Error('Invalid setup fee estimate.');
+
+    if (userOp.paymaster && gasEstimate.paymasterPostOpGasLimit != null) {
+      // Only trim the optional buffer. An estimate above the ceiling needs a
+      // different payment path, since clipping the required gas could break settlement.
+      const required = gasEstimate.paymasterPostOpGasLimit;
+      if (typeof required !== 'bigint' || required < 0n || required > MAX_POST_OP_GAS) {
+        throw Object.assign(new Error('Paymaster validation requires a supported postOp gas estimate.'), {
+          code: 'SPONSOR_POST_OP_LIMIT',
+          userMessage: 'We can’t cover this action right now. Please try again later.',
+        });
+      }
+      const buffered = applyBuffer(required);
+      userOp.paymasterPostOpGasLimit = buffered < MIN_POST_OP_GAS ? MIN_POST_OP_GAS
+        : buffered > MAX_POST_OP_GAS ? MAX_POST_OP_GAS : buffered;
+    }
+
     let overrideApplied = false;
     if (callGasLimitOverride !== undefined && callGasLimitOverride !== null) {
       // Absolute override — use exactly this value, ignore bundler estimate
@@ -335,13 +348,9 @@ async function estimateGas(userOp, bundlerClient, gasOverrides = {}) {
       ? MIN_VERIFICATION_GAS
       : estimatedVerification;
 
-    if (gasEstimate.paymasterVerificationGasLimit) {
+    if (userOp.paymaster && gasEstimate.paymasterVerificationGasLimit) {
       userOp.paymasterVerificationGasLimit = applyBuffer(gasEstimate.paymasterVerificationGasLimit);
     }
-    if (gasEstimate.paymasterPostOpGasLimit) {
-      userOp.paymasterPostOpGasLimit = applyBuffer(gasEstimate.paymasterPostOpGasLimit);
-    }
-
     // Ensure total gas stays under bundler's per-UserOp limit.
     // If the total exceeds MAX_USEROP_GAS, reduce callGasLimit since the
     // bundler's execution trace gives accurate estimates and it needs less
@@ -354,6 +363,11 @@ async function estimateGas(userOp, bundlerClient, gasOverrides = {}) {
     if (totalGas > MAX_USEROP_GAS) {
       const excess = totalGas - MAX_USEROP_GAS;
       const reduced = userOp.callGasLimit - excess;
+      if (gasOverrides.requireEstimate && reduced < gasEstimate.callGasLimit) {
+        const error = new Error('This setup is too large. Try a smaller organization configuration.');
+        error.isGasOverrideError = true;
+        throw error;
+      }
       if (overrideApplied) {
         // An explicit caller override/multiplier pushed us over the cap.
         // The caller asked for this much gas specifically — don't silently
@@ -417,6 +431,7 @@ async function estimateGas(userOp, bundlerClient, gasOverrides = {}) {
       }
     }
 
+    if (gasOverrides.requireEstimate) throw new Error('Could not check the setup fee. Please try again later.');
     console.warn('Gas estimation failed, using generous defaults.');
   }
 }

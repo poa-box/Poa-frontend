@@ -9,10 +9,11 @@ import { enrollmentJournal } from '@/services/web3/domain/enrollmentSubmission';
 import { fakeBrowserLocks, recoveryTestStorage, deferredRecoveryTest } from '@/services/web3/core/submissionTestHelpers';
 import { ENTRY_POINT_ADDRESS } from '@/config/passkey';
 
-const f = vi.hoisted(() => ({ create: vi.fn(), build: vi.fn(), register: vi.fn(), sign: vi.fn() }));
+const f = vi.hoisted(() => ({ terms: vi.fn(async () => ({ paymasterAddress: JOIN, paymasterData: '0x00001234' })), approve: vi.fn(), confirm: vi.fn(), create: vi.fn(), build: vi.fn(), register: vi.fn(), sign: vi.fn() }));
 vi.mock('@/services/web3/passkey/passkeyCreate', () => ({ createPasskeyCredential: f.create }));
 vi.mock('@/services/web3/passkey/passkeySign', () => ({ signRegistrationChallenge: f.register, signUserOpWithPasskey: f.sign }));
-vi.mock('@/services/web3/passkey/userOpBuilder', async original => ({ ...await original(), buildUserOp: f.build }));
+vi.mock('@/services/web3/passkey/automaticSponsorship', () => ({ getRegistrationTerms: f.terms, checkRegistrationCoverage: f.approve, recheckSignedRegistration: f.confirm }));
+vi.mock('@/services/web3/passkey/userOpBuilder', async original => ({ ...await original(), buildSolidarityRegistrationOp: f.build, buildUserOp: f.build }));
 const addr = n => `0x${n.repeat(20)}`, hash = n => `0x${n.repeat(32)}`;
 const ACCOUNT = addr('11'), FACTORY = addr('22'), REGISTRY = addr('33'), JOIN = addr('44'), OTHER = addr('55');
 const point = Buffer.from(p256.getPublicKey('01'.padStart(64, '0'), false)).toString('hex');
@@ -33,6 +34,7 @@ function setup(mode = 'org') {
     getBlock: vi.fn(async ({ blockNumber }) => ({ number: blockNumber, hash: hash('bb') })),
     getTransactionReceipt: vi.fn(async ({ hash: tx }) => [...state.receipts.values()].find(r => r.transactionHash === tx)) };
   const bundlerClient = {
+    getUserOperationGasPrice: vi.fn(async () => ({ standard: { maxFeePerGas: 1_575_000_000n, maxPriorityFeePerGas: 1_575_000_000n } })),
     sendUserOperation: vi.fn(async operation => {
       const computed = getUserOpHash(operation, ENTRY_POINT_ADDRESS, 100); state.sent.push(operation);
       if (state.sendFailure) throw new Error(state.sendFailure);
@@ -152,4 +154,45 @@ it('does not overwrite a newer pending edit while its availability read is pendi
   const attempt = h.recreate().onboard('new_free_name'); await vi.waitFor(() => expect(h.publicClient.readContract.mock.calls.some(([p]) => p.functionName === 'getAddressOfUsername' && p.args[0] === 'new_free_name')).toBe(true));
   savePendingCredential({ ...original, username: 'newer_name' }); wait.resolve(ethers.constants.AddressZero);
   await expect(attempt).rejects.toThrow(); expect(pending(h.service).username).toBe('newer_name'); expect(h.bundlerClient.sendUserOperation).not.toHaveBeenCalled();
+});
+
+describe('first-time account coverage', () => {
+  it('stops before creating a passkey if the current price is above the limit', async () => {
+    const h = setup('solidarity');
+    h.bundlerClient.getUserOperationGasPrice.mockResolvedValueOnce({ standard: { maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 1n } });
+    await expect(h.service.onboard('first_user')).rejects.toThrow(/cover account creation/);
+    expect(f.create).not.toHaveBeenCalled();
+    expect(f.sign).not.toHaveBeenCalled();
+    expect(h.state.sent).toHaveLength(0);
+  });
+  it('stops before creating a passkey when signup is paused', async () => {
+    const h = setup('solidarity');
+    f.terms.mockRejectedValueOnce(new Error('Paused'));
+    await expect(h.service.onboard('first_user')).rejects.toThrow('Paused');
+    expect(f.create).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+    expect(h.state.sent).toHaveLength(0);
+  });
+
+  it.each(['before', 'after'])('keeps the passkey if the policy changes %s signing', async when => {
+    const h = setup('solidarity');
+    const check = when === 'before' ? f.approve : f.confirm;
+    check.mockRejectedValueOnce(new Error('Coverage expired'));
+    await expect(h.service.onboard('first_user')).rejects.toThrow('Coverage expired');
+    expect(f.sign).toHaveBeenCalledTimes(when === 'before' ? 0 : 1);
+    expect(h.state.sent).toHaveLength(0);
+    expect(enrollmentJournal(h.service, ACCOUNT).read()).toBeNull();
+    expect(pending(h.service).credentialId).toBe(credential.credentialId);
+    await h.recreate().onboard('first_user');
+    expect(f.create).toHaveBeenCalledOnce();
+    expect(f.build).toHaveBeenCalledWith(expect.objectContaining({ paymasterAddress: JOIN, paymasterData: '0x00001234' }));
+    expect(h.state.sent).toHaveLength(1);
+  });
+
+  it('keeps organization enrollment independent of registration coverage', async () => {
+    await setup().service.onboard('org_user');
+    expect(f.terms).not.toHaveBeenCalled();
+    expect(f.approve).not.toHaveBeenCalled();
+    expect(f.confirm).not.toHaveBeenCalled();
+  });
 });

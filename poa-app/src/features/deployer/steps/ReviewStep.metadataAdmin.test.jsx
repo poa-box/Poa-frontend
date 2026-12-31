@@ -32,7 +32,7 @@ vi.mock('@/features/deployer/context/DeployerContext', async () => {
 });
 vi.mock('@/context/authState', () => ({ useAuth: () => ({ accountAddress: '0x1111111111111111111111111111111111111111' }) }));
 vi.mock('@/components/passkey/SignInModal', () => ({ default: () => null }));
-vi.mock('@/components/passkey/PasskeyOnboardingModal', () => ({ default: () => null }));
+vi.mock('@/components/passkey/SolidarityOnboardingModal', () => ({ default: () => null }));
 vi.mock('@/features/deployer/components/common/NavigationButtons', () => ({ default: () => null }));
 vi.mock('@/features/deployer/components/review/DeployerUsernameSection', () => ({ DeployerUsernameSection: () => null }));
 
