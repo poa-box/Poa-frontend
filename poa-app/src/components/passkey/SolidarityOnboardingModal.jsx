@@ -13,18 +13,18 @@ export default function SolidarityOnboardingModal({ isOpen, onClose, onSuccess, 
       isOpen={isOpen}
       onClose={onClose}
       onSuccess={onSuccess}
-      variant={variant}
+      variant={founder ? 'join' : variant}
       accountOnly
       onConnectWallet={founder ? openConnectModal : undefined}
       onboarding={onboarding}
       startOnboarding={onboarding.startOnboarding}
-      successTitle={variant === 'join' ? 'Your account is ready' : undefined}
+      successTitle={founder || variant === 'join' ? 'Your account is ready' : undefined}
       successMessage={variant === 'join'
         ? needsVouch
           ? 'Your account is ready. Copy your vouch link below and ask a member to vouch before you join.'
           : 'Your account is ready. Choose a role below to finish joining the community.'
         : founder
-          ? 'Your account is ready. Continue setting up your organization.'
+          ? 'Continue setting up your organization and review the rules before launch.'
           : 'Your passkey account has been created. Browse and join organizations to get started!'}
       successActionLabel={variant === 'join' ? 'Continue joining' : founder ? 'Continue setup' : 'Start Exploring'}
     />

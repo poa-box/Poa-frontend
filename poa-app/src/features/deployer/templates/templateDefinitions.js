@@ -6,7 +6,11 @@
  */
 
 import { v4 as uuidv4 } from 'uuid';
-import { VOTING_STRATEGY } from '../context/deployerReducer';
+import { VOTING_STRATEGY } from '@/features/deployer/context/deployerReducer';
+import { TaskPermission } from '@/util/permissions';
+
+const claim = TaskPermission.CLAIM;
+const claimAndReview = claim | TaskPermission.REVIEW;
 
 // Template IDs
 export const TEMPLATE_IDS = {
@@ -73,7 +77,7 @@ const WORKER_COOP_TEMPLATE = {
         canVote: true,
         vouching: {
           enabled: true,
-          quorum: 2,
+          quorum: 1,
           voucherRoleIndex: 0, // Workers vouch for other Workers
         },
         open: false,
@@ -103,6 +107,8 @@ const WORKER_COOP_TEMPLATE = {
         maxMembers: 5,
       },
     ],
+
+    taskManagerPerms: { 0: claim, 1: claimAndReview },
 
     permissions: {
       quickJoinRoles: [],            // Vouched membership is claimed after peer approval
@@ -216,6 +222,8 @@ const OPEN_SOURCE_TEMPLATE = {
       },
     ],
 
+    taskManagerPerms: { 0: claim, 1: claimAndReview },
+
     permissions: {
       quickJoinRoles: [],            // Vouched membership is claimed after peer approval
       tokenMemberRoles: [0, 1],      // Both hold tokens
@@ -230,7 +238,8 @@ const OPEN_SOURCE_TEMPLATE = {
 
     voting: {
       mode: 'HYBRID',
-      hybridQuorum: 40,
+      // Equal votes can supply at most 30% before anyone earns a balance.
+      hybridQuorum: 30,
       ddQuorum: 40,
       hybridVoterQuorum: 0,
       ddVoterQuorum: 0,
@@ -306,7 +315,7 @@ const CREATIVE_COLLECTIVE_TEMPLATE = {
         canVote: true,
         vouching: {
           enabled: true,
-          quorum: 2,
+          quorum: 1,
           voucherRoleIndex: 0, // Artists vouch for other Artists
         },
         open: false,
@@ -336,6 +345,8 @@ const CREATIVE_COLLECTIVE_TEMPLATE = {
         maxMembers: 10,
       },
     ],
+
+    taskManagerPerms: { 0: claimAndReview, 1: claimAndReview },
 
     permissions: {
       quickJoinRoles: [],            // No quick join - must be vouched
@@ -448,6 +459,8 @@ const COMMUNITY_DAO_TEMPLATE = {
         maxMembers: 15,
       },
     ],
+
+    taskManagerPerms: { 0: claim, 1: claimAndReview },
 
     permissions: {
       quickJoinRoles: [],            // Vouched membership is claimed after peer approval
@@ -569,6 +582,8 @@ const STUDENT_ORG_TEMPLATE = {
         maxMembers: 10,
       },
     ],
+
+    taskManagerPerms: { 0: claim, 1: claimAndReview },
 
     permissions: {
       quickJoinRoles: [],            // Vouched membership is claimed after peer approval
@@ -758,9 +773,9 @@ export const TEMPLATES = {
 
 // Template list for display order
 export const TEMPLATE_LIST = [
-  STUDENT_ORG_TEMPLATE,       // Featured first - most complete
-  WORKER_COOP_TEMPLATE,
+  STUDENT_ORG_TEMPLATE,
   OPEN_SOURCE_TEMPLATE,
+  WORKER_COOP_TEMPLATE,
   CREATIVE_COLLECTIVE_TEMPLATE,
   COMMUNITY_DAO_TEMPLATE,
   CUSTOM_TEMPLATE,            // Last - for advanced users

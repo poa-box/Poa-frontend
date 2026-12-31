@@ -4,6 +4,7 @@ import { OrgDeployerNewAbi as OrgDeployerAccessV2ABI } from '@poa-box/core/abis/
 import { buildDeployFullOrg, buildDeployFullOrgWithZkEmail } from '@poa-box/core/tx/org';
 import { encodeIntent } from '@poa-box/core/tx/intent';
 import { parseDeployerSemVer, requireSupportedDeployerVersion, selectDeploymentEntrypoint } from '@poa-box/core/deployment/policy';
+import { prepareRewardPolicy } from '@/features/deployer/utils/rewardLimits';
 import OrgDeployerLegacyABI from '../../../../abi/OrgDeployerLegacy.json';
 
 /** New deployments accept VERSION major 2 only. Legacy ABI is retained for historical receipts. */
@@ -16,14 +17,33 @@ export const ORG_DEPLOYER_SCHEMA_BY_MAJOR = Object.freeze({
   2: ORG_DEPLOYER_SCHEMA.ACCESS_V2,
 });
 
+// POP OrgDeployer.sol exposes this entrypoint on VERSION 2.0.0. Core 2.2.0
+// supplies the first two tuples and the result but predates IssuancePolicy.
+const ISSUANCE_METHOD = 'deployFullOrgWithIssuanceLimits';
+const emailMethod = OrgDeployerAccessV2ABI.find(entry => entry.name === 'deployFullOrgWithZkEmail');
+const accessV2Abi = OrgDeployerAccessV2ABI.some(entry => entry.name === ISSUANCE_METHOD)
+  ? OrgDeployerAccessV2ABI
+  : [...OrgDeployerAccessV2ABI, {
+    ...emailMethod,
+    name: ISSUANCE_METHOD,
+    inputs: [...emailMethod.inputs, {
+      name: 'policy', type: 'tuple',
+      components: [
+        { name: 'epochCap', type: 'uint256' },
+        { name: 'delegatedAwardCap', type: 'uint256' },
+        { name: 'creatorRewardCap', type: 'uint128' },
+      ],
+    }],
+  }];
+
 const ABIS = Object.freeze({
   [ORG_DEPLOYER_SCHEMA.LEGACY]: OrgDeployerLegacyABI,
-  [ORG_DEPLOYER_SCHEMA.ACCESS_V2]: OrgDeployerAccessV2ABI,
+  [ORG_DEPLOYER_SCHEMA.ACCESS_V2]: accessV2Abi,
 });
 
 const INTERFACES = Object.freeze({
   [ORG_DEPLOYER_SCHEMA.LEGACY]: new ethers.utils.Interface(OrgDeployerLegacyABI),
-  [ORG_DEPLOYER_SCHEMA.ACCESS_V2]: new ethers.utils.Interface(OrgDeployerAccessV2ABI),
+  [ORG_DEPLOYER_SCHEMA.ACCESS_V2]: new ethers.utils.Interface(accessV2Abi),
 });
 
 export class OrgDeployerBoundaryError extends Error {
@@ -51,8 +71,8 @@ export function getOrgDeployerInterface(schema) {
   return INTERFACES[schema];
 }
 
-export function getOrgDeployFunctionName(zkEmailEnabled) {
-  return selectDeploymentEntrypoint(zkEmailEnabled);
+export function getOrgDeployFunctionName(zkEmailEnabled, rewardLimits) {
+  return rewardLimits == null ? selectDeploymentEntrypoint(zkEmailEnabled) : ISSUANCE_METHOD;
 }
 
 /**
@@ -65,6 +85,9 @@ export function assertDeploymentParamsSchema(schema, params) {
   if (schema !== ORG_DEPLOYER_SCHEMA.ACCESS_V2) throw new OrgDeployerBoundaryError('Legacy organization deployment is retired. Use an authority-native deployer.');
   if (!params || !Array.isArray(params.roles)) {
     throw new OrgDeployerBoundaryError('OrgDeployer params must include a roles array.');
+  }
+  if (params.rewardLimits != null || params.issuancePolicy != null) {
+    throw new OrgDeployerBoundaryError('Reward limits must be supplied separately from the organization settings.');
   }
 
   if (schema === ORG_DEPLOYER_SCHEMA.ACCESS_V2) {
@@ -95,14 +118,27 @@ export function assertDeploymentParamsSchema(schema, params) {
 }
 
 /** Encode with exactly one ABI after the caller has detected the deployed schema. */
-export function encodeOrgDeploymentCalldata({ schema, params, zkEmailEnabled = false }) {
+export function encodeOrgDeploymentCalldata({ schema, params, zkEmailEnabled = false, rewardLimits }) {
   assertDeploymentParamsSchema(schema, params);
   const args = { orgDeployerAddress: ethers.constants.AddressZero, deployParams: params };
-  const intent = zkEmailEnabled ? buildDeployFullOrgWithZkEmail({
+  if (!zkEmailEnabled && rewardLimits == null) return encodeIntent(buildDeployFullOrg(args)).data;
+
+  const intent = buildDeployFullOrgWithZkEmail({
     ...args,
-    zkConfig: { enabled: true, initialRoot: ethers.constants.HashZero, initialCid: ethers.constants.HashZero },
-  }) : buildDeployFullOrg(args);
-  return encodeIntent(intent).data;
+    zkConfig: { enabled: zkEmailEnabled, initialRoot: ethers.constants.HashZero, initialCid: ethers.constants.HashZero },
+  });
+  if (rewardLimits == null) return encodeIntent(intent).data;
+
+  // Never retry the standard methods on a policy error. Both would disable
+  // rewards, even when the reviewed configuration explicitly enabled them.
+  const { errors, policy } = prepareRewardPolicy(rewardLimits, {
+    educationEnabled: params.educationHubConfig.enabled,
+    taskPayouts: params.bootstrap.tasks.map(task => task.payout),
+  });
+  if (errors.length) throw new OrgDeployerBoundaryError(errors.join(' '));
+  return encodeIntent({
+    ...intent, abi: accessV2Abi, method: ISSUANCE_METHOD, args: [...intent.args, policy],
+  }).data;
 }
 
 function getOrgDeploymentFragment(schema, calldata) {
@@ -116,7 +152,7 @@ function getOrgDeploymentFragment(schema, calldata) {
       `Deployment calldata selector ${selector || '(missing)'} does not belong to the selected ${schema} ABI.`
     );
   }
-  if (!['deployFullOrg', 'deployFullOrgWithZkEmail'].includes(fragment.name)) {
+  if (!['deployFullOrg', 'deployFullOrgWithZkEmail', ISSUANCE_METHOD].includes(fragment.name)) {
     throw new OrgDeployerBoundaryError(`Selector ${selector} is not an OrgDeployer deployment entrypoint.`);
   }
   try {
@@ -287,6 +323,7 @@ export const ORG_DEPLOYER_SELECTORS = Object.freeze({
   [ORG_DEPLOYER_SCHEMA.ACCESS_V2]: Object.freeze({
     deployFullOrg: INTERFACES[ORG_DEPLOYER_SCHEMA.ACCESS_V2].getSighash('deployFullOrg'),
     deployFullOrgWithZkEmail: INTERFACES[ORG_DEPLOYER_SCHEMA.ACCESS_V2].getSighash('deployFullOrgWithZkEmail'),
+    deployFullOrgWithIssuanceLimits: INTERFACES[ORG_DEPLOYER_SCHEMA.ACCESS_V2].getSighash(ISSUANCE_METHOD),
     orgDeployed: INTERFACES[ORG_DEPLOYER_SCHEMA.ACCESS_V2].getEventTopic('OrgDeployed'),
   }),
 });

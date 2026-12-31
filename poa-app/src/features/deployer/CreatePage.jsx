@@ -1,887 +1,235 @@
-import { useAccount, useDisconnect, useSwitchChain, useConfig, getConnectorClient, useEthersSigner, clientToSigner } from '@/context/WalletContext';
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Box,
-  useToast,
-  Button,
-  Text,
-  IconButton,
-  Modal,
-  ModalOverlay,
-  ModalContent,
-  ModalHeader,
-  ModalCloseButton,
-  ModalBody,
-  ModalFooter,
-  useBreakpointValue,
-} from "@chakra-ui/react";
-import { CloseIcon } from "@chakra-ui/icons";
-import { useQuery } from "@apollo/client";
-import { getClient } from "@/util/apolloClient";
-import LogoDropzoneModal from "@/components/Architect/LogoDropzoneModal";
-import LinksModal from "@/components/Architect/LinksModal";
+  Button, Modal, ModalOverlay, ModalContent, ModalHeader, ModalCloseButton, ModalBody, ModalFooter,
+} from '@chakra-ui/react';
+import { useRouter } from 'next/router';
+import {
+  useAccount, useSwitchChain, useConfig, getConnectorClient, useEthersSigner, clientToSigner,
+} from '@/context/WalletContext';
 import { useAuth } from '@/context/authState';
-import { useIPFScontext } from "@/context/ipfsContext";
-import { deployWithCalldata } from "../../../scripts/newDeployment";
-import { useRouter } from "next/router";
-import { FETCH_INFRASTRUCTURE_ADDRESSES, FETCH_USERNAME_NEW } from "@/util/queries";
-import { ipfsCidToBytes32 } from "@/services/web3/utils/encoding";
-import { buildOrgMetadata, serializeOrgMetadata } from "@/features/deployer/utils/orgMetadata";
-import { useEnrollmentScope } from "@/hooks/useEnrollmentScope";
-import { preparePasskeyOrgDeployment } from "@/services/web3/domain/passkeyOrgDeployment";
-import { requireDeploymentModuleAddresses } from "@poa-box/core/deployment/policy";
-import { signRegistration, getSkipRegistrationDefaults } from "@/services/web3/utils/registrySigner";
-import { ethers } from 'ethers';
+import { useEnrollmentScope } from '@/hooks/useEnrollmentScope';
+import { useIPFScontext } from '@/context/ipfsContext';
+import { getNetworkByChainId } from '@/config/networks';
+import { DeployerProvider, useDeployer, DeployerWizard } from '@/features/deployer';
+import { DeploymentPreviewModal } from '@/features/deployer/components/DeploymentPreviewModal';
+import { isCancelled } from '@/services/web3/domain/orgLaunchAccount';
+import { checkLaunch, loadLaunch, saveLaunch, clearLaunch } from '@/services/web3/domain/orgLaunchReceipt';
+import { launchOrganization, launchErrorMessage } from '@/services/web3/domain/launchOrganization';
 
-// New deployer imports
-import {
-  DeployerProvider,
-  useDeployer,
-  DeployerWizard,
-  mapStateToAccessV2DeploymentParams,
-  getPaymasterFundingValue,
-  validateAccessV2Representability,
-  ORG_DEPLOYER_SCHEMA,
-  assertDeployedOrgDeployerSchema,
-  detectOrgDeployerSchema,
-  decodeOrgDeploymentResult,
-  getOrgDeployerInterface,
-  encodeOrgDeploymentCalldata,
-} from "@/features/deployer";
-import { resolveRoleUsernames } from "@/features/deployer/utils/usernameResolver";
+const idle = { status: 'idle' };
+const pending = record => ({ ...record, status: 'pending', message: 'Checking the launch confirmation…' });
 
-import { DeploymentPreviewModal } from "@/features/deployer/components/DeploymentPreviewModal";
-import { DEFAULT_DEPLOY_CHAIN_ID, getNetworkByChainId, getSubgraphUrl } from "@/config/networks";
-import { FETCH_PASSKEY_FACTORY_ADDRESS } from "@/util/passkeyQueries";
-
-/**
- * Read-only simulation of deployFullOrg against the deploy chain. Returns the
- * decoded DeploymentResult (predicted module addresses) on success, or throws a
- * friendly error if the call reverts. NO transaction is sent. The caller has
- * already selected the ABI through the OrgDeployer VERSION boundary.
- */
-// Friendlier guidance for reverts surfaced by the sim. Keyed by OrgDeployer ABI
-// error NAME (decodable via iface.parseError) and, for sub-contract errors whose
-// fragments aren't in this ABI (TaskManager/Hats setup), by raw 4-byte SELECTOR.
-const SIM_FRIENDLY_ERRORS = {
-  OrgExistsMismatch: 'this organization name is already taken on-chain — choose another name',
-  InvalidRoleConfiguration: 'a role, group, or permission reference is misconfigured',
-  InvalidAddress: 'an address field is zero or invalid',
-  QuickJoinRoleNotOpen: 'a Quick Join role is not open to everyone',
-  DuplicateGroupMemberRole: 'a group lists the same role more than once',
-  RoleCapacityBelowGenesisSeed: 'a role cap is smaller than its initial member list',
-};
-const SIM_FRIENDLY_SELECTORS = {
-  '0xe3813bd4': 'a bootstrap task has no payout — set a payout greater than 0', // TaskManager InvalidPayout()
-  // POP PR #185 guards. These fire inside EligibilityModule / RoleResolver, whose
-  // error fragments are not in the OrgDeployer ABI, so they can only be matched by
-  // selector here.
-  '0x70414907': 'a role requires vouches while also being "eligible by default" — turn off "Eligible by default" for that role', // DefaultEligibilityConflictsWithVouch()
-  '0x4cd3e2eb': 'a permission points at a role that no longer exists — re-check the Permissions step', // UnregisteredRole(uint256)
-  '0xc07a9fb9': 'too many roles are granted automatically on join (the limit is 20)', // TooManyHats()
-  // GovernanceFactory.InvalidElectorate(). New members may have no Shares yet.
-  '0x6427d1a0': 'the founding members cannot pass a proposal. In Governance, check who can propose and vote, the minimum voter count, and whether direct votes can reach the Hybrid Proposal Threshold before members earn Shares',
-  '0xfea59956': 'the voting-power split does not add up to 100%', // InvalidSliceSum()
-  '0x50d51d8b': 'too many voting classes are configured', // TooManyClasses()
-  '0x1e565eaa': 'the voting classes are misconfigured', // InvalidClassCount()
-};
-// Raw `require(cond, "…")` strings the deploy path can bubble up, mapped to the
-// underlying misconfiguration. The Executor wraps its sub-calls in require(), so
-// the custom error above arrives as an Error(string) with this text instead.
-const SIM_FRIENDLY_REQUIRE_STRINGS = {
-  'batchConfigureVouching failed':
-    'a role requires vouches while also being "eligible by default" — turn off "Eligible by default" for that role',
-  'configureVouching failed':
-    'a role requires vouches while also being "eligible by default" — turn off "Eligible by default" for that role',
-};
-
-
-async function simulateDeployCalldata({ rpcUrl, to, from, calldata, valueWei, orgDeployerSchema }) {
-  const provider = new ethers.providers.JsonRpcProvider(rpcUrl);
-  const iface = getOrgDeployerInterface(orgDeployerSchema);
-  const tx = { to, from, data: calldata };
-  if (valueWei && valueWei.gt && valueWei.gt(0)) tx.value = valueWei.toHexString();
-
-  const fail = (detail) => new Error(
-    `The deploy reverted in simulation (${detail}). Nothing was sent. ` +
-    'Fix the flagged configuration before trying again.'
-  );
-  // Resolve revert bytes to a friendly reason: try the ABI error name, then the
-  // raw selector for known sub-contract errors. Returns null if unrecognizable.
-  const friendlyFromData = (data) => {
-    if (typeof data !== 'string' || !data.startsWith('0x') || data.length < 10) return null;
-    const selector = data.slice(0, 10).toLowerCase();
-
-    // Error(string) — a plain require() message. Decode it before anything else:
-    // the Executor wraps every sub-call in require(), so the guards that matter
-    // most (e.g. the vouching config) arrive here rather than as a custom error.
-    if (selector === '0x08c379a0') {
-      try {
-        const [reason] = ethers.utils.defaultAbiCoder.decode(['string'], '0x' + data.slice(10));
-        return SIM_FRIENDLY_REQUIRE_STRINGS[reason] || reason;
-      } catch { return 'a require() check failed'; }
-    }
-    // Panic(uint256) — arithmetic/array bug rather than a config problem.
-    if (selector === '0x4e487b71') {
-      try {
-        const [code] = ethers.utils.defaultAbiCoder.decode(['uint256'], '0x' + data.slice(10));
-        return `an internal arithmetic check failed (panic 0x${code.toHexString().slice(2)})`;
-      } catch { return 'an internal arithmetic check failed'; }
-    }
-
-    // A selector we have specific guidance for beats a bare ABI error name.
-    if (SIM_FRIENDLY_SELECTORS[selector]) return SIM_FRIENDLY_SELECTORS[selector];
-    try { const name = iface.parseError(data).name; return SIM_FRIENDLY_ERRORS[name] || name; } catch { /* not an OrgDeployer error */ }
-    return `error ${selector}`;
-  };
-
-  let raw;
-  try {
-    raw = await provider.call(tx);
-  } catch (err) {
-    // Some providers THROW on revert and nest the error bytes in the payload.
-    const data = err?.error?.data?.data || err?.error?.data || err?.data?.data || err?.data;
-    const reason = friendlyFromData(typeof data === 'string' ? data : undefined) || err?.reason || err?.message || 'unknown error';
-    throw fail(reason);
-  }
-
-  // Many RPCs (e.g. Gnosis) return revert bytes as the call RESULT without throwing.
-  // If the selected schema's DeploymentResult does not decode, treat the return as
-  // a revert (and decode the custom error if possible).
-  try {
-    return decodeOrgDeploymentResult({ schema: orgDeployerSchema, calldata, data: raw });
-  } catch {
-    const reason = (raw && raw !== '0x') ? friendlyFromData(raw) : 'empty return / no contract at address';
-    throw fail(reason || 'unknown revert');
-  }
-}
-
-/**
- * Inner component that has access to DeployerContext
- */
 function DeployerPageContent() {
-  const { address, status, chainId: connectedChainId } = useAccount();
+  const { chainId: connectedChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const auth = useAuth();
-  const { passkeyState } = auth;
+  const { accountAddress: account, isAuthHydrated } = auth;
+  const passkey = auth.isPasskeyUser ? auth.passkeyState : null;
   const signer = useEthersSigner();
-  const wagmiConfig = useConfig();
-
-  const { disconnect } = useDisconnect();
-
-  // Clear any auto-reconnected wallet so users must explicitly choose auth method.
-  // Passkey sessions are unaffected (managed separately in AuthContext).
-  // Uses a ref so we only disconnect once (the first auto-reconnect), not after user-initiated connects.
-  const hasDisconnectedAutoReconnect = useRef(false);
-  const [walletUserConnected, setWalletUserConnected] = useState(false);
-  const isPasskeyUser = !!passkeyState?.accountAddress;
-
-  useEffect(() => {
-    if (!hasDisconnectedAutoReconnect.current && (status === 'reconnecting' || status === 'connected')) {
-      hasDisconnectedAutoReconnect.current = true;
-      // Only force auth choice when the user has a passkey — wallet-only users
-      // shouldn't be disconnected because re-triggering connect can stall
-      // in some wallet extensions (e.g. Brave) that consider the dapp already authorized.
-      if (isPasskeyUser) {
-        disconnect();
-      } else {
-        setWalletUserConnected(true);
-      }
-    }
-  }, [status, disconnect, isPasskeyUser]);
-  useEffect(() => {
-    if (status === 'connecting') setWalletUserConnected(true);
-    if (status === 'disconnected') setWalletUserConnected(false);
-  }, [status]);
+  const config = useConfig();
   const { addToIpfs } = useIPFScontext();
-  const toast = useToast();
   const router = useRouter();
   const { state, actions } = useDeployer();
+  const network = getNetworkByChainId(state.selectedChainId);
+  const { guard: guardSession, scope } = useEnrollmentScope(auth, [state.selectedChainId, passkey?.accountAddress]);
+  const [exit, setExit] = useState(null);
+  const [launch, setLaunch] = useState(idle);
+  const [preview, setPreview] = useState(null);
+  const resolvePreview = useRef(null);
+  const working = useRef(false);
+  const verifying = useRef(false);
+  const receipt = useRef(null);
+  const active = useRef(true);
+  const current = useRef();
+  current.current = { account, state };
+  const closePreview = useCallback(confirmed => {
+    resolvePreview.current?.(confirmed);
+    resolvePreview.current = null;
+    setPreview(null);
+  }, []);
 
-  // Fetch infrastructure addresses from the target deploy chain's subgraph
-  const deployChainId = state.selectedChainId || DEFAULT_DEPLOY_CHAIN_ID;
-  const deploySubgraphUrl = getSubgraphUrl(deployChainId);
-  // Per-chain client prevents cache poisoning: each endpoint has its own InMemoryCache,
-  // so Arbitrum infrastructure addresses can't leak into Gnosis queries.
-  const deployClient = useMemo(() => getClient(deploySubgraphUrl), [deploySubgraphUrl]);
-  const { data: infraData } = useQuery(FETCH_INFRASTRUCTURE_ADDRESSES, {
-    client: deployClient,
-    skip: !deploySubgraphUrl,
-  });
-
-  // Fetch passkey factory address on deploy chain (needed for cross-chain account creation)
-  const { data: factoryData } = useQuery(FETCH_PASSKEY_FACTORY_ADDRESS, {
-    client: deployClient,
-    skip: !deploySubgraphUrl || !isPasskeyUser,
-  });
-  const deployChainFactoryAddress = factoryData?.passkeyAccountFactories?.[0]?.id || null;
-
-  // Check if deployer already has a username on the deploy chain (via subgraph)
-  const deployerAddr = passkeyState?.accountAddress || address;
-  const { data: deployChainAccountData } = useQuery(FETCH_USERNAME_NEW, {
-    variables: { id: deployerAddr?.toLowerCase() },
-    client: deployClient,
-    skip: !deployerAddr || !deploySubgraphUrl,
-  });
-  const deployChainHasUsername = !!deployChainAccountData?.account?.username;
-
-  // Extract addresses from subgraph data
-  const infrastructureAddresses = useMemo(() => {
-    const poaManager = infraData?.poaManagerContracts?.[0];
-
-    // Infrastructure PROXY addresses (from PoaManager - these are what you actually call)
-    const orgDeployerAddress = poaManager?.orgDeployerProxy || null;
-    const orgRegistryProxy = poaManager?.orgRegistryProxy || null;
-    const paymasterHubProxy = poaManager?.paymasterHubProxy || null;
-    const globalAccountRegistryProxy = poaManager?.globalAccountRegistryProxy || null;
-
-    // Use globalAccountRegistryProxy as registryAddress (this is the UniversalAccountRegistry)
-    const registryAddress = globalAccountRegistryProxy;
-    const poaManagerAddress = poaManager?.id || null;
-    const orgRegistryAddress = orgRegistryProxy;
-
-    return {
-      registryAddress,
-      poaManagerAddress,
-      orgRegistryAddress,
-      orgDeployerAddress,
-      orgRegistryProxy,
-      paymasterHubProxy,
-      globalAccountRegistryProxy,
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      resolvePreview.current?.(false);
     };
-  }, [infraData]);
+  }, []);
 
-  const { guard: guardDeployment } = useEnrollmentScope(auth, [
-    deployChainId, deployChainFactoryAddress, infrastructureAddresses.orgDeployerAddress,
-    infrastructureAddresses.registryAddress, infrastructureAddresses.paymasterHubProxy, passkeyState?.accountAddress,
-  ]);
+  const logo = state.organization.logoPreviewUrl;
+  useEffect(() => () => {
+    if (logo?.startsWith('blob:')) URL.revokeObjectURL(logo);
+  }, [logo]);
 
-  // Modal states
-  const [isExitModalOpen, setIsExitModalOpen] = useState(false);
-  const [isLogoModalOpen, setIsLogoModalOpen] = useState(false);
-  const [isLinksModalOpen, setIsLinksModalOpen] = useState(false);
-  const [isDeploying, setIsDeploying] = useState(false);
+  useEffect(() => {
+    // Prefer a passkey's known home when the founder hasn't chosen a
+    // network. Never convert a deposit or override an explicit selection.
+    if (passkey && !state.networkChosen && !state.bootstrap?.projects?.length && !state.customFees && !working.current && !Number(state.paymaster?.fundingAmountEth)
+      && getNetworkByChainId(passkey.credentialChainId) && passkey.credentialChainId !== state.selectedChainId) {
+      actions.suggestChain(passkey.credentialChainId);
+    }
+  }, [passkey, state.networkChosen, state.bootstrap?.projects?.length, state.customFees, state.selectedChainId, state.paymaster?.fundingAmountEth, actions]);
 
-  // Preview-and-confirm modal: holds the simulated deployment data; its
-  // resolver is fulfilled (true=confirm, false=cancel) by the modal buttons.
-  const [previewData, setPreviewData] = useState(null);
-  const deployResolverRef = useRef(null);
+  useEffect(() => {
+    if (!working.current && isAuthHydrated) {
+      const saved = loadLaunch(account);
+      receipt.current = null;
+      setLaunch(saved ? pending(saved) : idle);
+    } else if (working.current) {
+      closePreview(false);
+    }
+  }, [account, isAuthHydrated, closePreview, scope]);
 
-  // Responsive values
-  const exitButtonTop = useBreakpointValue({ base: "8px", lg: "8px", xl: "12px" });
-  const exitButtonRight = useBreakpointValue({ base: "10px", lg: "16px", xl: "25px" });
-  const exitButtonSize = useBreakpointValue({ base: "md", lg: "md", xl: "lg" });
+  const refresh = useCallback(async record => {
+    if (!record?.hash || verifying.current) return;
+    verifying.current = true;
+    try {
+      const result = await checkLaunch(record, receipt.current);
+      if (result.status === 'failed') clearLaunch(record);
+      if (result.status === 'pending' && !result.txHash && current.current.account === record.deployerAddress) {
+        receipt.current = null;
+      }
+      if (active.current) {
+        setLaunch(previous => previous.hash === record.hash ? result : previous);
+      }
+    } finally {
+      verifying.current = false;
+    }
+  }, []);
 
-  const handleExitClick = () => {
-    setIsExitModalOpen(true);
-  };
+  // A receipt and an indexed, usable organization can arrive seconds apart.
+  // Bound automatic checks. The explicit Check status action is always read-only.
+  const attempts = useRef(0);
+  useEffect(() => { attempts.current = 0; }, [launch.hash]);
+  useEffect(() => {
+    if (launch.status !== 'pending' || attempts.current >= 12) return;
+    const timer = setTimeout(() => {
+      attempts.current++;
+      refresh(launch);
+    }, attempts.current === 0 ? 0 : 4000);
+    return () => clearTimeout(timer);
+  }, [launch, refresh]);
 
-  const handleExitConfirm = () => {
-    setIsExitModalOpen(false);
-    router.push("/");
-  };
+  async function deploy({ deployerUsername } = {}) {
+    if (working.current || !['idle', 'failed', 'error'].includes(launch.status)) return;
+    if (!isAuthHydrated || !account || !network || (auth.isPasskeyUser && !passkey)) {
+      setLaunch({ status: 'error', message: 'Check your account and network before launching.' });
+      return;
+    }
+    const saved = loadLaunch(account);
+    if (saved) {
+      setLaunch(pending(saved));
+      return;
+    }
+    working.current = true;
+    receipt.current = null;
+    let submitted;
+    const progress = message => setLaunch({ status: 'deploying', message });
+    const guard = () => {
+      guardSession();
+      if (!active.current || current.current.account !== account || current.current.state !== state) {
+        throw new Error('Your account or setup changed. Review the details again before launching.');
+      }
+    };
 
-  const handleExitCancel = () => {
-    setIsExitModalOpen(false);
-  };
+    async function walletForNetwork(force = false) {
+      guard();
+      const chainId = network.chainId;
+      if (connectedChainId !== chainId && !force) {
+        progress(`Switch to ${network.name} in your wallet to continue.`);
+        await switchChainAsync({ chainId });
+      }
+      const wallet = force || connectedChainId !== chainId || !signer
+        ? clientToSigner(await getConnectorClient(config, { chainId })) : signer;
+      guard();
+      if (Number(await wallet.getChainId()) !== chainId || (await wallet.getAddress()).toLowerCase() !== account.toLowerCase()) {
+        throw new Error(`Check the selected wallet account and switch to ${network.name} before trying again.`);
+      }
+      return wallet;
+    }
 
-  // Handle deployment from DeployerWizard
-  const handleDeployStart = async (config) => {
-    setIsDeploying(true);
-
-    // Passkey deploys use chain-specific viem/bundler clients — they never
-    // touch the wallet provider, so we skip chain switching and signer refresh.
-    const targetChainId = state.selectedChainId || DEFAULT_DEPLOY_CHAIN_ID;
-    const isPasskeyDeployer = !!passkeyState?.accountAddress;
-    const needsChainSwitch = !isPasskeyDeployer && connectedChainId && connectedChainId !== targetChainId;
-
-    if (needsChainSwitch) {
-      try {
-        await switchChainAsync({ chainId: targetChainId });
-      } catch (e) {
-        const networkName = getNetworkByChainId(targetChainId)?.name || 'the correct network';
-        toast({
-          title: 'Chain switch required',
-          description: `Please switch to ${networkName} to deploy.`,
-          status: 'error',
-          duration: 5000,
-          isClosable: true,
-        });
-        setIsDeploying(false);
+    try {
+      receipt.current = await launchOrganization({
+        state, network, account, passkey, username: deployerUsername, guard, walletForNetwork,
+        upload: addToIpfs, onProgress: progress,
+        confirm: data => new Promise(resolve => {
+          resolvePreview.current = resolve;
+          setPreview(data);
+        }),
+        onSubmitted: record => {
+          submitted = record;
+          saveLaunch(record);
+          progress('Sent. Waiting for the network to confirm your organization…');
+        },
+      });
+      setLaunch(submitted ? pending(submitted) : idle);
+    } catch (error) {
+      // After submission a timeout is not evidence of failure. Keep the hash
+      // and prevent a second send until there is a verified outcome.
+      if (submitted && error?.code === 'TRANSACTION_REPLACED' && error.cancelled
+          && error.reason === 'cancelled' && error.receipt?.transactionHash
+          && error.receipt.transactionHash === error.replacement?.hash) {
+        clearLaunch(submitted);
+        submitted = null;
+        setLaunch({ status: 'error', message: 'You cancelled this launch in your wallet. Your setup is still here.' });
         return;
       }
-    }
-
-    // After a chain switch the signer from useEthersSigner() is stale (captured
-    // at render time with the old chain's transport/network). Fetch a fresh
-    // connector client for the target chain so RPC calls and signatures use the
-    // correct chain.
-    let deploySigner = signer;
-    if (needsChainSwitch) {
-      try {
-        const freshClient = await getConnectorClient(wagmiConfig, { chainId: targetChainId });
-        deploySigner = clientToSigner(freshClient);
-        console.log('[DEPLOY] Got fresh signer for target chain', targetChainId);
-      } catch (e) {
-        console.warn('[DEPLOY] Could not get fresh signer, using hook signer:', e.message);
-      }
-    }
-
-    // Extract deployer username from config (validated by ReviewStep)
-    const deployerUsername = config?.deployerUsername || state.organization.username || '';
-    console.log('[DEPLOY] Using deployer username:', deployerUsername);
-
-    try {
-      if (!isPasskeyDeployer) {
-        const signerChainId = await deploySigner?.getChainId?.();
-        if (Number(signerChainId) !== Number(targetChainId)) {
-          throw new Error(
-            `Your wallet is connected to chain ${signerChainId ?? 'unknown'}, but this deployment targets chain ${targetChainId}. Switch networks and try again.`
-          );
-        }
-      }
-
-      // Verify authority-native deployment support before uploads or signing.
-      const simRpcUrl = getNetworkByChainId(targetChainId)?.rpcUrl;
-      if (!simRpcUrl) throw new Error(`No RPC URL is configured for deploy chain ${targetChainId}.`);
-      const schemaProvider = new ethers.providers.JsonRpcProvider(simRpcUrl);
-      const { schema: orgDeployerSchema, version: orgDeployerVersion } = await detectOrgDeployerSchema({
-        provider: schemaProvider,
-        address: infrastructureAddresses.orgDeployerAddress,
-      });
-      console.log('[DEPLOY] OrgDeployer boundary:', { orgDeployerSchema, orgDeployerVersion });
-
-      if (orgDeployerSchema === ORG_DEPLOYER_SCHEMA.ACCESS_V2) {
-        const compatibility = validateAccessV2Representability(state, deployerAddr);
-        if (!compatibility.isValid) {
-          throw new Error(
-            `This configuration cannot be deployed with Access v2 without changing its meaning:\n• ${compatibility.errors.join('\n• ')}`
-          );
-        }
-      }
-
-      // Resolve all usernames to addresses before deployment
-      const rolesWithResolvedAddresses = await resolveRoleUsernames(state.roles);
-
-      // Pin the org metadata. ALWAYS rebuild and re-upload rather than reusing the
-      // CID the Identity step produced: that upload happens on step 2, before the
-      // user has chosen Hide Treasury or a share ticker, so reusing it silently
-      // dropped both. IPFS is content-addressed, so when nothing changed since the
-      // Identity upload this returns the identical CID and costs nothing.
-      const jsonData = buildOrgMetadata(state);
-
-      console.log('[DEPLOY] Preparing IPFS metadata:', jsonData);
-
-      const result = await addToIpfs(serializeOrgMetadata(jsonData));
-      const infoIPFSHash = result.path;
-      if (infoIPFSHash !== state.organization.infoIPFSHash) {
-        actions.setIPFSHash(infoIPFSHash);
-      }
-      console.log('[DEPLOY] Final infoIPFSHash for deployment:', infoIPFSHash);
-      console.log('[DEPLOY] Verify content at: https://api.thegraph.com/ipfs/api/v0/cat?arg=' + infoIPFSHash);
-
-      // Upload role metadata to IPFS for roles with descriptions
-      // Note: Role names are stored on-chain and indexed directly, not via IPFS
-      console.log('[DEPLOY] Uploading role metadata to IPFS...');
-      const rolesWithMetadata = await Promise.all(
-        rolesWithResolvedAddresses.map(async (role) => {
-          // Only upload metadata if role has a description
-          if (role.description && role.description.trim()) {
-            const roleMetadata = {
-              description: role.description,
-              image: role.image || '',
-            };
-            console.log(`[DEPLOY] Uploading metadata for role "${role.name}":`, roleMetadata);
-
-            try {
-              const result = await addToIpfs(JSON.stringify(roleMetadata));
-              const metadataCID = result.path;
-              console.log(`[DEPLOY] Role "${role.name}" metadata CID:`, metadataCID);
-
-              // Convert IPFS CID to bytes32 for the smart contract
-              const metadataCIDBytes32 = ipfsCidToBytes32(metadataCID);
-              console.log(`[DEPLOY] Role "${role.name}" metadataCID (bytes32):`, metadataCIDBytes32);
-
-              return {
-                ...role,
-                metadataCID: metadataCIDBytes32,
-              };
-            } catch (error) {
-              console.error(`[DEPLOY] Failed to upload metadata for role "${role.name}":`, error);
-              // Continue without metadata if upload fails
-              return role;
-            }
-          }
-          return role;
-        })
-      );
-
-      // Upload bootstrap project/task descriptions to IPFS (-> metadataHash bytes32),
-      // mirroring the role-metadata flow above. Titles are stored on-chain as bytes.
-      const HASH_ZERO = '0x' + '0'.repeat(64);
-      const uploadBootstrapDesc = async (desc, label) => {
-        if (!desc || !desc.trim()) return HASH_ZERO;
-        try {
-          const result = await addToIpfs(JSON.stringify({ description: desc }));
-          return ipfsCidToBytes32(result.path);
-        } catch (err) {
-          console.error(`[DEPLOY] Bootstrap metadata upload failed for ${label}:`, err);
-          return HASH_ZERO;
-        }
-      };
-      const bootstrapWithMetadata = {
-        projects: await Promise.all(
-          (state.bootstrap?.projects || []).map(async (p, i) => ({
-            ...p,
-            metadataHash: await uploadBootstrapDesc(p.description, `project ${i + 1}`),
-          }))
-        ),
-        tasks: await Promise.all(
-          (state.bootstrap?.tasks || []).map(async (t, i) => ({
-            ...t,
-            metadataHash: await uploadBootstrapDesc(t.description, `task ${i + 1}`),
-          }))
-        ),
-      };
-
-      // Get deployment params with resolved addresses and metadata
-      const stateWithResolvedRoles = {
-        ...state,
-        roles: rolesWithMetadata,
-        bootstrap: bootstrapWithMetadata,
-      };
-
-      console.log('=== DEPLOYMENT DEBUG ===');
-      console.log('Infrastructure addresses:', infrastructureAddresses);
-
-      // deployerAddr, not the wagmi `address` — a passkey founder has no wagmi
-      // address, and the mapper uses this to drop a duplicate wearer from a role
-      // that is already minted to the deployer. Passing undefined silently skips
-      // that, and the same hat minted twice reverts the whole deploy.
-      let deployParams = mapStateToAccessV2DeploymentParams(stateWithResolvedRoles, deployerAddr, infrastructureAddresses);
-
-      console.log('Deployment params:', deployParams);
-
-      console.log('Roles structure:');
-      deployParams.roles.forEach((role, idx) => {
-        console.log(`  Role [${idx}] ${role.name}:`, {
-          canVote: role.canVote,
-          vouching: role.vouching,
-          defaults: role.defaults,
-          hierarchy: role.hierarchy && {
-            adminRoleIndex: role.hierarchy.adminRoleIndex?.toString?.() || role.hierarchy.adminRoleIndex
-          },
-          open: role.open,
-          maxMembers: role.maxMembers,
-          distribution: {
-            mintToDeployer: role.distribution.mintToDeployer,
-            additionalWearers: role.distribution.additionalWearers,
-          },
-          hatConfig: role.hatConfig,
-        });
-      });
-
-      // === EIP-712 Registration Signature (EOA only) ===
-      // The deploy contract's governance factory calls registerAccountBySig atomically.
-      // It checks: registryAddr != 0 && username.length > 0 && regSignature.length > 0
-      // and is idempotent (skips if user already has a username on-chain).
-      // We use the subgraph to avoid signing when the user already has a username,
-      // and a public RPC provider for on-chain reads (nonce, block) so they work
-      // reliably after a chain switch.
-      let regSignatureData = getSkipRegistrationDefaults();
-      const hasNewUsername = deployerUsername && deployerUsername.trim().length > 0;
-
-      if (!isPasskeyDeployer && deploySigner && hasNewUsername && !deployChainHasUsername) {
-        const registryAddress = infrastructureAddresses.registryAddress;
-        if (registryAddress) {
-          // Both attempts read the selected deploy chain, including after a wallet switch.
-          const targetNetwork = getNetworkByChainId(targetChainId);
-          const readProvider = new ethers.providers.JsonRpcProvider(
-            targetNetwork.rpcUrl,
-            { chainId: targetChainId, name: targetNetwork.name }
-          );
-          try {
-            toast({
-              title: 'Signature Required',
-              description: 'Please sign the message in your wallet to register your username.',
-              status: 'info',
-              duration: 5000,
-              isClosable: true,
-            });
-
-            // Use a public RPC provider for reads — the wallet provider can be stale
-            // after switchChainAsync (transport/network metadata not yet updated).
-            const sigResult = await signRegistration({
-              signer: deploySigner,
-              registryAddress,
-              username: deployerUsername,
-              deadlineSeconds: 1209600,
-              chainId: targetChainId,
-              readProvider,
-            });
-
-            regSignatureData = {
-              regDeadline: sigResult.deadline,
-              regNonce: sigResult.nonce,
-              regSignature: sigResult.signature,
-            };
-
-            console.log('[DEPLOY] EIP-712 signature obtained:', {
-              deadline: sigResult.deadline.toString(),
-              nonce: sigResult.nonce.toString(),
-              signatureLength: sigResult.signature.length,
-            });
-          } catch (sigError) {
-            if (sigError.code === 4001 || sigError.code === 'ACTION_REJECTED') {
-              throw new Error('Username registration signature was rejected. Deployment cancelled.');
-            }
-            // Retry once after a brief delay — chain switch may not have fully propagated
-            console.warn('[DEPLOY] EIP-712 signing failed, retrying after delay...', sigError.message);
-            try {
-              await new Promise(r => setTimeout(r, 2000));
-              // Re-fetch fresh signer in case the first one was stale
-              const retryClient = await getConnectorClient(wagmiConfig, { chainId: targetChainId });
-              const retrySigner = clientToSigner(retryClient);
-              const sigResult = await signRegistration({
-                signer: retrySigner,
-                registryAddress,
-                username: deployerUsername,
-                deadlineSeconds: 1209600,
-                chainId: targetChainId,
-                readProvider,
-              });
-              regSignatureData = {
-                regDeadline: sigResult.deadline,
-                regNonce: sigResult.nonce,
-                regSignature: sigResult.signature,
-              };
-              console.log('[DEPLOY] EIP-712 signature obtained on retry');
-            } catch (retryError) {
-              if (retryError.code === 4001 || retryError.code === 'ACTION_REJECTED') {
-                throw new Error('Username registration signature was rejected. Deployment cancelled.');
-              }
-              console.error('[DEPLOY] EIP-712 signing failed on retry, deploying without registration:', retryError);
-              toast({
-                title: 'Username registration skipped',
-                description: 'Could not prepare the username signature. Your org will deploy without on-chain username registration. You can register your username later.',
-                status: 'warning',
-                duration: 8000,
-                isClosable: true,
-              });
-            }
-          }
-        }
-      } else if (!isPasskeyDeployer) {
-        console.log('[DEPLOY] Skipping EIP-712 signing:', {
-          hasSigner: !!deploySigner,
-          hasNewUsername,
-          deployChainHasUsername,
-        });
-      }
-
-      const paymasterFundingWei = getPaymasterFundingValue(state.paymaster);
-
-      // === Pre-flight simulation + preview-and-confirm gate ===
-      // Build the exact deployFullOrg calldata both send paths use, simulate it
-      // read-only (no tx sent), then show the user the decoded config + predicted
-      // module addresses. The real send only runs after they confirm.
-      // This simulates the exact deployFullOrg call. For passkeys we also
-      // prepare the account call and its payment choice before the preview.
-      const simDeployerAddress = isPasskeyDeployer
-        ? passkeyState.accountAddress
-        : await deploySigner.getAddress();
-
-      // Core builds the full current tuple, including bootstrap, sponsorship and
-      // registration. The exact named params shown in preview encode these bytes.
-      deployParams = mapStateToAccessV2DeploymentParams(stateWithResolvedRoles, simDeployerAddress, {
-        ...infrastructureAddresses,
-        metadataHash: ipfsCidToBytes32(infoIPFSHash),
-        deployerUsername,
-        regSignatureData,
-      });
-      const deployContractAddress = infrastructureAddresses.orgDeployerAddress;
-      const deployCalldata = encodeOrgDeploymentCalldata({
-        schema: orgDeployerSchema, params: deployParams, zkEmailEnabled: state.features.zkEmailInvitesEnabled === true,
-      });
-
-      // Read-only simulation against the exact ABI selected above.
-      let predictedResult = null;
-      try {
-        predictedResult = await simulateDeployCalldata({
-          rpcUrl: simRpcUrl,
-          to: deployContractAddress,
-          from: simDeployerAddress,
-          calldata: deployCalldata,
-          valueWei: paymasterFundingWei,
-          orgDeployerSchema,
-        });
-        console.log('[DEPLOY] Simulation succeeded. Predicted modules:', predictedResult);
-      } catch (simErr) {
-        console.error('[DEPLOY] Pre-flight simulation reverted:', simErr);
-        toast({
-          title: 'Simulation failed — nothing deployed',
-          description: simErr.message,
-          status: 'error',
-          duration: 14000,
-          isClosable: true,
-        });
-        setIsDeploying(false);
-        throw simErr;
-      }
-
-      // Email Invites can be silently skipped: ModulesFactory only deploys the
-      // ZkEmailInvites proxy when the chain has BOTH the verifier/DKIM infra wired
-      // AND a registered beacon, and it skips rather than reverts so an optional
-      // module can never brick a deploy. The simulation's DeploymentResult is the
-      // authoritative answer — a zero address here means the org would ship with no
-      // invite module, no error, and no in-app way to add one later.
-      let emailModuleUnavailable = false;
-      if (state.features.zkEmailInvitesEnabled) {
-        try { requireDeploymentModuleAddresses(predictedResult || {}, ['zkEmailInvites']); }
-        catch { emailModuleUnavailable = true; }
-      }
-      if (emailModuleUnavailable) {
-        const networkName = getNetworkByChainId(targetChainId)?.name || `chain ${targetChainId}`;
-        toast({
-          title: 'Email Invites are not available on this network',
-          description: `${networkName} doesn't have the email-invite contracts yet, so the module would be skipped and your org would deploy without it. Turn "Email Invites" off in Settings to continue, or deploy on a network that supports it.`,
-          status: 'error',
-          duration: 16000,
-          isClosable: true,
-        });
-        setIsDeploying(false);
-        return { success: false, cancelled: true };
-      }
-
-      const passkeyPlan = isPasskeyDeployer ? await preparePasskeyOrgDeployment({
-        ...infrastructureAddresses, chainId: targetChainId, factoryAddress: deployChainFactoryAddress,
-        passkey: passkeyState, username: deployerUsername, calldata: deployCalldata,
-        funding: BigInt(paymasterFundingWei.toString()), guard: guardDeployment,
-      }) : null;
-
-      // Show the preview modal and wait for the user's decision.
-      const confirmed = await new Promise((resolve) => {
-        deployResolverRef.current = resolve;
-        setPreviewData({
-          orgName: state.organization.name,
-          isPasskey: isPasskeyDeployer,
-          payment: passkeyPlan?.payment,
-          deployerAddress: simDeployerAddress,
-          networkName: getNetworkByChainId(targetChainId)?.name || `Chain ${targetChainId}`,
-          nativeSymbol: getNetworkByChainId(targetChainId)?.nativeCurrency?.symbol || '',
-          fundingEth: paymasterFundingWei && paymasterFundingWei.gt(0)
-            ? ethers.utils.formatEther(paymasterFundingWei)
-            : '0',
-          params: deployParams,
-          metadata: jsonData,
-          predicted: predictedResult,
-        });
-      });
-      setPreviewData(null);
-      deployResolverRef.current = null;
-
-      if (!confirmed) {
-        console.log('[DEPLOY] User cancelled at preview — nothing sent.');
-        setIsDeploying(false);
-        return { success: false, cancelled: true };
-      }
-
-      // The preview can stay open while a proxy is upgraded. Re-read VERSION
-      // immediately before either send path so stale calldata never crosses a
-      // breaking-major boundary.
-      await assertDeployedOrgDeployerSchema({
-        provider: schemaProvider,
-        address: deployContractAddress,
-        schema: orgDeployerSchema,
-      });
-
-      if (isPasskeyDeployer) {
-        await passkeyPlan.submit(confirmed);
-      } else {
-        // === WALLET DEPLOYMENT via ethers signer ===
-        // Send the EXACT bytes that were simulated and shown in the preview modal,
-        // the same way the passkey path does. The old `main()` helper rebuilt its own
-        // DeploymentParams from role NAMES, which meant the signed transaction could
-        // differ from the previewed one — most visibly it always called
-        // `deployFullOrg`, so wallet deployers silently got no Email Invites module.
-        await deployWithCalldata({
-          wallet: deploySigner,
-          to: deployContractAddress,
-          calldata: deployCalldata,
-          valueWei: paymasterFundingWei,
-          orgDeployerSchema,
-          expectedChainId: targetChainId,
-        });
-      }
-
-      // Return success - let DeployerWizard handle the celebration
-      return { success: true, orgName: state.organization.name };
-
-    } catch (error) {
-      console.error("Error deploying organization:", error);
-      toast({
-        title: "Deployment failed",
-        description: error.message || "There was an error during deployment.",
-        status: "error",
-        duration: 9000,
-        isClosable: true,
-      });
-      throw error; // Re-throw so DeployerWizard knows it failed
+      setLaunch(submitted ? pending(submitted) : isCancelled(error) ? idle
+        : { status: 'error', message: launchErrorMessage(error, network) });
     } finally {
-      setIsDeploying(false);
+      working.current = false;
+      if (current.current.account !== account) {
+        const restored = loadLaunch(current.current.account);
+        receipt.current = null;
+        setLaunch(restored ? pending(restored) : idle);
+      }
     }
-  };
+  }
 
-  // Handle navigation after deployment celebration
-  const handleDeploySuccess = () => {
-    // Store deploy info for the tour prompt, then navigate immediately
+  async function enterOrganization() {
+    if (launch.status !== 'success') return;
+    setLaunch({ ...launch, status: 'transitioning' });
+    const { orgName, orgId, chainId } = launch;
     try {
-      localStorage.setItem('poa-new-org-deploy', JSON.stringify({
-        orgName: state.organization.name,
-        deployedAt: Date.now(),
-      }));
-    } catch {}
-    router.push(`/dashboard?org=${encodeURIComponent(state.organization.name)}&newOrg=true`);
-  };
+      localStorage.setItem('poa-new-org-deploy', JSON.stringify({ orgName, deployedAt: Date.now() }));
+    } catch { /* Only used for the welcome message. */ }
+    const query = new URLSearchParams({ org: orgName, orgId, chainId, newOrg: 'true' });
+    try {
+      if (await router.push(`/dashboard/?${query}`)) {
+        clearLaunch(launch);
+        return;
+      }
+    } catch { /* Keep the verified destination available on navigation failure. */ }
+    setLaunch(launch);
+  }
 
-  // Handlers for modals that OrganizationStep needs
-  const handleSaveLogo = (ipfsUrl) => {
-    actions.setLogoURL(ipfsUrl);
-    setIsLogoModalOpen(false);
-  };
-
-  const handleSaveLinks = (links) => {
-    actions.updateOrganization({ links });
-    setIsLinksModalOpen(false);
-  };
-
+  const requestExit = href => state.ui.selectedTemplate ? setExit(href) : router.push(href);
+  const canResume = launch.status === 'pending' && loadLaunch(account)?.hash === launch.hash;
   return (
-    <Box height="100vh" overflow="hidden" position="relative">
-      {/* Ambient morphing orbs - matching landing page */}
-      <Box
-        position="absolute"
-        top="-8%"
-        left="-6%"
-        w={["250px", "350px", "450px"]}
-        h={["250px", "350px", "450px"]}
-        bg="#7DD3FC"
-        opacity={0.15}
-        filter="blur(80px)"
-        pointerEvents="none"
-        zIndex={0}
-        sx={{
-          animation: "createOrb1 20s ease-in-out infinite",
-          "@keyframes createOrb1": {
-            "0%": { borderRadius: "40% 60% 60% 40% / 60% 40% 60% 40%", transform: "translate(0, 0) rotate(0deg)" },
-            "33%": { borderRadius: "60% 40% 50% 50% / 40% 60% 40% 60%", transform: "translate(25px, 15px) rotate(60deg)" },
-            "66%": { borderRadius: "50% 50% 40% 60% / 50% 40% 60% 50%", transform: "translate(-10px, 30px) rotate(120deg)" },
-            "100%": { borderRadius: "40% 60% 60% 40% / 60% 40% 60% 40%", transform: "translate(0, 0) rotate(0deg)" },
-          },
-        }}
-      />
-      <Box
-        position="absolute"
-        bottom="-5%"
-        right="-4%"
-        w={["200px", "300px", "400px"]}
-        h={["200px", "300px", "400px"]}
-        bg="#67E8F9"
-        opacity={0.12}
-        filter="blur(80px)"
-        pointerEvents="none"
-        zIndex={0}
-        sx={{
-          animation: "createOrb2 24s ease-in-out infinite",
-          "@keyframes createOrb2": {
-            "0%": { borderRadius: "60% 40% 50% 50% / 50% 60% 40% 50%", transform: "translate(0, 0) rotate(0deg)" },
-            "33%": { borderRadius: "40% 60% 60% 40% / 60% 40% 60% 40%", transform: "translate(-20px, 25px) rotate(-60deg)" },
-            "66%": { borderRadius: "50% 40% 50% 60% / 40% 60% 50% 40%", transform: "translate(15px, -10px) rotate(-120deg)" },
-            "100%": { borderRadius: "60% 40% 50% 50% / 50% 60% 40% 50%", transform: "translate(0, 0) rotate(0deg)" },
-          },
-        }}
-      />
-
-
-      {/* Exit Button */}
-      <Box position="absolute" top={exitButtonTop} right={exitButtonRight} zIndex={10}>
-        <IconButton
-          onClick={handleExitClick}
-          bg="warmGray.100"
-          _hover={{ bg: "warmGray.200" }}
-          aria-label="Exit"
-          icon={<CloseIcon color="warmGray.600" />}
-          size={exitButtonSize}
-          isRound
-        />
-      </Box>
-
-      {/* Full Width Deployer Wizard */}
-      <Box
-        width="100%"
-        height="100%"
-        overflowY="auto"
-      >
-        <DeployerWizard
-          onDeployStart={handleDeployStart}
-          onDeploySuccess={handleDeploySuccess}
-          deployerAddress={passkeyState?.accountAddress || (walletUserConnected ? address : undefined)}
-        />
-      </Box>
-
-      {/* Modals */}
-      <LogoDropzoneModal
-        isOpen={isLogoModalOpen}
-        onSave={handleSaveLogo}
-        onClose={() => setIsLogoModalOpen(false)}
-      />
-      <LinksModal
-        isOpen={isLinksModalOpen}
-        onSave={handleSaveLinks}
-        onClose={() => setIsLinksModalOpen(false)}
-      />
-
-      {/* Pre-flight preview + confirm (simulated, before any tx is sent) */}
-      <DeploymentPreviewModal
-        data={previewData}
-        onConfirm={() => deployResolverRef.current?.(previewData?.payment?.payer ?? true)}
-        onCancel={() => deployResolverRef.current && deployResolverRef.current(false)}
-      />
-
-      {/* Exit Confirmation Modal */}
-      <Modal isOpen={isExitModalOpen} onClose={handleExitCancel} initialFocusRef={undefined}>
+    <>
+      <DeployerWizard
+        onExit={requestExit} onAccount={() => requestExit('/account')}
+        isAuthHydrated={isAuthHydrated} deployerAddress={isAuthHydrated ? account : undefined}
+        onDeployStart={deploy} onDeploySuccess={enterOrganization} onCheckStatus={() => refresh(launch)}
+        onLeavePending={canResume ? () => router.push('/') : undefined}
+        deploymentStatus={launch.status} deploymentResult={launch} launchMessage={launch.message} />
+      <DeploymentPreviewModal data={preview} onConfirm={() => closePreview(preview.feeMode)} onCancel={() => closePreview(false)} />
+      <Modal isOpen={!!exit} onClose={() => setExit(null)} isCentered>
         <ModalOverlay />
-        <ModalContent>
-          <ModalHeader>Leave without saving?</ModalHeader>
+        <ModalContent mx={4} bg="#fffdf4" color="#171721" border="1.5px solid" rounded="2xl">
+          <ModalHeader fontFamily="'Bricolage Grotesque', sans-serif" fontSize="2xl">Leave without saving?</ModalHeader>
           <ModalCloseButton />
-          <ModalBody>
-            Your configuration will be discarded. The organization you've been
-            shaping won't be kept once you leave this screen.
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="ghost" mr={3} onClick={handleExitCancel} autoFocus>
-              Keep configuring
-            </Button>
-            <Button colorScheme="red" onClick={handleExitConfirm}>
-              Leave and discard
-            </Button>
+          <ModalBody>Leaving this page discards your draft, including any changes to roles and voting.</ModalBody>
+          <ModalFooter gap={3} flexWrap="wrap">
+            <Button variant="ghost" onClick={() => setExit(null)} autoFocus>Keep configuring</Button>
+            <Button colorScheme="red" rounded="full" onClick={() => router.push(exit)}>Leave and discard</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
-
-      {/* Deployment overlay is now handled by ReviewStep for a better UX */}
-    </Box>
+    </>
   );
 }
 
-const ArchitectPage = () => {
-  return (
-    <>
-
-    <DeployerProvider>
-      <DeployerPageContent />
-    </DeployerProvider>
-    </>
-  );
-};
-
-export default ArchitectPage;
+export default function CreatePage() {
+  return <DeployerProvider><DeployerPageContent /></DeployerProvider>;
+}

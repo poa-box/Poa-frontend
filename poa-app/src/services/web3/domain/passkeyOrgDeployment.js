@@ -1,10 +1,7 @@
-import { decodeFunctionResult, formatEther } from 'viem';
-import { PasskeyAccountAbi } from '@poa-box/core/abis/PasskeyAccount';
-import { PasskeyAccountFactoryAbi } from '@poa-box/core/abis/PasskeyAccountFactory';
-import { UniversalAccountRegistryAbi } from '@poa-box/core/abis/UniversalAccountRegistry';
+import { formatEther } from 'viem';
 import { ENTRY_POINT_ADDRESS } from '@/config/passkey';
-import { encodePasskeyDeploymentCall, encodeDeploymentAccountInitCode } from '@/lib/deployment/passkeyCalls';
-import { createChainClients } from '@/services/web3/utils/chainClients';
+import { encodePasskeyDeploymentCall } from '@/lib/deployment/passkeyCalls';
+import { submitUserOperation, unknownSubmissionError } from '@/services/web3/core/userOperationSubmission';
 import { buildSponsoredOrgDeploymentOp, buildUserOp, getUserOpHash } from '@/services/web3/passkey/userOpBuilder';
 import { signUserOpWithPasskey } from '@/services/web3/passkey/passkeySign';
 import { requiredPrefund } from '@/services/web3/passkey/sponsorshipBudget';
@@ -12,32 +9,50 @@ import {
   registrationNetwork, ORG_DEPLOYER, getOrgDeploymentTerms, checkOrgDeploymentCoverage, recheckSignedDeployment,
 } from '@/services/web3/passkey/automaticSponsorship';
 
-const same = (a, b) => a?.toLowerCase() === b.toLowerCase();
+const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
 
-async function deploymentInitCode(publicClient, factoryAddress, passkey) {
-  const { accountAddress, credentialId, publicKeyX, publicKeyY, salt } = passkey;
-  const code = await publicClient.getBytecode({ address: accountAddress });
-  if (code && code !== '0x') return '0x';
-  if (!factoryAddress) throw new Error('Your account cannot be set up on this network.');
-  const expected = await publicClient.readContract({
-    address: factoryAddress, abi: PasskeyAccountFactoryAbi, functionName: 'getAddress',
-    args: [credentialId, publicKeyX, publicKeyY, BigInt(salt)],
-  });
-  if (!same(expected, accountAddress)) throw new Error('Your account has a different address on this network.');
-  return encodeDeploymentAccountInitCode({ factoryAddress, credentialId, publicKeyX, publicKeyY, salt });
+async function selfPaidOperation(base, { network, calldata, schema, orgDeployerAddress, expectedAuthority, funding, registration }) {
+  const { readLaunchFunds, assertLaunchFunds, estimateAccountLaunch } = await import('@/services/web3/domain/orgLaunchEstimate');
+  const gasOverrides = { requireEstimate: true };
+  let checkedEstimate;
+  if (network.chainId === registrationNetwork.chainId && base.initCode === '0x' && !registration.register) {
+    // A large launch sometimes fails in the estimation service with an empty
+    // execution result. Never treat it as success or reuse a placeholder fee.
+    gasOverrides.estimateSelfFunded = async (userOp, error) => {
+      const reason = error.cause || error;
+      const emptyResult = [reason.details, reason.message, reason.cause?.message]
+        .some(text => /UserOperation reverted during simulation with reason: 0x(?:\s|$)/i.test(text));
+      if (!emptyResult || !expectedAuthority) throw error;
+      checkedEstimate = await estimateAccountLaunch({
+        userOp, publicClient: base.publicClient, network, calldata, schema,
+        proxyAddress: orgDeployerAddress, expectedAuthority,
+      });
+      return checkedEstimate;
+    };
+  }
+  const userOp = await buildUserOp({ ...base, gasOverrides });
+  // The builder increases the bundler's estimate to allow for the actual
+  // signature. Only our independent simulation has already checked this cost.
+  if (userOp !== checkedEstimate) {
+    const funds = await readLaunchFunds(base.publicClient, base.sender);
+    assertLaunchFunds(funds, funding, userOp, network);
+  }
+  return userOp;
 }
 
 /**
  * Prepare a single payment choice before showing the deployment preview. Keep the
  * exact operation private to this closure. The preview must explicitly confirm
  * that choice and no failed or stale confirmation may retry with another payer.
+ * Account readiness and registry checks run once in launchOrganization.
  */
-export async function preparePasskeyOrgDeployment({
-  chainId, passkey, factoryAddress, registryAddress, orgDeployerAddress, paymasterHubProxy,
-  username, calldata, funding, guard, clients = createChainClients(chainId),
-}) {
-  const { publicClient, bundlerClient } = clients;
+export async function preparePasskeyOrgDeployment(params) {
+  const {
+    network: { chainId }, passkey, account, factoryAddress, registryAddress, orgDeployerAddress, paymasterHubProxy,
+    registration: { register, username }, calldata, funding, guard, clients: { publicClient, bundlerClient, initCode },
+  } = params;
   const { accountAddress: sender, rawCredentialId } = passkey;
+  if (!same(sender, account) || !initCode) throw new Error('Please check your account and try again.');
   const assertChain = async () => {
     guard();
     if (await publicClient.getChainId() !== chainId) throw new Error('The network changed. Please review setup again.');
@@ -51,21 +66,13 @@ export async function preparePasskeyOrgDeployment({
       || (factoryAddress && !same(factoryAddress, registrationNetwork.factoryAddress)))) {
     throw new Error('We could not verify the setup addresses on Gnosis. Please refresh and try again.');
   }
-  const initCode = await deploymentInitCode(publicClient, factoryAddress, passkey);
-  let existingName;
-  if (registryAddress && (username || gnosis)) {
-    existingName = await publicClient.readContract({
-      address: registryAddress, abi: UniversalAccountRegistryAbi, functionName: 'getUsername', args: [sender],
-    });
-  }
-  const register = Boolean(username && registryAddress && !existingName);
   const callData = encodePasskeyDeploymentCall({
     accountAddress: sender, registryAddress, username, register, to: orgDeployerAddress,
     data: calldata, value: funding.toString(),
   });
   const base = { sender, initCode, callData, publicClient, bundlerClient };
   const eligible = gnosis && initCode === '0x' && !register
-    && existingName && funding === 0n
+    && username && funding === 0n
     && same(paymasterHubProxy, registrationNetwork.paymasterAddress);
   let userOp;
   if (eligible) {
@@ -77,12 +84,11 @@ export async function preparePasskeyOrgDeployment({
       // must also fit the exact covered execution limit. Never estimate a
       // sponsored operation with a bundler that rewrites its signed envelope.
       const { data } = await publicClient.call({ account: ENTRY_POINT_ADDRESS, to: sender, data: callData, gas: candidate.callGasLimit });
-      // Some RPCs return revert bytes instead of throwing. A successful execute
-      // returns the encoded deployment result, never a selector or empty bytes.
-      const result = decodeFunctionResult({ abi: PasskeyAccountAbi, functionName: 'execute', data });
-      if (!result || result === '0x') throw new Error('No deployment result.');
+      const { verifyLaunchExecution } = await import('@/services/web3/domain/orgLaunchEstimate');
+      verifyLaunchExecution({ data, schema: params.schema, calldata, expectedAuthority: params.expectedAuthority });
       userOp = candidate;
-    } catch {
+    } catch (error) {
+      if (error.code === 'LAUNCH_PREVIEW_CHANGED') throw error;
       // An ineligible action may be offered for explicit payment in the preview.
       guard();
     }
@@ -90,7 +96,7 @@ export async function preparePasskeyOrgDeployment({
   guard();
   if (!userOp) {
     try {
-      userOp = await buildUserOp({ ...base, gasOverrides: { requireEstimate: true } });
+      userOp = await selfPaidOperation(base, params);
     } catch (error) {
       if (/AA21|didn't pay prefund/i.test(error.message)) {
         throw new Error('Setup fees aren’t covered and your account has insufficient funds. Add funds or try again later.');
@@ -107,7 +113,7 @@ export async function preparePasskeyOrgDeployment({
   let started = false;
   return {
     payment: { payer, maxFee: formatEther(maxFee) },
-    async submit(confirmedPayer) {
+    async submit(confirmedPayer, { onSending, onSubmitted } = {}) {
       if (started || confirmedPayer !== payer) throw new Error('Please review your payment choice again.');
       started = true;
       await assertChain();
@@ -116,12 +122,23 @@ export async function preparePasskeyOrgDeployment({
       await assertChain();
       if (payer === 'sponsored') await recheckSignedDeployment(context);
       if (userOpHash !== getUserOpHash(userOp, ENTRY_POINT_ADDRESS, chainId)) throw new Error('Your setup changed. Please review it again.');
-      guard();
-      const hash = await bundlerClient.sendUserOperation({ ...userOp, entryPointAddress: ENTRY_POINT_ADDRESS });
-      if (hash !== userOpHash) throw new Error('The confirmation did not match. Check your organization before trying again.');
-      const receipt = await bundlerClient.waitForUserOperationReceipt({ hash, timeout: 120_000 });
-      if (!receipt.success) throw new Error('Your organization could not be created.');
-      return receipt;
+      let clearPending;
+      try {
+        await submitUserOperation({
+          bundlerClient, userOp, entryPoint: ENTRY_POINT_ADDRESS, computedHash: userOpHash, chainId,
+          beforeSend: () => {
+            guard();
+            // A reload while the request is in flight must not lose its identity.
+            clearPending = onSending?.(userOpHash);
+          },
+        });
+      } catch (error) {
+        if (unknownSubmissionError(error)) onSubmitted?.(userOpHash);
+        else clearPending?.();
+        throw error;
+      }
+      onSubmitted?.(userOpHash);
+      return bundlerClient.waitForUserOperationReceipt({ hash: userOpHash, timeout: 120_000 });
     },
   };
 }

@@ -8,14 +8,14 @@ import { encodePasskeyDeploymentCall, encodeDeploymentAccountInitCode } from '@/
 import { encodeOrgDeploymentCalldata, ORG_DEPLOYER_SCHEMA } from '@/features/deployer/utils/orgDeployerBoundary';
 import { createDefaultRole, initialState } from '@/features/deployer/context/deployerReducer';
 import { votingClassSchema } from '@/features/deployer/validation/schemas';
+import { NETWORKS, DEFAULT_DEPLOY_NETWORK } from '@/config/networks';
 
 const DEPLOYER = '0x1111111111111111111111111111111111111111';
 const REGISTRY = '0x2222222222222222222222222222222222222222';
 const FACTORY = '0x3333333333333333333333333333333333333333';
 const ALICE = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-const ASSET = '0x4444444444444444444444444444444444444444';
+const ASSET = NETWORKS[DEFAULT_DEPLOY_NETWORK].bountyTokens.USDC;
 const HASH = ethers.utils.id('content');
-vi.mock('@/util/tokens', () => ({ getTokenByAddress: address => address === ASSET ? { decimals: 6 } : undefined }));
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network'); })); });
 afterEach(() => { vi.unstubAllGlobals(); });
 

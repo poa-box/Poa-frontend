@@ -52,7 +52,7 @@ function prepared() {
 function reviewBadge(label) {
   fixture.badges.length = 0;
   const html = renderToStaticMarkup(<ReviewStep isWalletConnected />);
-  expect(html.replace(/<[^>]*>/g, '')).toContain(`Metadata Admin:${label}`);
+  expect(html.replace(/<[^>]*>/g, '')).toContain(`Profile edits${label}`);
   const badge = fixture.badges.find(item => item.children === label && item.px === 3 && item.borderRadius === 'full');
   expect(badge).toBeDefined();
   return { html, badge };
@@ -104,15 +104,15 @@ it('prefers a local organization logo and waits for verified image resolution wh
 });
 
 describe('actual launch review metadata administrator agrees with native prepared payload', () => {
-  it.each([undefined, TEMPLATE_IDS.WORKER_COOP])('shows founding administrators for the %s default without changing preparation', template => {
+  it.each([undefined, TEMPLATE_IDS.WORKER_COOP])('shows no individual role for the %s default without changing preparation', template => {
     fixture.state = draft(template);
     const original = structuredClone(fixture.state);
     const params = prepared();
     expect(params.metadataAdminRoleIndex.eq(ethers.constants.MaxUint256)).toBe(true);
-    const { html, badge } = reviewBadge('Founding administrators');
+    const { html, badge } = reviewBadge('No individual role');
     expect(html).not.toContain('Governance Only');
-    expect(badge).toMatchObject({ bg: 'amethyst.100', color: 'amethyst.700' });
-    previewAdmin(params, 'Founding administrators');
+    expect(badge).toMatchObject({ bg: '#ceefc6', color: '#153e35' });
+    previewAdmin(params, 'No individual role');
     expect(fixture.state).toEqual(original);
     expect(prepared()).toEqual(params);
     expect(fetch).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe('actual launch review metadata administrator agrees with native prepare
     const params = prepared();
     expect(params.metadataAdminRoleIndex.toString()).toBe(String(roleIndex));
     const { badge } = reviewBadge(fixture.state.roles[roleIndex].name);
-    expect(badge).toMatchObject({ bg: 'amethyst.100', color: 'amethyst.700' });
+    expect(badge).toMatchObject({ bg: '#ceefc6', color: '#153e35' });
     previewAdmin(params, fixture.state.roles[roleIndex].name);
   });
 
@@ -131,8 +131,8 @@ describe('actual launch review metadata administrator agrees with native prepare
     fixture.state.metadataAdminRoleIndex = value;
     const params = prepared();
     expect(params.metadataAdminRoleIndex.eq(ethers.constants.MaxUint256)).toBe(true);
-    reviewBadge('Founding administrators');
-    previewAdmin(params, 'Founding administrators');
+    reviewBadge('No individual role');
+    previewAdmin(params, 'No individual role');
   });
 
   it.each([-1, 99, 'governance'])('keeps unsupported metadata admin choice %s invalid without inventing a governance-only policy', value => {
@@ -146,9 +146,15 @@ describe('actual launch review metadata administrator agrees with native prepare
   it('retains neutral member reward copy and the label preference in the exact payload preview', () => {
     fixture.state.organization.useTokenSymbol = true;
     fixture.state.organization.tokenSymbol = 'MiXeD';
-    fixture.state.voting.classes = [{ strategy: 1, slicePct: 100, quadratic: false, minBalance: '0', hatIds: [] }];
-    const { html } = reviewBadge('Founding administrators');
-    expect(html).toContain('receive rewards');
+    // A new organization has no outstanding rewards. Its member vote
+    // must be able to meet the proposal threshold on launch day.
+    fixture.state.voting.democracyWeight = 60;
+    fixture.state.voting.classes = [
+      { strategy: 0, slicePct: 60, quadratic: false, minBalance: '0', hatIds: [] },
+      { strategy: 1, slicePct: 40, quadratic: false, minBalance: '0', hatIds: [] },
+    ];
+    const { html } = reviewBadge('No individual role');
+    expect(html).toContain('Request rewards');
     expect(html).not.toContain('request tokens');
     expect(preview(prepared())).toContain('Voting power follows MiXeD');
     fixture.state.organization.useTokenSymbol = false;

@@ -1,813 +1,338 @@
-/**
- * IdentityStep - Visual, engaging organization identity builder
- *
- * Two-column layout with live preview badge and inline uploads.
- * All fields visible (no collapse), clear required vs optional distinction.
- */
+import React, { useEffect, useRef, useState } from 'react'
+import { Image } from '@chakra-ui/react'
+import { PiCaretDown, PiCoins, PiImage, PiLink, PiTrash, PiUploadSimple, PiUsersThree } from 'react-icons/pi'
+import { useDropzone } from 'react-dropzone'
+import { useIPFScontext } from '@/context/ipfsContext'
+import { useIpfsImage } from '@/hooks/useIpfsImage'
+import { ACCEPTED_IMAGE_MIME, MAX_LOGO_SIZE_BYTES, validateImageFile } from '@/util/imageUpload'
+import { DEFAULT_TOKEN_LABEL, resolveTokenLabel } from '@/util/tokenLabel'
+import { useDeployer } from '@/features/deployer/context/DeployerContext'
+import { NavigationButtons } from '@/features/deployer/components/common'
+import { validateOrganizationStep } from '@/features/deployer/validation/schemas'
+import styles from '@/features/deployer/steps/IdentityStep.module.css'
 
-import { useIpfsImage } from '@/hooks/useIpfsImage';
-import React, { useState, useCallback } from 'react';
-import {
-  Box,
-  VStack,
-  HStack,
-  Grid,
-  GridItem,
-  FormControl,
-  FormLabel,
-  FormHelperText,
-  Input,
-  Textarea,
-  Button,
-  Badge,
-  Checkbox,
-  Text,
-  Image,
-  IconButton,
-  useColorModeValue,
-  useToast,
-  Tooltip,
-  Icon,
-  useBreakpointValue,
-} from '@chakra-ui/react';
-import PulseLoader from "@/components/shared/PulseLoader";
-import { InfoIcon, CloseIcon, AddIcon } from '@chakra-ui/icons';
-import { PiImage, PiLink, PiUploadSimple, PiGear } from 'react-icons/pi';
-import { useDropzone } from 'react-dropzone';
-import { useDeployer, UI_MODES } from '../context/DeployerContext';
-import { StepHeader, NavigationButtons, ValidationSummary } from '../components/common';
-import { validateOrganizationStep } from '../validation/schemas';
-import { buildOrgMetadata, serializeOrgMetadata } from '@/features/deployer/utils/orgMetadata';
-import { useIPFScontext } from '@/context/ipfsContext';
-import {
-  validateImageFile,
-  MAX_LOGO_SIZE_BYTES,
-  ACCEPTED_IMAGE_MIME,
-  ACCEPTED_IMAGE_INPUT,
-} from '@/util/imageUpload';
-
-/**
- * Preview Badge - Shows logo, name, and description as user types
- */
-function PreviewBadge({ name, logoURL, logoPreviewUrl, description }) {
-  const placeholderBg = useColorModeValue('amethyst.50', 'warmGray.700');
-  const placeholderColor = useColorModeValue('amethyst.300', 'warmGray.500');
-  const descriptionColor = useColorModeValue('warmGray.600', 'warmGray.400');
-
-  const hasContent = name || logoURL || description;
-  const logoSrc = useIpfsImage(logoPreviewUrl || logoURL);
-
-  return (
-    <Box
-      position="sticky"
-      top="100px"
-      bg={useColorModeValue('rgba(255, 255, 255, 0.8)', 'rgba(51, 48, 44, 0.8)')}
-      borderRadius="2xl"
-      p={6}
-      border="1px solid"
-      borderColor={useColorModeValue('warmGray.100', 'warmGray.700')}
-      boxShadow="0 4px 24px rgba(0, 0, 0, 0.06)"
-      backdropFilter="blur(16px)"
-      textAlign="center"
-    >
-      {/* Header label */}
-      <Text
-        fontSize="xs"
-        fontWeight="600"
-        color="amethyst.500"
-        textTransform="uppercase"
-        letterSpacing="wide"
-        mb={4}
-      >
-        Live Preview
-      </Text>
-
-      {/* Logo placeholder or uploaded image */}
-      <Box
-        mx="auto"
-        w="80px"
-        h="80px"
-        borderRadius="xl"
-        bg={placeholderBg}
-        mb={4}
-        overflow="hidden"
-        display="flex"
-        alignItems="center"
-        justifyContent="center"
-        border="2px dashed"
-        borderColor={logoURL ? 'transparent' : 'amethyst.200'}
-      >
-        {logoSrc ? (
-          <Image
-            src={logoSrc}
-            alt="Logo"
-            objectFit="cover"
-            w="100%"
-            h="100%"
-          />
-        ) : (
-          <Icon as={PiImage} boxSize={7} color={placeholderColor} />
-        )}
-      </Box>
-
-      {/* Name - updates live */}
-      <Text
-        fontWeight="700"
-        fontSize="lg"
-        color={name ? 'warmGray.800' : 'warmGray.300'}
-        noOfLines={2}
-        mb={2}
-      >
-        {name || 'Organization Name'}
-      </Text>
-
-      {/* Description - updates live */}
-      <Text
-        fontSize="sm"
-        color={description ? descriptionColor : 'warmGray.300'}
-        noOfLines={3}
-        lineHeight="tall"
-        fontStyle={description ? 'normal' : 'italic'}
-      >
-        {description || 'Your description will appear here...'}
-      </Text>
-
-      {/* Hint */}
-      {!hasContent && (
-        <Text fontSize="xs" color="warmGray.400" mt={4}>
-          Start typing to see your organization come to life
-        </Text>
-      )}
-    </Box>
-  );
+const examples = {
+  'worker-coop': ['Sunrise Bakery Collective', 'We bake for the neighborhood and run the shop together.'],
+  'student-org': ['Prairie Radio', 'We run a campus radio station and train new hosts.'],
+  'creative-collective': ['The Print Room', 'We share a print studio and put on local exhibitions.'],
+  'open-source': ['Open Trails', 'We build free maps that work offline.'],
+  'community-dao': ['Maple Street Garden', 'Neighbors grow fresh food on a shared plot.'],
+  custom: ['Saturday Repair Club', 'We teach each other to fix everyday things.'],
 }
 
-/**
- * Inline Logo Upload with drag-drop
- */
-function InlineLogoUpload({ logoURL, logoPreviewUrl, onUpload, onRemove }) {
-  const [isUploading, setIsUploading] = useState(false);
-  const [error, setError] = useState(null);
-  const { addToIpfs } = useIPFScontext();
-  const toast = useToast();
+function ProfilePreview({ organization }) {
+  const { name, description, links, logoPreviewUrl, logoURL } = organization
+  const src = useIpfsImage(logoPreviewUrl || logoURL)
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
+  const linkNames = links.map(link => link.name.trim()).filter(Boolean)
 
-  const borderColor = useColorModeValue('warmGray.200', 'warmGray.600');
-  const hoverBorderColor = useColorModeValue('amethyst.300', 'amethyst.500');
-  const bgColor = useColorModeValue('warmGray.50', 'warmGray.800');
-  const hoverBgColor = useColorModeValue('amethyst.50', 'rgba(144, 85, 232, 0.1)');
+  return (
+    <aside className={styles.preview} data-setup-card="" aria-label="Public profile preview">
+      <div className={styles.cover}>
+        <span className={styles.kicker}>Public profile preview</span>
+        <svg className={styles.sunrise} viewBox="0 0 152 68" aria-hidden="true" fill="none" stroke="currentColor"
+          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="83" cy="54" r="30" fill="var(--sun)" />
+          <path d="M83 14V4m-20 16-6-9m-9 23-9-5m63-9 6-9m8 23 10-6" />
+          <path d="M2 68Q38 20 104 68" fill="#ceefc6" />
+          <path d="M64 68Q116 30 170 56V72H64Z" fill="var(--paper)" />
+        </svg>
+      </div>
+      <div className={styles.mark} aria-hidden>
+        {src ? <Image src={src} alt="" /> : initials || <PiUsersThree size="65%" />}
+      </div>
+      <div className={styles.copy}>
+        <h2>{name.trim() || 'Your organization'}</h2>
+        <p>{description.trim() || 'What brings you together?'}</p>
+        {!!linkNames.length && <div className={styles.linkNames}>{linkNames.join(' · ')}</div>}
+      </div>
+    </aside>
+  )
+}
 
-  const displaySrc = useIpfsImage(logoPreviewUrl || logoURL);
+function LogoUpload({ organization, onChange, uploading, setUploading }) {
+  const { addToIpfs } = useIPFScontext()
+  const [error, setError] = useState('')
+  const current = useRef(false)
+  useEffect(() => {
+    current.current = true
+    return () => { current.current = false }
+  }, [])
 
-  const onDrop = useCallback(async (acceptedFiles) => {
-    const file = acceptedFiles[0];
-    if (!file) return;
-
-    const check = validateImageFile(file, MAX_LOGO_SIZE_BYTES);
+  async function onDrop(files, rejections) {
+    const file = files[0]
+    if (rejections.length || !file || !Object.hasOwn(ACCEPTED_IMAGE_MIME, file.type)) {
+      setError('Choose one PNG, JPG, GIF or WebP file.')
+      return
+    }
+    const check = validateImageFile(file, MAX_LOGO_SIZE_BYTES)
     if (!check.valid) {
-      setError(check.error);
-      toast({
-        title: 'Upload rejected',
-        description: check.error,
-        status: 'warning',
-        duration: 3000,
-        isClosable: true,
-      });
-      return;
+      setError(check.error)
+      return
     }
-
-    setIsUploading(true);
-    setError(null);
-
-    // Create a local blob URL for instant preview
-    const previewUrl = URL.createObjectURL(file);
-
+    setError('')
+    setUploading(true)
     try {
-      const addedData = await addToIpfs(file);
-      const ipfsUrl = addedData.path;
-      onUpload({ url: ipfsUrl, previewUrl });
-      toast({
-        title: 'Logo uploaded!',
-        status: 'success',
-        duration: 2000,
-        isClosable: true,
-      });
-    } catch (err) {
-      // Clean up the blob URL on failure
-      URL.revokeObjectURL(previewUrl);
-      console.error('Error uploading logo:', err);
-      setError('Upload failed. Please try again.');
-      toast({
-        title: 'Upload failed',
-        description: 'Please try again.',
-        status: 'error',
-        duration: 3000,
-        isClosable: true,
-      });
+      const { path } = await addToIpfs(file)
+      // An upload from a discarded draft cannot set the next group's logo.
+      if (current.current) onChange({ url: path, previewUrl: URL.createObjectURL(file) })
+    } catch {
+      if (current.current) setError('We couldn’t upload this image. Try again or add a logo later.')
     } finally {
-      setIsUploading(false);
+      if (current.current) setUploading(false)
     }
-  }, [addToIpfs, onUpload, toast]);
+  }
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    accept: ACCEPTED_IMAGE_MIME,
-    maxFiles: 1,
-    onDrop,
-    disabled: isUploading,
-  });
+    accept: ACCEPTED_IMAGE_MIME, multiple: false, disabled: uploading, onDrop,
+  })
 
-  if (logoURL) {
-    return (
-      <HStack spacing={4} align="center">
-        <Box
-          w="80px"
-          h="80px"
-          borderRadius="lg"
-          overflow="hidden"
-          border="2px solid"
-          borderColor="amethyst.200"
-        >
-          <Image
-            src={displaySrc}
-            alt="Logo"
-            objectFit="cover"
-            w="100%"
-            h="100%"
-          />
-        </Box>
-        <VStack align="start" spacing={1}>
-          <Badge colorScheme="green" fontSize="xs">Logo uploaded</Badge>
-          <HStack spacing={2}>
-            <Button
-              size="sm"
-              variant="outline"
-              borderColor="warmGray.300"
-              onClick={() => document.getElementById('logo-upload-input').click()}
-            >
-              Change
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              color="warmGray.500"
-              onClick={onRemove}
-            >
-              Remove
-            </Button>
-          </HStack>
-        </VStack>
-        <input
-          id="logo-upload-input"
-          type="file"
-          accept={ACCEPTED_IMAGE_INPUT}
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            if (e.target.files?.[0]) {
-              onDrop([e.target.files[0]]);
-            }
-          }}
-        />
-      </HStack>
-    );
+  return (
+    <div>
+      <h2>Logo</h2>
+      <p id="logo-note" className={styles.hint}>Public as soon as you upload, even if you leave. PNG, JPG, GIF or WebP up to 2 MB.</p>
+      <div className={styles.actions}>
+        <div {...getRootProps({ role: 'button', className: styles.upload, 'aria-describedby': 'logo-note', 'aria-disabled': uploading })}>
+          <input {...getInputProps({ 'aria-label': 'Logo file' })} />
+          <PiUploadSimple size={19} aria-hidden />
+          {uploading ? 'Uploading logo…' : isDragActive ? 'Drop logo here' : organization.logoURL ? 'Replace logo' : 'Upload or drop logo'}
+        </div>
+        {organization.logoURL && (
+          <button type="button" onClick={() => { setError(''); onChange('') }} disabled={uploading}>Remove logo</button>
+        )}
+      </div>
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+    </div>
+  )
+}
+
+function webAddress(input) {
+  const url = input.trim()
+  if (!url.includes('.') || /^[a-z][\w+.-]*:/i.test(url)) return url
+  return 'https://' + url
+}
+
+function prepareProfile(organization) {
+  const cleaned = {
+    name: organization.name.trim(),
+    description: organization.description.trim(),
+    links: organization.links.map(link => ({ ...link, name: link.name.trim(), url: webAddress(link.url) })),
+    tokenName: organization.tokenName?.trim() || '',
+    tokenSymbol: organization.tokenSymbol?.trim() || '',
+  }
+  // A blank short name gets a technical default at launch. Keep the member label as Shares.
+  cleaned.useTokenSymbol = organization.useTokenSymbol === true && !!cleaned.tokenSymbol
+  const { errors } = validateOrganizationStep({ ...organization, ...cleaned })
+  // Without an explicit asset name the deployer appends " Token" to the org name.
+  // The host enforces a 64-byte maximum including that suffix.
+  const needsRewardName = !errors.name && !cleaned.tokenName && new TextEncoder().encode(cleaned.name).length > 58
+  if (needsRewardName) {
+    errors.name = ['Use 58 characters or fewer, or choose a shorter full name under Reward name.']
+  }
+  if (errors.tokenName) errors.tokenName = ['Keep the full name within 64 bytes. Some characters use more than one.']
+  if (errors.tokenSymbol) errors.tokenSymbol = ['Keep the short name within 16 bytes. Some characters use more than one.']
+  // Untouched optional rows can be skipped. Keep errors on their original row until submission succeeds.
+  cleaned.links = cleaned.links.filter((link, index) => {
+    const url = `links.${index}.url`
+    if (!link.url && !link.name) {
+      delete errors[`links.${index}.name`]
+      delete errors[url]
+      return false
+    }
+    if (errors[url]) errors[url] = ['Enter a web address like https://example.org.']
+    return true
+  })
+  return { cleaned, errors, needsRewardName }
+}
+
+export function IdentityStep() {
+  const { state, actions } = useDeployer()
+  const { organization, ui } = state
+  const { links, description, tokenSymbol, useTokenSymbol } = organization
+  const [exampleName, exampleAbout] = examples[ui.selectedTemplate] || examples.custom
+  const linkCount = links.filter(link => link.name.trim() && link.url.trim()).length
+  const extras = [organization.logoURL && 'Logo', linkCount > 0 && `${linkCount} link${linkCount === 1 ? '' : 's'}`].filter(Boolean)
+  const label = resolveTokenLabel({ useTokenSymbol, symbol: tokenSymbol })
+  const [uploading, setUploading] = useState(false)
+  const [errors, setErrors] = useState({})
+  const details = useRef(null)
+  const rewardNames = useRef(null)
+  const form = useRef(null)
+
+  function change(field, value) {
+    actions.updateOrganization({ [field]: value })
+    if (errors[field] || (field === 'links' && Object.keys(errors).some(key => key.startsWith('links.'))) || (field === 'tokenName' && errors.name)) {
+      setErrors(previous => Object.fromEntries(Object.entries(previous).filter(([name]) =>
+        name !== field && !name.startsWith(field + '.') && !(field === 'tokenName' && name === 'name')
+      )))
+    }
+  }
+
+  function submit(destination) {
+    if (uploading) return
+    const { cleaned, errors: issues, needsRewardName } = prepareProfile(organization)
+    setErrors(issues)
+    const first = Object.keys(issues)[0]
+    if (first) {
+      if (first.startsWith('links')) details.current.open = true
+      if (first === 'tokenName' || first === 'tokenSymbol' || needsRewardName) {
+        rewardNames.current.open = true
+      }
+      requestAnimationFrame(() => form.current?.elements.namedItem(first)?.focus())
+      return
+    }
+    // Final metadata includes later choices. Only CreatePage publishes it, at launch.
+    actions.updateOrganization(cleaned)
+    if (destination) actions.goToStep(Number(destination))
+    else actions.nextStep()
+  }
+
+  function control(name) {
+    return {
+      id: name, name,
+      'aria-invalid': !!errors[name],
+      'aria-describedby': errors[name] ? name + '-error' : name === 'description' ? 'about-limit' : undefined,
+    }
+  }
+
+  function error(name) {
+    return errors[name] && <span className={styles.error} id={name + '-error'}>{errors[name][0]}</span>
+  }
+
+  function editLink(index, patch) {
+    change('links', links.map((link, i) => i === index ? { ...link, ...patch } : link))
   }
 
   return (
-    <Box
-      {...getRootProps()}
-      borderWidth="2px"
-      borderStyle="dashed"
-      borderColor={isDragActive ? 'amethyst.400' : borderColor}
-      borderRadius="xl"
-      p={6}
-      textAlign="center"
-      cursor="pointer"
-      bg={isDragActive ? hoverBgColor : bgColor}
-      transition="transform 0.2s, box-shadow 0.2s, background 0.2s, border-color 0.2s"
-      _hover={{
-        borderColor: hoverBorderColor,
-        bg: hoverBgColor,
-      }}
-    >
-      <input {...getInputProps()} />
-      {isUploading ? (
-        <VStack spacing={2}>
-          <PulseLoader size="md" color="amethyst.500" />
-          <Text fontSize="sm" color="warmGray.600">Uploading...</Text>
-        </VStack>
-      ) : (
-        <VStack spacing={2}>
-          <Icon as={PiUploadSimple} boxSize={8} color="warmGray.400" />
-          <Text fontSize="sm" color="warmGray.600" fontWeight="medium">
-            {isDragActive ? 'Drop your logo here' : 'Drag logo here or click to upload'}
-          </Text>
-          <Text fontSize="xs" color="warmGray.400">
-            PNG, JPG, GIF, WebP up to 2MB
-          </Text>
-        </VStack>
-      )}
-      {error && (
-        <Text fontSize="xs" color="red.500" mt={2}>{error}</Text>
-      )}
-    </Box>
-  );
-}
-
-/**
- * Inline Link Tag Builder
- */
-function LinkTagBuilder({ links, onAdd, onRemove }) {
-  const [isAdding, setIsAdding] = useState(false);
-  const [newLinkName, setNewLinkName] = useState('');
-  const [newLinkUrl, setNewLinkUrl] = useState('');
-
-  const borderColor = useColorModeValue('warmGray.200', 'warmGray.600');
-  const inputBg = useColorModeValue('white', 'warmGray.800');
-
-  const handleAdd = () => {
-    if (newLinkName.trim() && newLinkUrl.trim()) {
-      onAdd({ name: newLinkName.trim(), url: newLinkUrl.trim() });
-      setNewLinkName('');
-      setNewLinkUrl('');
-      setIsAdding(false);
-    }
-  };
-
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && newLinkName && newLinkUrl) {
-      e.preventDefault();
-      handleAdd();
-    }
-  };
-
-  return (
-    <VStack align="stretch" spacing={3}>
-      {/* Existing links as badges */}
-      {links && links.length > 0 && (
-        <HStack flexWrap="wrap" spacing={2}>
-          {links.map((link, i) => (
-            <Badge
-              key={i}
-              bg="amethyst.50"
-              color="amethyst.700"
-              borderRadius="full"
-              px={3}
-              py={1.5}
-              display="flex"
-              alignItems="center"
-              gap={2}
-              fontSize="sm"
-            >
-              <Icon as={PiLink} boxSize={3} />
-              <Text maxW="120px" isTruncated>{link.name}</Text>
-              <IconButton
-                icon={<CloseIcon />}
-                size="xs"
-                variant="ghost"
-                minW="auto"
-                h="auto"
-                p={0}
-                color="amethyst.700"
-                _hover={{ color: 'amethyst.900' }}
-                onClick={() => onRemove(i)}
-                aria-label="Remove link"
-              />
-            </Badge>
-          ))}
-        </HStack>
-      )}
-
-      {/* Add link form */}
-      {isAdding ? (
-        <Box
-          p={3}
-          borderRadius="lg"
-          borderWidth="1px"
-          borderColor={borderColor}
-          bg={inputBg}
-        >
-          <VStack spacing={2} align="stretch">
-            <HStack spacing={2}>
-              <Input
-                placeholder="Label (e.g., Website)"
-                size="sm"
-                value={newLinkName}
-                onChange={(e) => setNewLinkName(e.target.value)}
-                onKeyPress={handleKeyPress}
-                autoFocus
-              />
-              <Input
-                placeholder="URL"
-                size="sm"
-                value={newLinkUrl}
-                onChange={(e) => setNewLinkUrl(e.target.value)}
-                onKeyPress={handleKeyPress}
-              />
-            </HStack>
-            <HStack justify="flex-end" spacing={2}>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => {
-                  setIsAdding(false);
-                  setNewLinkName('');
-                  setNewLinkUrl('');
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                size="xs"
-                bg="warmGray.900"
-                color="white"
-                borderRadius="full"
-                _hover={{ bg: 'warmGray.800' }}
-                onClick={handleAdd}
-                isDisabled={!newLinkName.trim() || !newLinkUrl.trim()}
-              >
-                Add
-              </Button>
-            </HStack>
-          </VStack>
-        </Box>
-      ) : (
-        <Button
-          leftIcon={<AddIcon />}
-          variant="outline"
-          size="sm"
-          borderColor="warmGray.300"
-          color="warmGray.600"
-          _hover={{ borderColor: 'amethyst.300', color: 'amethyst.600' }}
-          onClick={() => setIsAdding(true)}
-          w="fit-content"
-        >
-          Add link
-        </Button>
-      )}
-    </VStack>
-  );
-}
-
-/**
- * Main IdentityStep Component
- */
-export function IdentityStep() {
-  const { state, actions } = useDeployer();
-  const { addToIpfs } = useIPFScontext();
-  const toast = useToast();
-
-  const [validationErrors, setValidationErrors] = useState({});
-  const [isUploading, setIsUploading] = useState(false);
-
-  // Responsive: show preview on desktop only
-  const showPreview = useBreakpointValue({ base: false, lg: true });
-
-  // Check if in advanced mode
-  const isAdvancedMode = state.ui.mode === UI_MODES.ADVANCED;
-
-  // Colors
-  const cardBg = useColorModeValue('rgba(255, 255, 255, 0.8)', 'rgba(51, 48, 44, 0.8)');
-  const optionalCardBg = useColorModeValue('rgba(255, 255, 255, 0.6)', 'rgba(51, 48, 44, 0.6)');
-  const borderColor = useColorModeValue('warmGray.200', 'warmGray.600');
-  const helperColor = useColorModeValue('warmGray.500', 'warmGray.400');
-  const labelColor = useColorModeValue('warmGray.700', 'warmGray.300');
-
-  const { organization } = state;
-
-  const handleInputChange = (field, value) => {
-    actions.updateOrganization({ [field]: value });
-    if (validationErrors[field]) {
-      setValidationErrors((prev) => {
-        const next = { ...prev };
-        delete next[field];
-        return next;
-      });
-    }
-  };
-
-  const handleLogoUpload = (logoData) => {
-    actions.setLogoURL(logoData);
-  };
-
-  const handleLogoRemove = () => {
-    actions.setLogoURL('');
-  };
-
-  const handleAddLink = (link) => {
-    const currentLinks = organization.links || [];
-    actions.updateOrganization({ links: [...currentLinks, link] });
-  };
-
-  const handleRemoveLink = (index) => {
-    const currentLinks = organization.links || [];
-    actions.updateOrganization({
-      links: currentLinks.filter((_, i) => i !== index),
-    });
-  };
-
-  const uploadToIPFS = async () => {
-    // Shared builder — see utils/orgMetadata. This upload is only a head start;
-    // the deploy page rebuilds and re-pins the final version, because settings
-    // chosen on later steps (Hide Treasury, share ticker) aren't decided yet here.
-    const jsonData = buildOrgMetadata(state);
-
-    try {
-      const result = await addToIpfs(serializeOrgMetadata(jsonData));
-      actions.setIPFSHash(result.path);
-      return true;
-    } catch (error) {
-      console.error('Error uploading to IPFS:', error);
-      toast({
-        title: 'Upload Error',
-        description: 'Failed to save organization data. Please try again.',
-        status: 'error',
-        duration: 5000,
-        isClosable: true,
-      });
-      return false;
-    }
-  };
-
-  const handleNext = async () => {
-    const { isValid, errors } = validateOrganizationStep(organization);
-
-    if (!isValid) {
-      setValidationErrors(errors);
-      // Focus the first invalid field so the user sees what to fix
-      const firstField = Object.keys(errors)[0];
-      if (firstField) {
-        const el = document.querySelector(`[name="${firstField}"]`)
-          || document.querySelector(`[data-field="${firstField}"]`);
-        if (el && typeof el.focus === 'function') el.focus();
-      }
-      return;
-    }
-
-    setIsUploading(true);
-    const uploaded = await uploadToIPFS();
-    setIsUploading(false);
-    if (!uploaded) return;
-
-    actions.nextStep();
-  };
-
-  // Derive readiness so the Continue button reflects the form state in real time.
-  const isStepValid = !!(
-    organization.name &&
-    organization.name.trim() &&
-    organization.description &&
-    organization.description.trim().length >= 10
-  );
-
-  const handleBack = () => {
-    actions.prevStep();
-  };
-
-  // Character count for description
-  const descriptionLength = organization.description?.length || 0;
-  const maxDescriptionLength = 500;
-
-  return (
     <>
-      <StepHeader
-        title="What should we call you?"
-        description="Give your community a name and tell people what you're about."
-      />
+      <form id="setup-details" className={styles.identity} ref={form} noValidate onSubmit={event => {
+        event.preventDefault()
+        submit(event.nativeEvent?.submitter?.value)
+      }}>
+        <header>
+          <h1>Introduce your group</h1>
+        </header>
 
-      <ValidationSummary errors={validationErrors} />
+        <div className={styles.spread}>
+          <div className={styles.fields}>
+            <div>
+              <label htmlFor="name">Organization name</label>
+              <input {...control('name')} required maxLength={100} value={organization.name}
+                placeholder={exampleName}
+                onChange={event => change('name', event.target.value)} />
+              {error('name')}
+            </div>
+            <div>
+              <label htmlFor="description">About</label>
+              <textarea {...control('description')} required rows={4} maxLength={500} value={description}
+                placeholder={exampleAbout}
+                onChange={event => change('description', event.target.value)} />
+              <div className={styles.count}>
+                <span id="about-limit">At least 10 characters</span>
+                <span>{description.length}/500</span>
+              </div>
+              {error('description')}
+            </div>
+          </div>
 
-      <Grid
-        templateColumns={{ base: '1fr', lg: '1fr 300px' }}
-        gap={8}
-      >
-        {/* Form Column */}
-        <GridItem>
-          <VStack spacing={5} align="stretch">
-            {/* Main Fields Card */}
-            <Box
-              bg={cardBg}
-              p={{ base: 5, md: 6 }}
-              borderRadius="2xl"
-              border="1px solid"
-              borderColor={borderColor}
-              boxShadow="0 4px 24px rgba(0, 0, 0, 0.06)"
-              backdropFilter="blur(16px)"
-            >
-              <VStack spacing={5} align="stretch">
-                {/* Name */}
-                <FormControl isRequired isInvalid={!!validationErrors.name}>
-                  <FormLabel fontWeight="600" color={labelColor} fontSize="sm">
-                    Name
-                  </FormLabel>
-                  <Input
-                    name="name"
-                    size="lg"
-                    placeholder="Sunrise Bakery Collective"
-                    value={organization.name}
-                    onChange={(e) => handleInputChange('name', e.target.value)}
-                    autoFocus
-                    bg="white"
-                    borderColor="warmGray.200"
-                    _hover={{ borderColor: 'warmGray.300' }}
-                    _focus={{ borderColor: 'amethyst.400', boxShadow: '0 0 0 2px rgba(144, 85, 232, 0.15)' }}
-                  />
-                </FormControl>
+          <ProfilePreview organization={organization} />
+        </div>
 
-                {/* About */}
-                <FormControl isRequired isInvalid={!!validationErrors.description}>
-                  <FormLabel fontWeight="600" color={labelColor} fontSize="sm">
-                    About
-                  </FormLabel>
-                  <Textarea
-                    name="description"
-                    placeholder="Tell people what you do and why this group exists..."
-                    value={organization.description}
-                    onChange={(e) => handleInputChange('description', e.target.value)}
-                    rows={4}
-                    resize="vertical"
-                    maxLength={maxDescriptionLength}
-                    bg="white"
-                    borderColor="warmGray.200"
-                    _hover={{ borderColor: 'warmGray.300' }}
-                    _focus={{ borderColor: 'amethyst.400', boxShadow: '0 0 0 2px rgba(144, 85, 232, 0.15)' }}
-                  />
-                  <HStack justify="flex-end" mt={1}>
-                    <Text
-                      fontSize="xs"
-                      color={descriptionLength > 50 ? 'green.500' : 'warmGray.400'}
-                    >
-                      {descriptionLength}/{maxDescriptionLength}
-                    </Text>
-                  </HStack>
-                </FormControl>
+        <details ref={details} className={styles.extras}>
+          <summary>
+            <PiImage size={21} aria-hidden />
+            Logo and links
+            <span className={styles.hint} role="status">{uploading ? 'Uploading…' : extras.join(' · ') || 'Optional'}</span>
+            <PiCaretDown size={18} aria-hidden />
+          </summary>
+          <div className={styles.extraBody}>
+            <LogoUpload organization={organization} uploading={uploading} setUploading={setUploading} onChange={actions.setLogoURL} />
+            <div>
+              <h2>Links</h2>
+              {links.map((link, index) => {
+                const name = `links.${index}.name`
+                const url = `links.${index}.url`
+                return (
+                  <div className={styles.linkRow} key={index}>
+                    <div>
+                      <label htmlFor={name}>Link label</label>
+                      <input {...control(name)} value={link.name} placeholder="Website" maxLength={50}
+                        onChange={event => editLink(index, { name: event.target.value })} />
+                      {error(name)}
+                    </div>
+                    <div>
+                      <label htmlFor={url}>Web address</label>
+                      <input {...control(url)} value={link.url} placeholder="https://example.org" inputMode="url" autoCapitalize="none"
+                        onChange={event => editLink(index, { url: event.target.value })} />
+                      {error(url)}
+                    </div>
+                    <button type="button" aria-label={`Remove link ${index + 1}`}
+                      onClick={() => change('links', links.filter((_, i) => i !== index))}>
+                      <PiTrash size={19} aria-hidden />
+                    </button>
+                  </div>
+                )
+              })}
+              {error('links')}
+              {links.length < 10 && (
+                <button type="button" className={styles.add} onClick={() => {
+                  change('links', [...links, { name: '', url: '' }])
+                  requestAnimationFrame(() => form.current?.elements.namedItem(`links.${links.length}.name`)?.focus())
+                }}><PiLink size={18} aria-hidden />Add link</button>
+              )}
+            </div>
+          </div>
+        </details>
 
-                {/* Logo */}
-                <FormControl>
-                  <HStack mb={2}>
-                    <FormLabel fontWeight="600" color={labelColor} fontSize="sm" mb={0}>
-                      Logo
-                    </FormLabel>
-                    <Badge
-                      bg="warmGray.100"
-                      color="warmGray.500"
-                      fontSize="xs"
-                      fontWeight="500"
-                    >
-                      optional
-                    </Badge>
-                  </HStack>
-                  <InlineLogoUpload
-                    logoURL={organization.logoURL}
-                    logoPreviewUrl={organization.logoPreviewUrl}
-                    onUpload={handleLogoUpload}
-                    onRemove={handleLogoRemove}
-                  />
-                </FormControl>
-              </VStack>
-            </Box>
+        <details ref={rewardNames} className={styles.extras}>
+          <summary>
+            <PiCoins size={21} aria-hidden />
+            Reward name
+            <span className={styles.hint}>{label}</span>
+            <PiCaretDown size={18} aria-hidden />
+          </summary>
+          <div className={styles.rewardNames}>
+            <p className={styles.hint}>Enable rewards and set limits in Tools.</p>
+            <div className={styles.names}>
+              <div>
+                <label htmlFor="tokenName">Full name</label>
+                <input {...control('tokenName')} value={organization.tokenName || ''} maxLength={64}
+                  placeholder={`${organization.name.trim() || 'Your organization'} ${label}`}
+                  onChange={event => change('tokenName', event.target.value)} />
+                {error('tokenName')}
+              </div>
+              <div>
+                <label htmlFor="tokenSymbol">Short name</label>
+                <input {...control('tokenSymbol')} value={tokenSymbol || ''} maxLength={16} placeholder={DEFAULT_TOKEN_LABEL}
+                  autoCapitalize="none" onChange={event => change('tokenSymbol', event.target.value)} />
+                {error('tokenSymbol')}
+              </div>
+            </div>
+            <label className={styles.option}>
+              <input type="checkbox" name="useTokenSymbol" checked={useTokenSymbol === true}
+                onChange={event => change('useTokenSymbol', event.target.checked)} />
+              Use the short name for rewards and balances
+            </label>
+            <p className={styles.hint}>Members will see <strong>{label}</strong>.</p>
+          </div>
+        </details>
 
-            {/* Extra Details Card */}
-            <Box
-              bg={optionalCardBg}
-              p={{ base: 4, md: 5 }}
-              borderRadius="xl"
-              border="1px solid"
-              borderColor={borderColor}
-              backdropFilter="blur(16px)"
-            >
-              <Text fontSize="xs" fontWeight="600" color="warmGray.400" textTransform="uppercase" letterSpacing="wide" mb={4}>
-                Extra Details
-              </Text>
+        <label className={styles.option}>
+          <input type="checkbox" name="autoUpgrade" checked={organization.autoUpgrade}
+            onChange={event => change('autoUpgrade', event.target.checked)} />
+          <span>Automatic updates
+            <small className={styles.hint}>{organization.autoUpgrade
+              ? 'Apply updates as Poa approves them.'
+              : 'Your group decides when to update.'}</small>
+          </span>
+        </label>
 
-              <VStack spacing={4} align="stretch">
-                {/* Links */}
-                <FormControl>
-                  <FormLabel fontWeight="600" color={labelColor} fontSize="sm">
-                    Links
-                  </FormLabel>
-                  <LinkTagBuilder
-                    links={organization.links}
-                    onAdd={handleAddLink}
-                    onRemove={handleRemoveLink}
-                  />
-                  <FormHelperText color={helperColor} fontSize="xs">
-                    Add your website, Twitter, Discord, etc.
-                  </FormHelperText>
-                </FormControl>
-              </VStack>
-            </Box>
-
-            {/* Advanced Settings Card - Only in Advanced Mode */}
-            {isAdvancedMode && (
-              <Box
-                bg={optionalCardBg}
-                p={{ base: 4, md: 5 }}
-                borderRadius="xl"
-                border="1px solid"
-                borderColor="amethyst.200"
-              >
-                <HStack spacing={2} mb={4}>
-                  <Icon as={PiGear} color="amethyst.500" boxSize={4} />
-                  <Text fontSize="xs" fontWeight="600" color="amethyst.500" textTransform="uppercase" letterSpacing="wide">
-                    Advanced Settings
-                  </Text>
-                </HStack>
-
-                <VStack spacing={4} align="stretch">
-                  {/* Contract Upgrades */}
-                  <Box>
-                    <FormControl>
-                      <HStack align="flex-start" spacing={3}>
-                        <Checkbox
-                          isChecked={organization.autoUpgrade}
-                          onChange={(e) =>
-                            handleInputChange('autoUpgrade', e.target.checked)
-                          }
-                          colorScheme="purple"
-                          size="md"
-                          mt={1}
-                        />
-                        <Box>
-                          <Text fontSize="sm" fontWeight="600" color="warmGray.700" mb={1}>
-                            Automatic Contract Upgrades
-                          </Text>
-                          <Text fontSize="xs" color={helperColor} lineHeight="tall">
-                            When enabled, your organization's smart contracts will automatically
-                            upgrade to new beacon implementations. This ensures you receive
-                            security patches and new features without manual intervention.
-                            Upgrades are deployed through the protocol's governance process.
-                          </Text>
-                        </Box>
-                      </HStack>
-                    </FormControl>
-                  </Box>
-
-                  {/* Asset identity and the member-facing label are separate choices. */}
-                  <Box>
-                    <Text fontSize="sm" fontWeight="600" color="warmGray.700" mb={1}>
-                      Name your shares
-                    </Text>
-                    <Text fontSize="xs" color={helperColor} lineHeight="tall" mb={3}>
-                      Members earn shares for the work they do. Give them a name of your own, or
-                      leave this blank and they&apos;ll just be called shares.
-                    </Text>
-                    <HStack spacing={3} align="flex-start">
-                      <FormControl>
-                        <FormLabel fontSize="xs" color={helperColor}>Name</FormLabel>
-                        <Input
-                          size="sm"
-                          value={organization.tokenName || ''}
-                          onChange={(e) => handleInputChange('tokenName', e.target.value)}
-                          placeholder={`${organization.name?.trim() || 'Your organization'} Shares`}
-                          maxLength={64}
-                        />
-                      </FormControl>
-                      <FormControl maxW="140px">
-                        <FormLabel fontSize="xs" color={helperColor}>Short name</FormLabel>
-                        <Input
-                          size="sm"
-                          value={organization.tokenSymbol || ''}
-                          onChange={(e) => handleInputChange('tokenSymbol', e.target.value)}
-                          placeholder="SHARES"
-                          maxLength={16}
-                        />
-                      </FormControl>
-                    </HStack>
-                    <Checkbox
-                      mt={3}
-                      isChecked={organization.useTokenSymbol === true}
-                      onChange={(e) => handleInputChange('useTokenSymbol', e.target.checked)}
-                    >
-                      <Text fontSize="xs">Use the short name for rewards and balances</Text>
-                    </Checkbox>
-                  </Box>
-                </VStack>
-              </Box>
-            )}
-
-            {/* Navigation */}
-            <NavigationButtons
-              onBack={handleBack}
-              onNext={handleNext}
-              isLoading={isUploading}
-              isNextDisabled={!isStepValid}
-              nextLabel="Continue"
-            />
-          </VStack>
-        </GridItem>
-
-        {/* Preview Column - Desktop only */}
-        {showPreview && (
-          <GridItem>
-            <PreviewBadge
-              name={organization.name}
-              logoURL={organization.logoURL}
-              logoPreviewUrl={organization.logoPreviewUrl}
-              description={organization.description}
-            />
-          </GridItem>
-        )}
-      </Grid>
+        {!!Object.keys(errors).length && <p role="alert" className={styles.error}>Check the highlighted fields before continuing.</p>}
+      </form>
+      <NavigationButtons onNext={() => submit()} nextLabel="Continue to roles"
+        nextDisabled={uploading} backDisabled={uploading} />
     </>
-  );
+  )
 }
 
-export default IdentityStep;
+export default IdentityStep

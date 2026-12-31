@@ -12,22 +12,13 @@ export { communityDaoTemplate } from './communityDaoTemplate';
 export { studentOrgTemplate } from './studentOrgTemplate';
 export { customTemplate } from './customTemplate';
 
-// All templates as a list (for iteration)
+import { TEMPLATE_LIST as displayOrder } from '@/features/deployer/templates/templateDefinitions';
 import { workerCoopTemplate } from './workerCoopTemplate';
 import { openSourceTemplate } from './openSourceTemplate';
 import { creativeCollectiveTemplate } from './creativeCollectiveTemplate';
 import { communityDaoTemplate } from './communityDaoTemplate';
 import { studentOrgTemplate } from './studentOrgTemplate';
 import { customTemplate } from './customTemplate';
-
-export const TEMPLATE_LIST = [
-  workerCoopTemplate,
-  openSourceTemplate,
-  creativeCollectiveTemplate,
-  communityDaoTemplate,
-  studentOrgTemplate,
-  customTemplate,
-];
 
 // Templates by ID (for lookup)
 export const TEMPLATES_BY_ID = {
@@ -38,6 +29,8 @@ export const TEMPLATES_BY_ID = {
   'student-org': studentOrgTemplate,
   'custom': customTemplate,
 };
+
+export const TEMPLATE_LIST = displayOrder.map(({ id }) => TEMPLATES_BY_ID[id]);
 
 /**
  * Get a template by ID

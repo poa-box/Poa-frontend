@@ -4,7 +4,8 @@ class HostNode {
   constructor(nodeType, name, ownerDocument) {
     Object.assign(this, { nodeType, nodeName: name.toUpperCase(), tagName: name.toUpperCase(),
       ownerDocument, namespaceURI: 'http://www.w3.org/1999/xhtml', childNodes: [], attributes: {},
-      style: {}, parentNode: null, disabled: false, value: '', text: '', listeners: {} });
+      style: { setProperty(key, value) { this[key] = value; } },
+      parentNode: null, disabled: false, value: '', text: '', listeners: {} });
   }
   appendChild(child) { if (child.parentNode) child.parentNode.removeChild(child); this.childNodes.push(child); child.parentNode = this; return child; }
   removeChild(child) { this.childNodes.splice(this.childNodes.indexOf(child), 1); child.parentNode = null; return child; }
@@ -13,6 +14,7 @@ class HostNode {
   removeAttribute(name) { delete this.attributes[name]; if (name === 'disabled') this.disabled = false; }
   addEventListener(type, listener, capture = false) { (this.listeners[type] ||= []).push({ listener, capture }); }
   removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] || []).filter(item => item.listener !== listener); }
+  focus() { this.ownerDocument.activeElement = this; }
   click() {
     const event = { type: 'click', target: this, button: 0, bubbles: true, stopPropagation() {}, preventDefault() {} };
     const path = [];

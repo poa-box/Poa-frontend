@@ -1,266 +1,37 @@
-/**
- * DeployerUsernameSection
- * Displays username status in ReviewStep:
- * - If user has existing username: shows read-only display
- * - If user needs username: shows required input with validation
- */
+import React, { useEffect, useId } from 'react';
+import { useDeployerUsername } from '@/features/deployer/hooks/useDeployerUsername';
+import styles from './Review.module.css';
 
-import React from 'react';
-import {
-  Box,
-  VStack,
-  HStack,
-  Text,
-  Input,
-  InputGroup,
-  InputLeftElement,
-  InputRightElement,
-  Badge,
-  Icon,
-  Button,
-  useColorModeValue,
-} from '@chakra-ui/react';
-import PulseLoader from "@/components/shared/PulseLoader";
-import {
-  PiUser,
-  PiCheckCircle,
-  PiWarningCircle,
-  PiArrowClockwise,
-} from 'react-icons/pi';
-import { useDeployerUsername } from '../../hooks/useDeployerUsername';
-
-/**
- * DeployerUsernameSection Component
- * @param {Object} props
- * @param {Function} props.onUsernameReady - Callback when username status changes (username, isReady)
- */
 export function DeployerUsernameSection({ onUsernameReady }) {
+  const id = useId();
   const {
-    existingUsername,
-    isLoading,
-    existingError,
-    inputUsername,
-    setInputUsername,
-    validationState,
-    isReady,
-    finalUsername,
-    retry,
+    existingUsername, isLoading, existingError, inputUsername, setInputUsername,
+    validationState, availabilityFailed, isReady, finalUsername, retry,
   } = useDeployerUsername();
 
-  // Notify parent of username state changes
-  React.useEffect(() => {
-    if (onUsernameReady) {
-      onUsernameReady(finalUsername, isReady);
-    }
+  useEffect(() => {
+    onUsernameReady?.(finalUsername, isReady);
   }, [finalUsername, isReady, onUsernameReady]);
 
-  // Theme colors
-  const cardBg = useColorModeValue('rgba(255, 255, 255, 0.7)', 'rgba(51, 48, 44, 0.7)');
-  const borderColor = useColorModeValue('warmGray.200', 'warmGray.600');
-  const inputBg = useColorModeValue('white', 'warmGray.700');
-  const labelColor = useColorModeValue('warmGray.700', 'warmGray.300');
-  const helperColor = useColorModeValue('warmGray.500', 'warmGray.400');
+  const retryButton = <button type="button" className={styles.edit} onClick={retry}>Try again</button>;
+  if (isLoading) return <p role="status">Checking your username…</p>;
+  if (existingError) return <div role="alert">{existingError} {retryButton}</div>;
+  if (existingUsername) return <h2>@{existingUsername}</h2>;
 
-  // Loading state
-  if (isLoading) {
-    return (
-      <Box
-        bg={cardBg}
-        borderRadius="xl"
-        borderWidth="1px"
-        borderColor={borderColor}
-        p={5}
-        w="100%"
-        maxW="400px"
-      >
-        <HStack spacing={3} justify="center">
-          <PulseLoader size="sm" color="amethyst.500" />
-          <Text fontSize="sm" color={helperColor}>Checking your username...</Text>
-        </HStack>
-      </Box>
-    );
-  }
-
-  // Error state (couldn't check existing username)
-  if (existingError) {
-    return (
-      <Box
-        bg={cardBg}
-        borderRadius="xl"
-        borderWidth="1px"
-        borderColor="red.200"
-        p={5}
-        w="100%"
-        maxW="400px"
-      >
-        <VStack spacing={3}>
-          <HStack spacing={2}>
-            <Icon as={PiWarningCircle} color="red.500" boxSize={5} />
-            <Text fontSize="sm" color="red.600">{existingError}</Text>
-          </HStack>
-          <Button
-            size="sm"
-            variant="outline"
-            colorScheme="red"
-            leftIcon={<Icon as={PiArrowClockwise} />}
-            onClick={retry}
-          >
-            Try Again
-          </Button>
-        </VStack>
-      </Box>
-    );
-  }
-
-  // User has existing username - read-only display
-  if (existingUsername) {
-    return (
-      <Box
-        bg={cardBg}
-        borderRadius="xl"
-        borderWidth="1px"
-        borderColor="green.200"
-        overflow="hidden"
-        w="100%"
-        maxW="400px"
-      >
-        {/* Success bar */}
-        <Box h="3px" bg="green.400" />
-
-        <Box p={5}>
-          <VStack spacing={3} align="stretch">
-            <HStack justify="space-between">
-              <HStack spacing={2}>
-                <Box p={2} borderRadius="lg" bg="green.50">
-                  <Icon as={PiUser} color="green.500" boxSize={5} />
-                </Box>
-                <Text fontWeight="600" color={labelColor}>Your Username</Text>
-              </HStack>
-              <Badge colorScheme="green" borderRadius="full" px={2}>
-                <HStack spacing={1}>
-                  <Icon as={PiCheckCircle} boxSize={3} />
-                  <Text>Verified</Text>
-                </HStack>
-              </Badge>
-            </HStack>
-
-            <Box
-              bg="green.50"
-              borderRadius="lg"
-              p={3}
-              border="1px solid"
-              borderColor="green.200"
-            >
-              <Text fontSize="lg" fontWeight="600" color="green.700">
-                @{existingUsername}
-              </Text>
-            </Box>
-
-            <Text fontSize="xs" color={helperColor}>
-              This username is registered to your wallet and will be linked to your organization.
-            </Text>
-          </VStack>
-        </Box>
-      </Box>
-    );
-  }
-
-  // User needs to enter a username
-  const hasError = validationState.error && inputUsername.length > 0;
-  const isValid = validationState.isValid && !validationState.isChecking;
-  const statusColor = hasError ? 'red' : isValid ? 'green' : 'warmGray';
-
+  const error = inputUsername && validationState.error;
   return (
-    <Box
-      bg={cardBg}
-      borderRadius="xl"
-      borderWidth="1px"
-      borderColor={hasError ? 'red.200' : isValid ? 'green.200' : borderColor}
-      overflow="hidden"
-      w="100%"
-      maxW="400px"
-    >
-      {/* Status bar */}
-      <Box
-        h="3px"
-        bg={hasError ? 'red.400' : isValid ? 'green.400' : 'warmGray.300'}
-      />
-
-      <Box p={5}>
-        <VStack spacing={4} align="stretch">
-          <HStack justify="space-between">
-            <HStack spacing={2}>
-              <Box
-                p={2}
-                borderRadius="lg"
-                bg={hasError ? 'red.50' : isValid ? 'green.50' : 'warmGray.100'}
-              >
-                <Icon
-                  as={PiUser}
-                  color={hasError ? 'red.500' : isValid ? 'green.500' : 'warmGray.500'}
-                  boxSize={5}
-                />
-              </Box>
-              <Text fontWeight="600" color={labelColor}>Your Username</Text>
-            </HStack>
-            <Badge
-              colorScheme={hasError ? 'orange' : isValid ? 'green' : 'gray'}
-              borderRadius="full"
-              px={2}
-            >
-              {hasError ? 'Required' : isValid ? 'Ready' : 'Required'}
-            </Badge>
-          </HStack>
-
-          <InputGroup size="lg">
-            <InputLeftElement>
-              <Text color={helperColor} fontWeight="500">@</Text>
-            </InputLeftElement>
-            <Input
-              placeholder="yourname"
-              value={inputUsername}
-              onChange={(e) => setInputUsername(e.target.value)}
-              bg={inputBg}
-              borderColor={hasError ? 'red.300' : isValid ? 'green.300' : 'warmGray.200'}
-              _hover={{
-                borderColor: hasError ? 'red.400' : isValid ? 'green.400' : 'warmGray.300',
-              }}
-              _focus={{
-                borderColor: hasError ? 'red.400' : 'amethyst.400',
-                boxShadow: `0 0 0 2px rgba(139, 92, 246, 0.15)`,
-              }}
-            />
-            <InputRightElement>
-              {validationState.isChecking && (
-                <PulseLoader size="sm" color="amethyst.500" />
-              )}
-              {isValid && !validationState.isChecking && (
-                <Icon as={PiCheckCircle} color="green.500" boxSize={5} />
-              )}
-              {hasError && !validationState.isChecking && (
-                <Icon as={PiWarningCircle} color="red.500" boxSize={5} />
-              )}
-            </InputRightElement>
-          </InputGroup>
-
-          {/* Error message */}
-          {hasError && (
-            <Text fontSize="sm" color="red.600">
-              {validationState.error}
-            </Text>
-          )}
-
-          {/* Helper text */}
-          {!hasError && (
-            <Text fontSize="xs" color={helperColor}>
-              {isValid
-                ? 'This username will be registered when you deploy.'
-                : 'Username is required to deploy. 3-32 characters, letters, numbers, and underscores only.'}
-            </Text>
-          )}
-        </VStack>
-      </Box>
-    </Box>
+    <>
+      <label htmlFor={id}><strong>Choose your username</strong></label>
+      <input id={id} required autoCapitalize="none" autoComplete="off" spellCheck={false}
+        value={inputUsername} onChange={event => setInputUsername(event.target.value)}
+        aria-invalid={Boolean(error)} aria-describedby={id + '-hint'} />
+      <p id={id + '-hint'} role="status">
+        {error || (validationState.isChecking ? 'Checking availability…' : isReady
+          ? `You’ll launch as @${finalUsername}.`
+          : 'Use 3–32 letters, numbers or underscores.')}
+      </p>
+      {availabilityFailed && retryButton}
+    </>
   );
 }
 

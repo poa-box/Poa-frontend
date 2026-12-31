@@ -17,13 +17,12 @@ import {
   Icon,
   IconButton,
   Badge,
-  Tooltip,
 } from '@chakra-ui/react';
-import { PiInfo, PiUserPlus, PiX, PiWarning } from 'react-icons/pi';
+import { PiX, PiWarning } from 'react-icons/pi';
 import { UserSearchInput } from '@/components/common';
 import UserIdentity from '@/components/common/UserIdentity';
 import { useAuth } from '@/context/authState';
-import { getAdditionalMembers, memberLabel } from '../../utils/additionalMembers';
+import { getAdditionalMembers, memberLabel } from '@/features/deployer/utils/additionalMembers';
 
 /**
  * One selected member row.
@@ -83,12 +82,12 @@ function MemberRow({ member, isDeployer, onRemove }) {
       )}
 
       <IconButton
-        size="xs"
+        size="md"
         icon={<Icon as={PiX} />}
         onClick={onRemove}
         aria-label={`Remove ${memberLabel(member) || 'member'}`}
         variant="ghost"
-        color="warmGray.400"
+        color="warmGray.700"
         _hover={{ color: 'red.500', bg: 'red.50' }}
       />
     </HStack>
@@ -115,8 +114,7 @@ export function AdditionalMembersInput({ role, onChange }) {
     [members]
   );
 
-  // Adding someone who already gets the hat via "Assign to me" would mint the
-  // same hat to the same wearer twice, which reverts the whole deploy.
+  // Avoid listing a founder twice even though coreDeployment deduplicates them.
   const deployerAlreadyCovered = mintsToDeployer && Boolean(deployerAddress);
 
   const handleSelect = (result) => {
@@ -147,23 +145,9 @@ export function AdditionalMembersInput({ role, onChange }) {
 
   return (
     <Box>
-      <HStack spacing={1} mb={2}>
-        <Icon as={PiUserPlus} boxSize={3.5} color="warmGray.400" />
-        <Text fontSize="xs" color="warmGray.500" fontWeight="600">
-          Additional Members
-        </Text>
-        <Tooltip
-          label="Search Poa members by username or wallet address. Everyone you add receives this role the moment your organization launches."
-          hasArrow
-          placement="top"
-          fontSize="xs"
-        >
-          <Box as="span" cursor="help">
-            <Icon as={PiInfo} boxSize={3} color="warmGray.400" />
-          </Box>
-        </Tooltip>
-      </HStack>
-
+      <Text fontSize="15px" fontWeight="600" mb={2}>
+        Add founding members
+      </Text>
       <VStack spacing={2} align="stretch">
         {members.map((member, idx) => (
           <MemberRow
@@ -176,33 +160,24 @@ export function AdditionalMembersInput({ role, onChange }) {
 
         <UserSearchInput
           onSelect={handleSelect}
-          placeholder="Search by username or 0x address..."
-          size="sm"
+          placeholder="Username or address"
+          size="md"
           variant="light"
-          // Advanced Settings is a Chakra Collapse (overflow: hidden even when
-          // open) — a floating dropdown gets sliced off at the card's edge.
           resultsPlacement="inline"
         />
 
         {notice && (
-          <Text fontSize="xs" color="orange.600">
+          <Text role="status" fontSize="sm" color="orange.800">
             {notice}
           </Text>
         )}
 
         {duplicateDeployerIdx >= 0 && (
-          <Text fontSize="xs" color="orange.600">
-            You already receive this role through &quot;Assign to me&quot;, so listing
-            yourself here mints the same role twice and the launch will fail. Remove
-            yourself from this list, or turn that toggle off.
+          <Text role="status" fontSize="sm" color="orange.800">
+            You’re listed twice. You’ll receive this role once at launch.
           </Text>
         )}
 
-        {members.length === 0 && !notice && (
-          <Text fontSize="xs" color="warmGray.500">
-            Optional — you can also add people after launch.
-          </Text>
-        )}
       </VStack>
     </Box>
   );

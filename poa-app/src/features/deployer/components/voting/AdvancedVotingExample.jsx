@@ -1,489 +1,101 @@
-/**
- * AdvancedVotingExample - Dynamic voting scenario for multi-class configurations
- *
- * Shows how votes work across multiple voting classes with:
- * - Left: Voting power breakdown by class
- * - Right: Sample vote scenario with outcome
- * - Generates example voters that MATCH the actual configuration
- * - Handles DIRECT (role-based) and ERC20_BAL (token-based) strategies
- */
-
 import React from 'react';
-import {
-  Box,
-  VStack,
-  HStack,
-  Text,
-  SimpleGrid,
-  Badge,
-  Icon,
-  Divider,
-  useColorModeValue,
-} from '@chakra-ui/react';
-import { PiCheckCircle, PiXCircle, PiUsers, PiChartBar, PiLightning, PiWarning } from 'react-icons/pi';
-import { VOTING_STRATEGY } from '../../context/DeployerContext';
+import { DEFAULT_TOKEN_LABEL } from '@/util/tokenLabel';
+import { isEqual, sampleVote } from '@/features/deployer/components/voting/votingWeights';
+import s from '@/features/deployer/steps/DecisionSettings.module.css';
 
-/**
- * Generate example voters that match the actual voting class configuration
- */
-function generateExampleVoters(votingClasses, roles) {
-  // Collect all role indices used in Direct classes
-  const usedRoleIndices = new Set();
-  votingClasses.forEach((vc) => {
-    if (vc.strategy === VOTING_STRATEGY.DIRECT && vc.hatIds?.length > 0) {
-      vc.hatIds.forEach((idx) => usedRoleIndices.add(idx));
-    }
-  });
+const rounded = value => Number(value.toFixed(2));
+const percent = value => rounded(value) + '%';
+// Compare what the reader can add up on screen. Keep the actual tally and outcome at full precision.
+const matchesDisplay = (left, right, total) => rounded(rounded(left) + rounded(right)) === rounded(total);
 
-  const allRoleIndices = [...usedRoleIndices];
-  const hasTokenClass = votingClasses.some((vc) => vc.strategy === VOTING_STRATEGY.ERC20_BAL);
-  const hasDirectClass = votingClasses.some((vc) => vc.strategy === VOTING_STRATEGY.DIRECT);
+const examples = {
+  'student-org': 'Buy a new studio mic?',
+  'worker-coop': 'Buy a second oven?',
+  'open-source': 'Delay the next release?',
+  'creative-collective': 'Rent a bigger gallery?',
+  'community-dao': 'Plant fruit trees by the garden?',
+  custom: 'Buy tools for the repair café?',
+};
 
-  // Generate meaningful voters based on configuration
-  const voters = [];
-
-  if (hasDirectClass && allRoleIndices.length > 0) {
-    // Voter 1: Has all eligible roles + high tokens
-    const firstRoleName = roles[allRoleIndices[0]]?.name || 'Member';
-    voters.push({
-      name: firstRoleName,
-      emoji: '👩‍💼',
-      tokens: 100,
-      hasRole: [...allRoleIndices], // Has all roles
-      vote: 'yes',
-    });
-
-    // Voter 2: Has some roles + medium tokens
-    if (allRoleIndices.length > 1) {
-      const secondRoleName = roles[allRoleIndices[1]]?.name || 'Contributor';
-      voters.push({
-        name: secondRoleName,
-        emoji: '👨‍💻',
-        tokens: 36,
-        hasRole: allRoleIndices.slice(1), // Has second role only
-        vote: 'no',
-      });
-    } else {
-      voters.push({
-        name: 'Contributor',
-        emoji: '👨‍💻',
-        tokens: 36,
-        hasRole: [...allRoleIndices], // Same role
-        vote: 'no',
-      });
-    }
-  } else if (hasTokenClass) {
-    // No Direct classes with roles - create token-focused voters
-    voters.push({
-      name: 'Major Holder',
-      emoji: '👩‍💼',
-      tokens: 100,
-      hasRole: [],
-      vote: 'yes',
-    });
-
-    voters.push({
-      name: 'Regular Holder',
-      emoji: '👨‍💻',
-      tokens: 36,
-      hasRole: [],
-      vote: 'no',
-    });
-  }
-
-  // Voter 3: Token holder only (if there's a token class)
-  if (hasTokenClass) {
-    voters.push({
-      name: 'Contributor',
-      emoji: '👩‍🎨',
-      tokens: 16,
-      hasRole: [],
-      vote: 'no',
-    });
-  } else if (voters.length < 3 && hasDirectClass) {
-    // Add a third voter with roles for Direct-only setups
-    voters.push({
-      name: 'New Member',
-      emoji: '👩‍🎨',
-      tokens: 0,
-      hasRole: allRoleIndices.length > 0 ? [allRoleIndices[0]] : [],
-      vote: 'no',
-    });
-  }
-
-  return voters;
-}
-
-/**
- * Calculate voting power for a voter in a specific class
- */
-function calculateClassPower(voter, votingClass) {
-  if (votingClass.strategy === VOTING_STRATEGY.DIRECT) {
-    // Direct voting: 1 vote if voter has one of the eligible roles
-    const hasEligibleRole = votingClass.hatIds?.some((roleIdx) =>
-      voter.hasRole.includes(roleIdx)
-    );
-    return hasEligibleRole ? 1 : 0;
-  }
-
-  // ERC20_BAL: token-based voting
-  if (voter.tokens < (votingClass.minBalance || 0)) {
-    return 0;
-  }
-
-  return votingClass.quadratic ? Math.sqrt(voter.tokens) : voter.tokens;
-}
-
-/**
- * Get class label using actual role names
- */
-function getClassLabel(votingClass, roles, index) {
-  if (votingClass.strategy === VOTING_STRATEGY.DIRECT) {
-    if (votingClass.hatIds?.length > 0) {
-      const roleNames = votingClass.hatIds
-        .map((idx) => roles[idx]?.name)
-        .filter(Boolean);
-      if (roleNames.length > 0) {
-        return roleNames.length <= 2 ? roleNames.join(' + ') : `${roleNames[0]} +${roleNames.length - 1}`;
-      }
-    }
-    return `Role-based ${index + 1}`;
-  }
-  return votingClass.quadratic ? 'Shares (Quadratic)' : 'Shares (Linear)';
-}
-
-/**
- * Generate insight based on actual outcome
- */
-function generateInsight(votingClasses, yesTotal, noTotal, passes) {
-  const directWeight = votingClasses
-    .filter((vc) => vc.strategy === VOTING_STRATEGY.DIRECT)
-    .reduce((sum, vc) => sum + vc.slicePct, 0);
-  const tokenWeight = 100 - directWeight;
-  const hasQuadratic = votingClasses.some((vc) => vc.quadratic);
-
-  if (passes) {
-    if (directWeight > 60) {
-      return 'The proposal passes. Role-based voting gives active members significant influence in this configuration.';
-    } else if (hasQuadratic && tokenWeight > 50) {
-      return 'The proposal passes. Quadratic voting helped balance influence between members with different share levels.';
-    } else if (tokenWeight > 60) {
-      return 'The proposal passes. Share holdings give the supporter enough weighted power to win despite being outnumbered.';
-    } else {
-      return 'The proposal passes with combined support from role-based and share-weighted voting.';
-    }
-  } else {
-    if (directWeight > 60) {
-      return 'The proposal fails. Role-based voting allowed active members to block it despite share holdings.';
-    } else if (hasQuadratic) {
-      return 'The proposal fails. Quadratic voting reduced the top contributor\'s advantage, allowing others to block it.';
-    } else {
-      return 'The proposal fails. Combined opposition outweighed the supporter\'s voting power.';
-    }
-  }
-}
-
-export function AdvancedVotingExample({ votingClasses = [], roles = [] }) {
-  const cardBg = useColorModeValue('warmGray.50', 'warmGray.800');
-  const textColor = useColorModeValue('warmGray.700', 'warmGray.200');
-  const mutedColor = useColorModeValue('warmGray.500', 'warmGray.400');
-  const borderColor = useColorModeValue('warmGray.200', 'warmGray.600');
-  const voterCardBg = useColorModeValue('white', 'warmGray.700');
-  const classBoxBg = useColorModeValue('warmGray.50', 'warmGray.700');
-
-  // Skip if no voting classes
-  if (!votingClasses || votingClasses.length === 0) {
-    return null;
-  }
-
-  // Generate voters that match the configuration
-  const voters = generateExampleVoters(votingClasses, roles);
-
-  // Calculate per-class voting powers for each voter
-  const voterPowers = voters.map((voter) => {
-    const powers = votingClasses.map((vc) => calculateClassPower(voter, vc));
-    return { ...voter, powers };
-  });
-
-  // Calculate class totals
-  const classTotals = votingClasses.map((_, classIdx) =>
-    voterPowers.reduce((sum, v) => sum + v.powers[classIdx], 0)
-  );
-
-  // Calculate final weighted vote tallies
-  let yesTotal = 0;
-  let noTotal = 0;
-
-  voterPowers.forEach((voter) => {
-    votingClasses.forEach((vc, classIdx) => {
-      const classTotal = classTotals[classIdx];
-      if (classTotal === 0) return;
-
-      const voterShare = (voter.powers[classIdx] / classTotal) * vc.slicePct;
-
-      if (voter.vote === 'yes') {
-        yesTotal += voterShare;
-      } else {
-        noTotal += voterShare;
-      }
-    });
-  });
-
-  const passes = yesTotal > noTotal;
-  const insight = generateInsight(votingClasses, yesTotal, noTotal, passes);
-
-  // Check if any class has no eligible voters
-  const hasEmptyClass = classTotals.some((total) => total === 0);
-
+// Three tiny Poa portraits keep each sample ballot recognizable as the split moves.
+function Portrait({ index }) {
   return (
-    <Box p={6} bg={cardBg} borderRadius="xl" border="1px solid" borderColor={borderColor}>
-      <Text fontSize="md" fontWeight="600" color={textColor} mb={4}>
-        Example with {voters.length} Voters
-      </Text>
+    <svg aria-hidden="true" className={s.portrait} viewBox="0 0 42 42" fill="white" stroke="currentColor"
+      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="21" cy="21" r="20" fill={['#ffbd98', '#ceefc6', '#ffbad6'][index]} />
+      <path d="M7 34Q10 9 21 9Q32 9 35 35Q21 47 7 34Z" />
+      {index === 0 && <path d="M8 19L12 10Q24 4 29 13L33 18H8ZM10 17L5 21Q13 21 22 17" fill="var(--sky)" />}
+      {index === 1 && <path d="M8 25V21C8 4 34 4 34 21V25M6 23H10V31H6ZM32 23H36V31H32Z" fill="var(--sun)" strokeWidth="2" />}
+      {index === 2 && <path d="M12 14L9 10L14 11L15 6L18 10L22 6L21 12Z" fill="var(--sun)" />}
+      {[15, 27].map(x => <g key={x}>
+        <circle cx={x} cy="26" r="4.4" strokeWidth="1" />
+        <circle cx={x + (1 - index)} cy="26" r="2.6" fill="currentColor" stroke="none" />
+      </g>)}
+      <path d="M19 31Q21 33 23 31" fill="none" />
+    </svg>
+  );
+}
 
-      <SimpleGrid columns={{ base: 1, lg: 2 }} spacing={5}>
-        {/* Left: Voting Power Breakdown */}
-        <Box>
-          <Text fontSize="sm" fontWeight="600" color={mutedColor} mb={3} textTransform="uppercase">
-            Voting Power by Class
-          </Text>
-
-          {/* Class headers */}
-          <HStack spacing={2} mb={3} flexWrap="wrap">
-            {votingClasses.map((vc, idx) => {
-              const isEmpty = classTotals[idx] === 0;
-              return (
-                <Badge
-                  key={idx}
-                  colorScheme={isEmpty ? 'orange' : vc.strategy === VOTING_STRATEGY.DIRECT ? 'blue' : 'purple'}
-                  variant="subtle"
-                  fontSize="xs"
-                  opacity={isEmpty ? 0.7 : 1}
-                >
-                  <HStack spacing={1}>
-                    <Icon
-                      as={isEmpty ? PiWarning : vc.strategy === VOTING_STRATEGY.DIRECT ? PiUsers : PiChartBar}
-                      boxSize={3}
-                    />
-                    <Text>{getClassLabel(vc, roles, idx)}</Text>
-                    <Text>({vc.slicePct}%)</Text>
-                    {vc.quadratic && <Icon as={PiLightning} boxSize={3} color="orange.500" />}
-                  </HStack>
-                </Badge>
-              );
-            })}
-          </HStack>
-
-          {/* Warning for empty classes */}
-          {hasEmptyClass && (
-            <Box mb={3} p={2} bg="orange.50" borderRadius="md" borderLeftWidth="3px" borderLeftColor="orange.400">
-              <HStack spacing={2}>
-                <Icon as={PiWarning} color="orange.500" boxSize={4} />
-                <Text fontSize="xs" color="orange.700">
-                  Some classes have no eligible voters. Edit class settings to select roles.
-                </Text>
-              </HStack>
-            </Box>
-          )}
-
-          <VStack spacing={3} align="stretch">
-            {voterPowers.map((voter, voterIdx) => (
-              <Box key={voterIdx} p={3} bg={voterCardBg} borderRadius="md">
-                <HStack justify="space-between" mb={2}>
-                  <HStack spacing={2}>
-                    <Text fontSize="lg">{voter.emoji}</Text>
-                    <Text fontWeight="500" color={textColor}>
-                      {voter.name}
-                    </Text>
-                    {voter.tokens > 0 && (
-                      <Text fontSize="xs" color={mutedColor}>
-                        ({voter.tokens} tokens)
-                      </Text>
-                    )}
-                  </HStack>
-                  <Badge colorScheme={voter.vote === 'yes' ? 'green' : 'red'} fontSize="xs">
-                    {voter.vote.toUpperCase()}
-                  </Badge>
-                </HStack>
-
-                {/* Power per class - with clear labels */}
-                <HStack spacing={4} flexWrap="wrap">
-                  {votingClasses.map((vc, classIdx) => {
-                    const power = voter.powers[classIdx];
-                    const classTotal = classTotals[classIdx];
-                    const pct = classTotal > 0 ? ((power / classTotal) * 100).toFixed(0) : 0;
-                    const isQuadratic = vc.quadratic;
-                    const color = vc.strategy === VOTING_STRATEGY.DIRECT
-                      ? 'blue'
-                      : isQuadratic ? 'orange' : 'purple';
-
-                    return (
-                      <HStack key={classIdx} spacing={1} fontSize="xs">
-                        <Box
-                          w="8px"
-                          h="8px"
-                          borderRadius="full"
-                          bg={classTotal === 0 ? 'warmGray.300' : `${color}.400`}
-                        />
-                        <Text color={classTotal === 0 ? 'warmGray.400' : mutedColor} fontWeight="500">
-                          {classTotal === 0 ? (
-                            '—'
-                          ) : power > 0 ? (
-                            <>
-                              {Number.isInteger(power) ? power : power.toFixed(1)}
-                              <Text as="span" color={mutedColor} fontWeight="normal"> ({pct}%)</Text>
-                            </>
-                          ) : (
-                            '0'
-                          )}
-                        </Text>
-                      </HStack>
-                    );
-                  })}
-                </HStack>
-              </Box>
-            ))}
-          </VStack>
-        </Box>
-
-        {/* Right: Vote Outcome */}
-        <Box>
-          <Text fontSize="sm" fontWeight="600" color={mutedColor} mb={1} textTransform="uppercase">
-            Vote Totals by Class
-          </Text>
-          <Text fontSize="xs" color={mutedColor} mb={3}>
-            How votes split within each voting class
-          </Text>
-
-          <Box p={4} bg={voterCardBg} borderRadius="md">
-            {/* Vote breakdown by class */}
-            <VStack spacing={4} align="stretch" mb={4}>
-              {votingClasses.map((vc, classIdx) => {
-                const classTotal = classTotals[classIdx];
-                let classYes = 0;
-                let classNo = 0;
-
-                voterPowers.forEach((v) => {
-                  if (classTotal > 0) {
-                    const share = v.powers[classIdx] / classTotal;
-                    if (v.vote === 'yes') classYes += share;
-                    else classNo += share;
-                  }
-                });
-
-                const yesPct = (classYes * 100).toFixed(0);
-                const noPct = (classNo * 100).toFixed(0);
-                const label = getClassLabel(vc, roles, classIdx);
-                const classColor = vc.strategy === VOTING_STRATEGY.DIRECT ? 'blue' : 'purple';
-
-                return (
-                  <Box key={classIdx} p={3} bg={classBoxBg} borderRadius="md" borderLeftWidth="3px" borderLeftColor={`${classColor}.400`}>
-                    <HStack justify="space-between" mb={2}>
-                      <HStack spacing={2}>
-                        <Badge colorScheme={classColor} variant="subtle" fontSize="xs">
-                          Class {classIdx + 1}
-                        </Badge>
-                        <Text fontSize="sm" color={textColor} fontWeight="500">
-                          {label}
-                        </Text>
-                      </HStack>
-                      <Badge variant="outline" fontSize="xs" colorScheme="gray">
-                        {vc.slicePct}% of final vote
-                      </Badge>
-                    </HStack>
-                    {classTotal > 0 ? (
-                      <>
-                        <HStack spacing={0} h="10px" borderRadius="full" overflow="hidden">
-                          <Box bg="green.400" w={`${yesPct}%`} h="100%" />
-                          <Box bg="red.400" w={`${noPct}%`} h="100%" />
-                        </HStack>
-                        <HStack justify="space-between" mt={1}>
-                          <Text fontSize="xs" color="green.600" fontWeight="500">
-                            YES {yesPct}%
-                          </Text>
-                          <Text fontSize="xs" color="red.600" fontWeight="500">
-                            NO {noPct}%
-                          </Text>
-                        </HStack>
-                      </>
-                    ) : (
-                      <Text fontSize="xs" color="orange.500" fontStyle="italic">
-                        No eligible voters - select roles in class settings
-                      </Text>
-                    )}
-                  </Box>
-                );
-              })}
-            </VStack>
-
-            <Divider my={3} />
-
-            {/* Final result */}
-            <Box>
-              <HStack justify="space-between" mb={3}>
-                <VStack align="start" spacing={0}>
-                  <Text fontSize="xs" color={mutedColor}>
-                    Weighted Total
-                  </Text>
-                  <HStack spacing={4}>
-                    <Text fontSize="lg" fontWeight="bold" color="green.600">
-                      YES {yesTotal.toFixed(0)}%
-                    </Text>
-                    <Text fontSize="lg" fontWeight="bold" color="red.600">
-                      NO {noTotal.toFixed(0)}%
-                    </Text>
-                  </HStack>
-                </VStack>
-              </HStack>
-
-              <HStack
-                spacing={2}
-                p={3}
-                bg={passes ? 'green.50' : 'red.50'}
-                borderRadius="md"
-                justify="center"
-              >
-                <Icon
-                  as={passes ? PiCheckCircle : PiXCircle}
-                  color={passes ? 'green.500' : 'red.500'}
-                  boxSize={6}
-                />
-                <Text fontWeight="600" fontSize="md" color={passes ? 'green.600' : 'red.600'}>
-                  {passes ? 'Proposal Passes' : 'Proposal Fails'}
-                </Text>
-              </HStack>
-            </Box>
-          </Box>
-
-          {/* Dynamic insight text */}
-          <Text fontSize="sm" color={mutedColor} mt={4} fontStyle="italic">
-            {insight}
-          </Text>
-        </Box>
-      </SimpleGrid>
-
-      {/* Quadratic voting note if any class has it */}
-      {votingClasses.some((vc) => vc.quadratic) && (
-        <Box
-          mt={4}
-          p={3}
-          bg="orange.50"
-          borderRadius="md"
-          borderLeftWidth="3px"
-          borderLeftColor="orange.400"
-        >
-          <HStack spacing={2}>
-            <Icon as={PiLightning} color="orange.500" boxSize={4} />
-            <Text fontSize="sm" color="orange.700">
-              <Text as="span" fontWeight="600">
-                Quadratic voting active:
-              </Text>{' '}
-              100 tokens = 10 votes, 36 tokens = 6 votes, 16 tokens = 4 votes. This reduces the gap between large and small holders.
-            </Text>
-          </HStack>
-        </Box>
-      )}
-    </Box>
+export function AdvancedVotingExample({ votingClasses, templateId, tokenLabel = DEFAULT_TOKEN_LABEL, threshold = 50, minimum = 0 }) {
+  const { powers, voters, yes, no, outcome } = sampleVote(votingClasses, threshold, minimum);
+  const equal = votingClasses.filter(isEqual).reduce((sum, row) => sum + row.slicePct, 0);
+  const mixed = equal > 0 && equal < 100;
+  const equalPart = equal / powers.length;
+  const roundedTotal = !matchesDisplay(powers[1], powers[2], no);
+  const result = {
+    'Yes wins': 'Yes wins',
+    'No wins': 'No wins',
+    'No eligible votes': 'No one meets the balance rules.',
+    'Too few voters': `${voters} voted. You need ${minimum}.`,
+    'Tie': 'Tie. Neither side wins.',
+    'Below the support threshold': `Neither side reached ${threshold}% support.`,
+  };
+  return (
+    <div className={s.example}>
+      <div className={s.exampleTitle}>
+        <span className={s.eyebrow}>Example vote</span>
+        <h3>{examples[templateId] || 'Buy shared tools?'}</h3>
+        {equal < 100 && <span className={s.later}>After members earn {tokenLabel}</span>}
+      </div>
+      <table className={s.ballots} aria-label="Example ballots">
+        <thead>
+          <tr>
+            <th scope="col">Voter</th>
+            {mixed && <>
+              <th scope="col" className={s.equalPart}>Equal</th>
+              <th scope="col" className={s.workPart}>{tokenLabel}</th>
+            </>}
+            <th scope="col">Vote</th>
+          </tr>
+        </thead>
+        <tbody>
+          {['Alex', 'Jo', 'Sam'].map((name, i) => (
+            <tr key={name}>
+              <th scope="row">
+                <div className={s.voter}>
+                  <Portrait index={i} />
+                  <span>{name}<small>{i ? 25 : 100} {tokenLabel}</small></span>
+                </div>
+              </th>
+              {mixed && <>
+                <td className={s.equalPart}>{percent(equalPart)}</td>
+                <td className={s.workPart}><span aria-hidden="true">+</span>{percent(powers[i] - equalPart)}</td>
+              </>}
+              <td>
+                {mixed && <span aria-hidden="true">{matchesDisplay(equalPart, powers[i] - equalPart, powers[i]) ? '=' : '≈'}</span>}
+                {powers[i] ? <div className={s.voteTotal}><strong>{percent(powers[i])}</strong>{i ? 'No' : 'Yes'}</div> : 'No weight'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className={s.tally}>
+        <span>Yes <strong>{percent(yes)}</strong></span>
+        <span>No <strong>{roundedTotal && <span role="img" title="Rounded total" aria-label="approximately">≈</span>}{percent(no)}</strong></span>
+        <strong role="status">{result[outcome]}</strong>
+      </div>
+      {yes + no < 99.99 && <p>Weight with no eligible votes stays unused.</p>}
+    </div>
   );
 }
 

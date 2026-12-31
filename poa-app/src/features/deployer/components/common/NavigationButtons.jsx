@@ -1,106 +1,33 @@
-/**
- * NavigationButtons - Back/Next buttons for wizard navigation
- */
-
 import React, { startTransition } from 'react';
-import {
-  Flex,
-  Button,
-  useBreakpointValue,
-} from '@chakra-ui/react';
-import { useDeployer } from '../../context/DeployerContext';
+import { PiArrowLeft, PiArrowRight } from 'react-icons/pi';
+import { useDeployer } from '@/features/deployer/context/DeployerContext';
+import styles from '@/features/deployer/components/DeployerWizard.module.css';
 
 export function NavigationButtons({
-  onNext,
-  onBack,
-  nextLabel = 'Next',
-  backLabel = 'Back',
-  nextDisabled = false,
-  backDisabled = false,
-  showBack = true,
-  showNext = true,
-  isLoading = false,
-  isNextDisabled = false, // Alias for nextDisabled
+  onNext, onBack, nextLabel = 'Continue', backLabel = 'Back', nextDisabled = false,
+  backDisabled = false, showBack = true, showNext = true, isLoading = false,
+  isNextDisabled = false, secondaryAction,
 }) {
   const { state, actions, STEPS } = useDeployer();
-  const buttonSize = useBreakpointValue({ base: 'md', lg: 'lg', xl: 'lg' });
-
-  const isFirstStep = state.currentStep === STEPS.ORGANIZATION;
-  const isLastStep = state.currentStep === STEPS.REVIEW;
-
-  // Step transitions remount heavy step components. Marking them as transitions
-  // keeps the click responsive (browser paints immediately) while React renders
-  // the new step in the background.
-  const handleBack = () => {
-    startTransition(() => {
-      if (onBack) onBack();
-      else actions.prevStep();
-    });
-  };
-
-  const handleNext = () => {
-    startTransition(() => {
-      if (onNext) onNext();
-      else actions.nextStep();
-    });
-  };
-
-  // Support both prop names for backwards compatibility
-  const isDisabled = nextDisabled || isNextDisabled;
-
+  const editing = state.returnToReview;
   return (
-    <Flex
-      justifyContent="space-between"
-      mt={6}
-      pt={4}
-      borderTop="1px solid"
-      borderColor="warmGray.100"
-      direction={{ base: 'column', md: 'row' }}
-    >
-      {showBack && (
-        <Button
-          size={buttonSize}
-          variant="outline"
-          borderColor="warmGray.300"
-          color="warmGray.600"
-          _hover={{
-            bg: 'warmGray.100',
-            borderColor: 'warmGray.400',
-          }}
-          onClick={handleBack}
-          isDisabled={backDisabled || isFirstStep}
-          mb={{ base: 2, md: 0 }}
-        >
-          {backLabel}
-        </Button>
+    <div className={styles.controls}>
+      {showBack && !editing && <button type="button" className={styles.back}
+        onClick={() => startTransition(onBack || actions.prevStep)}
+        disabled={backDisabled || isLoading || state.currentStep === STEPS.TEMPLATE}>
+        <PiArrowLeft aria-hidden="true" /> {backLabel}
+      </button>}
+      {secondaryAction && !editing && (
+        <button type="button" className={styles.secondary} disabled={isLoading || secondaryAction.disabled}
+          onClick={() => startTransition(secondaryAction.onClick)}>{secondaryAction.label}</button>
       )}
-      {!showBack && <div />}
-
-      {showNext && (
-        <Button
-          size={buttonSize}
-          bg="warmGray.900"
-          color="white"
-          borderRadius="full"
-          _hover={{
-            bg: 'warmGray.800',
-            transform: 'translateY(-1px)',
-            boxShadow: 'md',
-          }}
-          _active={{ bg: 'warmGray.700' }}
-          _disabled={{
-            bg: 'warmGray.300',
-            cursor: 'not-allowed',
-            _hover: { bg: 'warmGray.300', transform: 'none', boxShadow: 'none' },
-          }}
-          onClick={handleNext}
-          isDisabled={isDisabled}
-          isLoading={isLoading}
-        >
-          {isLastStep ? 'Deploy' : nextLabel}
-        </Button>
-      )}
-    </Flex>
+      {showNext && <button type="button" className={styles.next}
+        disabled={nextDisabled || isNextDisabled || isLoading}
+        onClick={() => startTransition(onNext || actions.nextStep)}>
+        {isLoading ? 'Saving…' : editing ? 'Return to review' : nextLabel}
+        <PiArrowRight aria-hidden="true" />
+      </button>}
+    </div>
   );
 }
 

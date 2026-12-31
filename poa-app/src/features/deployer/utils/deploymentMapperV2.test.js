@@ -4,6 +4,7 @@ import { ethers } from 'ethers';
 import { buildDeployCalldata, deployWithCalldata } from '../../../../scripts/newDeployment';
 import { toCoreDeployConfig } from '@/lib/deployment/coreDeployment';
 import { TaskPermission } from '@/util/permissions';
+import { validateRolesStep } from '@/features/deployer/validation/schemas';
 import { createDefaultRole, initialState } from '../context/deployerReducer';
 import {
   mapStateToAccessV2DeploymentParams,
@@ -56,7 +57,117 @@ function productionBuildArgs(state) {
     infrastructureAddresses: { orgDeployerAddress: ORG_DEPLOYER, registryAddress: REGISTRY } };
 }
 
+describe('voting readiness at launch', () => {
+  const review = state => validateAccessV2Representability(state, DEPLOYER);
+  const encode = state => mapStateToAccessV2DeploymentParams(state, DEPLOYER, { registryAddress: REGISTRY });
+  const split = (memberWeight, threshold) => ({
+    democracyWeight: memberWeight, hybridQuorum: threshold, ddQuorum: 90,
+    classes: [
+      { strategy: 0, slicePct: memberWeight },
+      { strategy: 1, slicePct: 100 - memberWeight },
+    ],
+  });
+
+  it('catches the 30/70 split that reverted with InvalidElectorate and allows the exact approval boundary', () => {
+    const state = flatState();
+    state.voting = split(30, 40);
+    expect(review(state).errors).toEqual([expect.stringMatching(/only 30%.*at least 40%/i)]);
+    expect(() => encode(state)).toThrow(/only 30%/);
+    state.voting = split(40, 40);
+    expect(encode(state).hybridThresholdPct).toBe(40);
+  });
+
+  it.each([
+    [undefined, 'MiXeD', 'Shares'], [false, 'MiXeD', 'Shares'],
+    [true, 'MiXeD', 'MiXeD'], [true, '', 'Shares'],
+  ])('explains the first vote with the configured reward label (%s, %s)', (useTokenSymbol, tokenSymbol, expected) => {
+    const state = flatState();
+    Object.assign(state.organization, { useTokenSymbol, tokenSymbol });
+    state.voting = split(30, 40);
+    expect(review(state).errors[0]).toContain(`earned ${expected} at launch`);
+  });
+
+  it('uses the effective classes from core, sums multiple direct classes and excludes an empty balance', () => {
+    const state = flatState();
+    state.voting = split(40, 50);
+    state.voting.democracyWeight = 50;
+    expect(review(state).isValid).toBe(true);
+    state.voting.classes = [
+      { strategy: 'DIRECT', slicePct: 12 }, { strategy: 0, slicePct: 38 },
+      { strategy: 'ERC20_BAL', slicePct: 50, quadratic: true },
+    ];
+    expect(encode(state).hybridClasses.map(row => row.slicePct)).toEqual([12, 38, 50]);
+    state.voting.classes = [{ strategy: 1, slicePct: 100 }];
+    expect(review(state).errors[0]).toMatch(/only 0%.*at least 50%/);
+    expect(review(state).errors[0]).not.toMatch(/lower/i);
+  });
+
+  it('rejects an external voting asset but permits the default organization reward', () => {
+    const state = flatState();
+    state.voting = split(60, 50);
+    state.voting.classes[1].asset = ALICE;
+    expect(() => encode(state)).toThrow(/custom voting asset/);
+    state.voting.classes[1].asset = ethers.constants.AddressZero;
+    expect(review(state).isValid).toBe(true);
+  });
+
+  it('counts voters by person across roles and ignores the separate poll minimum', () => {
+    const state = flatState();
+    state.voting.hybridVoterQuorum = 2;
+    state.voting.ddVoterQuorum = 10;
+    expect(review(state).errors).toEqual([expect.stringMatching(/1 starting member can vote/)]);
+    state.roles[0].distribution.additionalWearers = [DEPLOYER, ALICE];
+    state.roles[1].distribution.additionalWearers = [ethers.utils.getAddress(ALICE)];
+    expect(encode(state).hybridQuorum).toBe(2);
+    state.voting.hybridVoterQuorum = 3;
+    expect(review(state).errors).toEqual([expect.stringMatching(/2 starting members can vote/)]);
+  });
+
+  it('requires a founding proposer and voter, who may be different people', () => {
+    const state = flatState();
+    state.permissions.hybridProposalCreatorRoles = [1];
+    state.roles[1].canVote = false;
+    state.roles[1].distribution.mintToDeployer = false;
+    expect(review(state).errors).toEqual([expect.stringMatching(/create proposals/)]);
+    state.roles[1].distribution.additionalWearers = [ALICE];
+    expect(encode(state).hybridQuorum).toBe(0);
+    state.roles[0].distribution.mintToDeployer = false;
+    expect(review(state).errors).toEqual([expect.stringMatching(/vote on proposals/)]);
+    state.permissions.hybridProposalCreatorRoles = [];
+    expect(review(state).errors).toHaveLength(2);
+  });
+
+  it('allows picked and pending members at review then counts only the resolved addresses before launch', () => {
+    const state = flatState();
+    state.roles[1].distribution.mintToDeployer = false;
+    state.permissions.hybridProposalCreatorRoles = [1];
+    state.roles[0].distribution.additionalMembers = [{ address: ALICE }, ethers.utils.getAddress(ALICE)];
+    state.roles[1].distribution.additionalWearerUsernames = ['Pat', 'pat'];
+    state.voting.hybridVoterQuorum = 3;
+    expect(review(state).isValid).toBe(true);
+    expect(() => encode(state)).toThrow(/create proposals/);
+    state.roles[0].distribution.additionalWearers = [ALICE];
+    state.roles[1].distribution.additionalWearers = [DEPLOYER];
+    const resolved = validateAccessV2Representability(state, DEPLOYER, { membersResolved: true });
+    expect(resolved.errors).toEqual([expect.stringMatching(/2 starting members can vote/)]);
+    expect(() => encode(state)).toThrow(/2 starting members can vote/);
+    state.roles[1].distribution.additionalWearers = [REGISTRY];
+    expect(encode(state).hybridQuorum).toBe(3);
+  });
+});
+
 describe('Kyoto DeploymentParams mapper', () => {
+  it.each([
+    ['   ', 'Role name is required'],
+    ['  stEWard ', 'Role names must be unique'],
+  ])('blocks a stale role name of "%s" in the wizard, review and launch', (name, issue) => {
+    const state = flatState();
+    state.roles[0].name = name;
+    expect(validateRolesStep(state.roles).errors['0.name']).toContain(issue);
+    expect(validateAccessV2Representability(state, DEPLOYER).errors).toContain(issue);
+    expect(() => mapStateToAccessV2DeploymentParams(state, DEPLOYER, { registryAddress: REGISTRY })).toThrow(issue);
+  });
+
   it('maps flat roles to open/maxMembers and preserves explicit groups', () => {
     const state = flatState();
     const params = mapStateToAccessV2DeploymentParams(state, DEPLOYER, { registryAddress: REGISTRY });
@@ -191,6 +302,7 @@ describe('Kyoto DeploymentParams mapper', () => {
       getChainId: vi.fn(async () => 100),
       provider: {
         call: vi.fn(async () => iface.encodeFunctionResult('VERSION', ['2.0.0'])),
+        getBlock: vi.fn(async () => ({ gasLimit: ethers.BigNumber.from(17000000) })),
       },
       estimateGas: vi.fn(async () => ethers.BigNumber.from(100000)),
       sendTransaction,
@@ -286,23 +398,73 @@ describe('honest Access v2 compatibility failures', () => {
 });
 
 describe('exact pre-simulated deployment transport', () => {
-  it('preserves selected-chain exact calldata and native value even when estimation fails', async () => {
+  function prepared() {
     const state = flatState();
     const { calldata } = buildDeployCalldata(productionBuildArgs(state));
     const iface = getOrgDeployerInterface(ORG_DEPLOYER_SCHEMA.ACCESS_V2);
     const receipt = { transactionHash: ethers.utils.id('mock-receipt'), logs: [] };
-    const wallet = { getChainId: vi.fn(async () => 100),
-      provider: { call: vi.fn(async () => iface.encodeFunctionResult('VERSION', ['2.0.0'])) },
-      estimateGas: vi.fn(async () => { throw new Error('mock estimate unavailable'); }),
-      sendTransaction: vi.fn(async () => ({ hash: receipt.transactionHash, wait: async () => receipt })),
+    const wait = vi.fn(async () => receipt);
+    const wallet = { getChainId: vi.fn(async () => 100), getAddress: vi.fn(async () => DEPLOYER),
+      provider: { call: vi.fn(async () => iface.encodeFunctionResult('VERSION', ['2.0.0'])),
+        getBlock: vi.fn(async () => ({ gasLimit: ethers.BigNumber.from(17000000) })) },
+      estimateGas: vi.fn(async () => ethers.BigNumber.from(15000000)),
+      sendTransaction: vi.fn(async () => ({ hash: receipt.transactionHash, wait })),
     };
     const valueWei = ethers.BigNumber.from('9007199254740993');
-    const result = await deployWithCalldata({ wallet, to: ORG_DEPLOYER, calldata, valueWei,
-      orgDeployerSchema: ORG_DEPLOYER_SCHEMA.ACCESS_V2, expectedChainId: 100 });
+    const params = { wallet, to: ORG_DEPLOYER, calldata, valueWei, expectedAccount: DEPLOYER,
+      orgDeployerSchema: ORG_DEPLOYER_SCHEMA.ACCESS_V2, expectedChainId: 100, onSubmitted: vi.fn() };
+    return { params, wait, receipt };
+  }
+
+  it('preserves selected-chain exact calldata and native value while capping headroom at the block limit', async () => {
+    const { params, wait, receipt } = prepared();
+    const { wallet, valueWei, calldata, onSubmitted } = params;
+    const result = await deployWithCalldata(params);
     expect(wallet.estimateGas).toHaveBeenCalledWith({ to: ORG_DEPLOYER, data: calldata, value: valueWei });
     expect(wallet.sendTransaction).toHaveBeenCalledWith({ to: ORG_DEPLOYER, data: calldata, value: valueWei,
-      gasLimit: ethers.BigNumber.from(25000000) });
+      gasLimit: ethers.BigNumber.from(17000000) });
+    expect(onSubmitted).toHaveBeenCalledWith(receipt.transactionHash);
+    expect(onSubmitted).toHaveBeenCalledBefore(wait);
     expect(result).toEqual({ receipt, deployment: null });
+  });
+
+  it.each(['unavailable', 'too large', 'identity', 'chain', 'scope'])('stops before submission if %s', async reason => {
+    const { params } = prepared();
+    if (reason === 'unavailable') params.wallet.estimateGas.mockRejectedValue(new Error('unavailable'));
+    if (reason === 'too large') params.wallet.estimateGas.mockResolvedValue(17000001);
+    if (reason === 'identity') params.wallet.getAddress.mockResolvedValue(ALICE);
+    if (reason === 'chain') params.wallet.getChainId.mockResolvedValueOnce(100).mockResolvedValue(42161);
+    if (reason === 'scope') params.beforeSend = () => { throw new Error('Session changed'); };
+    await expect(deployWithCalldata(params)).rejects.toThrow();
+    expect(params.wallet.sendTransaction).not.toHaveBeenCalled();
+    expect(params.onSubmitted).not.toHaveBeenCalled();
+  });
+
+  it('retains the submitted hash when waiting times out', async () => {
+    vi.useFakeTimers();
+    try {
+      const { params, wait, receipt } = prepared();
+      wait.mockReturnValue(new Promise(() => {}));
+      const result = expect(deployWithCalldata(params)).rejects.toThrow(/confirmation/i);
+      await vi.advanceTimersByTimeAsync(120_000);
+      await result;
+      expect(params.onSubmitted).toHaveBeenCalledWith(receipt.transactionHash);
+      expect(params.wallet.sendTransaction).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('returns a mined revert for the original hash so recovery can distinguish failure from timeout', async () => {
+    const { params, wait, receipt } = prepared();
+    wait.mockRejectedValue({ receipt: { ...receipt, status: 0 } });
+    expect((await deployWithCalldata(params)).receipt.status).toBe(0);
+  });
+
+  it('updates the saved hash if the same transaction was confirmed at a higher fee', async () => {
+    const { params, wait, receipt } = prepared();
+    const accelerated = { ...receipt, transactionHash: ethers.utils.id('speed up') };
+    wait.mockRejectedValue({ code: 'TRANSACTION_REPLACED', reason: 'repriced', cancelled: false, receipt: accelerated });
+    expect((await deployWithCalldata(params)).receipt).toBe(accelerated);
+    expect(params.onSubmitted.mock.calls).toEqual([[receipt.transactionHash], [accelerated.transactionHash]]);
   });
   it('rejects retired named-role preparation rather than guessing membership power', () => {
     expect(() => buildDeployCalldata({ memberTypeNames: ['Member'], POname: 'Together',

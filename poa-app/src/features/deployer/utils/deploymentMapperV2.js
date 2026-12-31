@@ -4,17 +4,21 @@ import { mapCoreDeploymentParams, toCoreDeployConfig } from '@/lib/deployment/co
 import { validateOrgDeployConfig } from '@poa-box/core/tx/org';
 import { validateParticipationTokenText } from '@poa-box/core/deployment/policy';
 import { OrgDeployerBoundaryError } from './orgDeployerBoundary';
-import { validatePaymasterConfig } from '@/features/deployer/validation/schemas';
+import { roleNameError, validatePaymasterConfig } from '@/features/deployer/validation/schemas';
+import { launchElectorateErrors } from '@/features/deployer/utils/launchElectorate';
+import { validateRewardLimits } from '@/features/deployer/utils/rewardLimits';
+import { validateStartingWork } from '@/features/deployer/utils/startingWork';
 
 /**
  * Report legacy wizard concepts that the authority-native deployer cannot preserve.
  * Nothing here invents groups or manager powers from a Hats parent relationship.
  */
-export function validateAccessV2Representability(state, deployerAddress) {
+export function validateAccessV2Representability(state, deployerAddress, options) {
   const errors = [];
   const roles = state?.roles || [];
   const retired = legacyDraftIssues(state || {});
   if (retired.length) errors.push(`${LEGACY_DRAFT_MESSAGE} ${retired.join('; ')}`);
+  errors.push(...validateStartingWork(state));
 
   if (errors.length === 0) {
     try {
@@ -23,6 +27,7 @@ export function validateAccessV2Representability(state, deployerAddress) {
       validateParticipationTokenText({
         ...config.token, name: config.token.name || `${config.orgName} Token`, policy: 'setter-compatible',
       });
+      errors.push(...launchElectorateErrors(config, state, deployerAddress, options));
     } catch (error) {
       // Presentation adapters keep useful wizard wording while core decides validity.
       const message = error.message.replace('roles must contain 1–16 authority roles', 'Access v2 supports at most 16 roles and requires at least one role.')
@@ -33,10 +38,11 @@ export function validateAccessV2Representability(state, deployerAddress) {
   }
 
   // Product requirements remain in the wizard: readable identity, distinct role
-  // names, at least one opted-in voting role, and the existing budget-duration UI.
+  // names, and the existing budget-duration UI.
   if (!state?.organization?.description) errors.push('Organization description is required');
-  if (new Set(roles.map(role => role.name?.toLowerCase())).size !== roles.length) errors.push('Role names must be unique');
-  if (roles.length && !roles.some(role => role.canVote)) errors.push('At least one role must be able to participate in voting.');
+  errors.push(...validateRewardLimits(state));
+  const nameErrors = roles.map((role, i) => roleNameError(role.name, roles, i));
+  errors.push(...new Set(nameErrors.filter(Boolean)));
   if (state?.paymaster?.enabled) {
     const budgetPolicy = validatePaymasterConfig(state.paymaster, roles.length);
     if (!budgetPolicy.isValid) errors.push(...Object.values(budgetPolicy.errors).flat());
@@ -51,7 +57,7 @@ export function validateAccessV2Representability(state, deployerAddress) {
  * No legacy deployment serializer participates in the active authority path.
  */
 export function mapStateToAccessV2DeploymentParams(state, deployerAddress, options = {}) {
-  const compatibility = validateAccessV2Representability(state, deployerAddress);
+  const compatibility = validateAccessV2Representability(state, deployerAddress, { membersResolved: true });
   if (!compatibility.isValid) {
     throw new OrgDeployerBoundaryError(
       `This configuration cannot be deployed with Access v2 without changing its meaning:\n• ${compatibility.errors.join('\n• ')}`
@@ -65,7 +71,9 @@ export function mapStateToAccessV2DeploymentParams(state, deployerAddress, optio
   }
 }
 
-export default {
+const deploymentMapperV2 = {
   validateAccessV2Representability,
   mapStateToAccessV2DeploymentParams,
 };
+
+export default deploymentMapperV2;

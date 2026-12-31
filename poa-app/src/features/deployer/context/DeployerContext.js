@@ -1,7 +1,7 @@
 /**
  * DeployerContext - React Context provider for the DAO deployment wizard
  *
- * Provides state management and actions for the 5-step deployment process.
+ * Provides state management and actions for the 6-step deployment process.
  * Uses useReducer for complex state transitions.
  */
 
@@ -22,6 +22,7 @@ import {
 } from './deployerReducer';
 import { getTemplateById, getTemplateDefaults, TEMPLATE_LIST } from '../templates';
 import { DEFAULT_DEPLOY_CHAIN_ID } from '../../../config/networks';
+import { stepStatus } from '@/features/deployer/validation/stepStatus';
 
 // Create the context
 const DeployerContext = createContext(null);
@@ -193,6 +194,7 @@ export function DeployerProvider({ children }) {
       dispatch({ type: ACTION_TYPES.UPDATE_PAYMASTER, payload: updates }),
 
     // Chain selection
+    suggestChain: (payload) => dispatch({ type: ACTION_TYPES.SET_SELECTED_CHAIN_ID, payload, suggested: true }),
     setSelectedChainId: (chainId) =>
       dispatch({ type: ACTION_TYPES.SET_SELECTED_CHAIN_ID, payload: chainId }),
 
@@ -232,11 +234,7 @@ export function DeployerProvider({ children }) {
     isShowingGrowthPath: () => state.templateJourney.showGrowthPath,
     isShowingPitfalls: () => state.templateJourney.showPitfalls,
 
-    // Get current step name (respects mode)
-    getCurrentStepName: () => {
-      const names = state.ui.mode === UI_MODES.ADVANCED ? ADVANCED_STEP_NAMES : STEP_NAMES;
-      return names[state.currentStep];
-    },
+    getCurrentStepName: () => STEP_NAMES[state.currentStep],
 
     // Philosophy
     getPhilosophyType: () => {
@@ -344,74 +342,11 @@ export function DeployerProvider({ children }) {
       return total === 100;
     },
 
-    // Get validation state for current step
-    isCurrentStepValid: () => {
-      // This will be enhanced with Zod validation
-      const step = state.currentStep;
-
-      switch (step) {
-        case STEPS.ORGANIZATION:
-          return !!(state.organization.name && state.organization.description);
-
-        case STEPS.ROLES:
-          return state.roles.length > 0 &&
-            state.roles.every(r => r.name) &&
-            !selectors.hasCycles();
-
-        case STEPS.PERMISSIONS:
-          return true; // Permissions are always valid (can be empty)
-
-        case STEPS.VOTING:
-          return selectors.isVotingClassesValid();
-
-        case STEPS.SETTINGS:
-          return true; // Settings are always valid (all optional)
-
-        case STEPS.REVIEW:
-          return true;
-
-        default:
-          return true;
-      }
-    },
-
-    // Check if can proceed to next step
+    isCurrentStepValid: () => stepStatus(state, state.currentStep).isValid,
     canProceed: () => selectors.isCurrentStepValid(),
-
-    // Check if deployer is ready to deploy
-    isReadyToDeploy: () => {
-      return state.organization.name &&
-        state.organization.description &&
-        state.roles.length > 0 &&
-        !selectors.hasCycles() &&
-        selectors.isVotingClassesValid();
-    },
-
-    // Get validation status for a specific step (for step indicator)
-    getStepValidationStatus: (stepIndex) => {
-      switch (stepIndex) {
-        case STEPS.TEMPLATE:
-          return { isValid: !!state.ui.selectedTemplate };
-        case STEPS.IDENTITY:
-          return { isValid: !!(state.organization.name && state.organization.description) };
-        case STEPS.TEAM:
-          return {
-            isValid: state.roles.length > 0 &&
-                     state.roles.every(r => r.name?.trim() && r.hierarchy?.adminRoleIndex == null)
-          };
-        case STEPS.GOVERNANCE:
-          return {
-            isValid: state.voting.classes.reduce((sum, cls) => sum + (cls.slicePct || 0), 0) === 100
-          };
-        case STEPS.SETTINGS:
-          return { isValid: true }; // Settings are always valid (all optional)
-        case STEPS.LAUNCH:
-        case STEPS.REVIEW:
-          return { isValid: true }; // Review step is always "valid" - it just displays status
-        default:
-          return { isValid: true };
-      }
-    },
+    getStepValidationStatus: step => stepStatus(state, step),
+    isReadyToDeploy: () => [STEPS.IDENTITY, STEPS.TEAM, STEPS.GOVERNANCE, STEPS.SETTINGS]
+      .every(step => stepStatus(state, step).isValid),
   }), [state]);
 
   // Create context value

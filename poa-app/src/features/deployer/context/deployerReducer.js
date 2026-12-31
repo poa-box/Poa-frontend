@@ -1,28 +1,16 @@
-/**
- * Deployer Reducer - Manages the complete state for the DAO deployment wizard
- *
- * This reducer handles all state transitions for the deployment process.
- * Supports both Simple mode (5 steps + template) and Advanced mode (6 steps).
- *
- * Simple Mode Flow:
- * Template → Identity → Team → Governance → Settings → Launch
- *
- * Advanced Mode Flow:
- * Organization → Roles → Permissions → Voting → Settings → Review
- */
-
+// Setup follows the same steps for every template and level of detail.
 import { v4 as uuidv4 } from 'uuid';
 import { DEFAULT_DEPLOY_CHAIN_ID, NETWORKS, DEFAULT_DEPLOY_NETWORK, getNetworkByChainId } from '../../../config/networks';
 
 import { sliderToVotingConfig } from '@/features/deployer/utils/philosophyMapper';
 const getSliderToVotingConfig = () => sliderToVotingConfig;
 
-// Step constants - New flow
+// Step constants
 export const STEPS = {
-  TEMPLATE: 0,        // Template selection (Simple mode)
+  TEMPLATE: 0,        // Template selection
   IDENTITY: 1,        // Organization details (replaces ORGANIZATION)
-  TEAM: 2,            // Roles (simplified in Simple mode)
-  GOVERNANCE: 3,      // Philosophy + Powers (replaces Permissions + Voting)
+  TEAM: 2,            // Roles and permissions
+  GOVERNANCE: 3,      // Voting rules
   SETTINGS: 4,        // Optional features & services (gas, education, etc.)
   LAUNCH: 5,          // Review & Deploy
 
@@ -34,24 +22,8 @@ export const STEPS = {
   REVIEW: 5,
 };
 
-export const STEP_NAMES = [
-  'Choose Template',
-  'Identity',
-  'Team',
-  'Governance',
-  'Settings',
-  'Launch',
-];
-
-// Advanced mode step names (for backwards compatibility)
-export const ADVANCED_STEP_NAMES = [
-  'Template',
-  'Organization Details',
-  'Roles & Hierarchy',
-  'Permissions & Voting',
-  'Settings & Features',
-  'Review & Deploy',
-];
+export const STEP_NAMES = ['Template', 'Details', 'Roles', 'Voting', 'Tools', 'Review'];
+export const ADVANCED_STEP_NAMES = STEP_NAMES;
 
 // UI Modes
 export const UI_MODES = {
@@ -173,6 +145,7 @@ export const createDefaultBootstrapTask = (projectIndex = 0) => ({
 export const initialState = {
   // Current step in the wizard (starts at template selection)
   currentStep: STEPS.TEMPLATE,
+  returnToReview: false,
 
   // UI State - Controls simple vs advanced mode
   ui: {
@@ -268,7 +241,7 @@ export const initialState = {
     enabled: true,
     operatorRoleIndex: null,       // null = type(uint256).max (skip), or role index
     autoWhitelistContracts: true,  // Default true - most users want this
-    fundingAmountEth: NETWORKS[DEFAULT_DEPLOY_NETWORK].defaultFunding,  // Native currency to deposit as msg.value
+    fundingAmountEth: '0',  // Native currency to deposit as msg.value
     maxFeePerGas: '',              // gwei string, '' = 0 = no cap
     maxPriorityFeePerGas: '',      // gwei string
     maxCallGas: '',                // gas units string
@@ -421,96 +394,6 @@ export const ACTION_TYPES = {
 };
 
 /**
- * Helper: Update permissions when a role is removed
- * Adjusts indices to account for the removed role
- */
-function adjustPermissionsAfterRoleRemoval(permissions, removedIndex) {
-  const adjusted = {};
-
-  for (const key of PERMISSION_KEYS) {
-    adjusted[key] = permissions[key]
-      .filter(idx => idx !== removedIndex) // Remove the deleted role
-      .map(idx => idx > removedIndex ? idx - 1 : idx); // Adjust indices
-  }
-
-  return adjusted;
-}
-
-/**
- * Helper: Update role hierarchy references when a role is removed
- */
-function adjustRolesAfterRoleRemoval(roles, removedIndex) {
-  return roles.map(role => {
-    const adminIdx = role.hierarchy?.adminRoleIndex;
-
-    // If this role pointed to the removed role, point to null (top-level)
-    if (adminIdx === removedIndex) {
-      return {
-        ...role,
-        hierarchy: { ...role.hierarchy, adminRoleIndex: null },
-      };
-    }
-
-    // Adjust index if it was after the removed role
-    if (adminIdx !== null && adminIdx > removedIndex) {
-      return {
-        ...role,
-        hierarchy: { ...role.hierarchy, adminRoleIndex: adminIdx - 1 },
-      };
-    }
-
-    // Also adjust voucherRoleIndex if needed
-    const voucherIdx = role.vouching.voucherRoleIndex;
-    if (voucherIdx === removedIndex) {
-      return {
-        ...role,
-        vouching: { ...role.vouching, voucherRoleIndex: 0 },
-      };
-    }
-    if (voucherIdx > removedIndex) {
-      return {
-        ...role,
-        vouching: { ...role.vouching, voucherRoleIndex: voucherIdx - 1 },
-      };
-    }
-
-    return role;
-  });
-}
-
-/**
- * Helper: re-index a { [roleIndex]: value } map after the role at `removedIndex`
- * is deleted — drops the removed role's entry and decrements higher indices.
- * Mirrors adjustPermissionsAfterRoleRemoval for map-shaped state (taskManagerPerms).
- */
-function adjustIndexedMapAfterRoleRemoval(map, removedIndex) {
-  const adjusted = {};
-  for (const [k, value] of Object.entries(map || {})) {
-    const idx = Number(k);
-    if (idx === removedIndex) continue;
-    adjusted[idx > removedIndex ? idx - 1 : idx] = value;
-  }
-  return adjusted;
-}
-
-/**
- * Helper: re-index a bootstrap project's role-index hat arrays after a role is
- * removed — drops the removed role and decrements higher indices.
- */
-function adjustBootstrapProjectsAfterRoleRemoval(projects, removedIndex) {
-  const fix = (arr) => (arr || [])
-    .filter((idx) => idx !== removedIndex)
-    .map((idx) => (idx > removedIndex ? idx - 1 : idx));
-  return (projects || []).map((p) => ({
-    ...p,
-    createHats: fix(p.createHats),
-    claimHats: fix(p.claimHats),
-    reviewHats: fix(p.reviewHats),
-    assignHats: fix(p.assignHats),
-  }));
-}
-
-/**
  * Helper: build an old→new index permutation for REORDER_ROLES by matching role
  * `id`s. Returns Map(oldIndex => newIndex). Roles absent from newRoles are omitted.
  */
@@ -525,10 +408,10 @@ function buildReorderPermutation(oldRoles, newRoles) {
 
 /**
  * Helper: remap every role-index-keyed slice of state through `mapFn`
- * (oldIndex => newIndex, or null/undefined to drop). Used by REORDER_ROLES so a
- * reorder doesn't silently desync permissions, hierarchy, vouching, paymaster,
+ * (oldIndex => newIndex, or null/undefined to drop). Used when removing or reordering roles so a
+ * change doesn't silently desync permissions, hierarchy, vouching, paymaster,
  * metadata-admin, power bundles, taskManagerPerms, or bootstrap project hats from
- * the new role order. (REORDER_ROLES previously remapped nothing.)
+ * the new role order.
  */
 function remapRoleIndexedState(state, newRoles, mapFn) {
   const keep = (i) => i !== null && i !== undefined;
@@ -581,6 +464,10 @@ function remapRoleIndexedState(state, newRoles, mapFn) {
   return {
     roles,
     permissions,
+    groups: (state.groups || []).map(group => ({
+      ...group,
+      memberRoleIndices: group.memberRoleIndices.map(index => mapFn(Number(index))).filter(keep),
+    })),
     philosophy: { ...state.philosophy, powerBundles },
     metadataAdminRoleIndex: remapSingle(state.metadataAdminRoleIndex),
     paymaster: { ...state.paymaster, operatorRoleIndex: remapSingle(state.paymaster.operatorRoleIndex) },
@@ -595,22 +482,28 @@ function remapRoleIndexedState(state, newRoles, mapFn) {
 export function deployerReducer(state, action) {
   switch (action.type) {
     // Navigation
-    case ACTION_TYPES.SET_STEP:
-      return { ...state, currentStep: action.payload };
+    case ACTION_TYPES.SET_STEP: {
+      const currentStep = action.payload;
+      if (currentStep === state.currentStep) return state;
+      return {
+        ...state,
+        currentStep,
+        returnToReview: currentStep > STEPS.TEMPLATE && currentStep < STEPS.LAUNCH
+          && (state.currentStep === STEPS.LAUNCH || state.returnToReview === true),
+      };
+    }
 
     case ACTION_TYPES.NEXT_STEP:
+    case ACTION_TYPES.PREV_STEP: {
+      const direction = action.type === ACTION_TYPES.NEXT_STEP ? 1 : -1;
       return {
         ...state,
-        currentStep: Math.min(state.currentStep + 1, STEPS.LAUNCH),
+        currentStep: state.returnToReview ? STEPS.LAUNCH
+          : Math.max(STEPS.TEMPLATE, Math.min(state.currentStep + direction, STEPS.LAUNCH)),
+        returnToReview: false,
       };
+    }
 
-    case ACTION_TYPES.PREV_STEP:
-      return {
-        ...state,
-        currentStep: Math.max(state.currentStep - 1, STEPS.TEMPLATE),
-      };
-
-    // UI Mode & Templates
     case ACTION_TYPES.SET_UI_MODE:
       return {
         ...state,
@@ -644,6 +537,9 @@ export function deployerReducer(state, action) {
         roles,
         permissions,
         voting,
+        groups: action.payload.groups ?? [],
+        paymaster: { ...state.paymaster, operatorRoleIndex: null },
+        returnToReview: false,
         features: { ...initialState.features, ...features },
         metadataAdminRoleIndex: metadataAdminRoleIndex ?? null,
         // Reset deploy-time config not (yet) carried by templates so a previously
@@ -654,6 +550,7 @@ export function deployerReducer(state, action) {
         philosophy: {
           ...state.philosophy,
           slider: sliderValue,
+          powerBundles: initialState.philosophy.powerBundles,
         },
         ui: {
           ...state.ui,
@@ -746,10 +643,10 @@ export function deployerReducer(state, action) {
         voting: voting
           ? {
               ...voting,
-              // The philosophy slider only sets the democracy/contribution split;
-              // sliderToVotingConfig hardcodes the voter minimums to 0. Preserve
-              // whatever the user entered — since OrgDeployer v17 these ship at
-              // genesis, so overwriting them here would silently discard real config.
+              // Simple mode only adjusts voting weights. Keep the thresholds
+              // and voter minimums from the template, recommendation or edits.
+              hybridQuorum: state.voting.hybridQuorum,
+              ddQuorum: state.voting.ddQuorum,
               hybridVoterQuorum: state.voting.hybridVoterQuorum,
               ddVoterQuorum: state.voting.ddVoterQuorum,
             }
@@ -1018,56 +915,9 @@ export function deployerReducer(state, action) {
         return state;
       }
 
-      const newRoles = state.roles.filter((_, idx) => idx !== removeIndex);
-      const adjustedRoles = adjustRolesAfterRoleRemoval(newRoles, removeIndex);
-      const adjustedPermissions = adjustPermissionsAfterRoleRemoval(state.permissions, removeIndex);
-
-      // Adjust paymaster operator role index
-      let adjustedPaymasterOperatorRole = state.paymaster.operatorRoleIndex;
-      if (adjustedPaymasterOperatorRole !== null) {
-        if (adjustedPaymasterOperatorRole === removeIndex) {
-          adjustedPaymasterOperatorRole = null;
-        } else if (adjustedPaymasterOperatorRole > removeIndex) {
-          adjustedPaymasterOperatorRole = adjustedPaymasterOperatorRole - 1;
-        }
-      }
-
-      // Adjust metadata admin role index
-      let adjustedMetadataAdminRole = state.metadataAdminRoleIndex;
-      if (adjustedMetadataAdminRole !== null) {
-        if (adjustedMetadataAdminRole === removeIndex) {
-          adjustedMetadataAdminRole = null;
-        } else if (adjustedMetadataAdminRole > removeIndex) {
-          adjustedMetadataAdminRole = adjustedMetadataAdminRole - 1;
-        }
-      }
-
-      // Adjust org-wide TaskManager permission grants + bootstrap project hats
-      // (both keyed by role index) so they don't silently shift to the wrong role.
-      const adjustedTaskManagerPerms = adjustIndexedMapAfterRoleRemoval(
-        state.taskManagerPerms,
-        removeIndex,
-      );
-      const adjustedBootstrapProjects = adjustBootstrapProjectsAfterRoleRemoval(
-        state.bootstrap?.projects,
-        removeIndex,
-      );
-
-      return {
-        ...state,
-        roles: adjustedRoles,
-        permissions: adjustedPermissions,
-        metadataAdminRoleIndex: adjustedMetadataAdminRole,
-        taskManagerPerms: adjustedTaskManagerPerms,
-        bootstrap: {
-          ...state.bootstrap,
-          projects: adjustedBootstrapProjects,
-        },
-        paymaster: {
-          ...state.paymaster,
-          operatorRoleIndex: adjustedPaymasterOperatorRole,
-        },
-      };
+      const roles = state.roles.filter((_, index) => index !== removeIndex);
+      const remap = index => index === removeIndex ? null : index > removeIndex ? index - 1 : index;
+      return { ...state, ...remapRoleIndexedState(state, roles, remap) };
     }
 
     case ACTION_TYPES.REORDER_ROLES: {
@@ -1458,6 +1308,7 @@ export function deployerReducer(state, action) {
     case ACTION_TYPES.UPDATE_PAYMASTER:
       return {
         ...state,
+        customFees: true,
         paymaster: { ...state.paymaster, ...action.payload },
       };
 
@@ -1465,14 +1316,16 @@ export function deployerReducer(state, action) {
     case ACTION_TYPES.SET_SELECTED_CHAIN_ID: {
       const newChainId = action.payload;
       const networkConfig = getNetworkByChainId(newChainId);
-      const newFunding = networkConfig?.defaultFunding || '0.05';
+      if (state.selectedChainId === newChainId || !networkConfig) return state;
       const newBudgetCap = networkConfig?.defaultBudgetCap || '0.05';
       return {
         ...state,
         selectedChainId: newChainId,
+        networkChosen: !action.suggested,
         paymaster: {
           ...state.paymaster,
-          fundingAmountEth: newFunding,
+          // A deposit in one currency is never consent to spend another.
+          fundingAmountEth: '0',
           budgetCapEth: newBudgetCap,
         },
       };

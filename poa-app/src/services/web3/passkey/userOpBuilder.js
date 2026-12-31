@@ -35,7 +35,7 @@ async function standardFees(bundlerClient, automatic, requireEstimate = false) {
   }
   const { maxFeePerGas, maxPriorityFeePerGas } = quote ?? {};
   if ((automatic || requireEstimate) && (
-    typeof maxFeePerGas !== 'bigint' || maxFeePerGas <= 0n || (automatic && maxFeePerGas > AUTOMATIC_MAX_FEE)
+    typeof maxFeePerGas !== 'bigint' || maxFeePerGas <= 0n || maxFeePerGas >= 2n ** 128n || (automatic && maxFeePerGas > AUTOMATIC_MAX_FEE)
     || typeof maxPriorityFeePerGas !== 'bigint' || maxPriorityFeePerGas < 0n
     || maxPriorityFeePerGas > maxFeePerGas
   )) {
@@ -138,7 +138,16 @@ export async function buildUserOp(params) {
   const { paymasterAddress, paymasterData, gasOverrides } = params;
   const userOp = await baseOperation(params);
   if (paymasterAddress) Object.assign(userOp, sponsorshipFields(paymasterAddress, paymasterData));
-  await estimateGas(userOp, params.bundlerClient, gasOverrides);
+  try {
+    await estimateGas(userOp, params.bundlerClient, gasOverrides);
+  } catch (error) {
+    // A launch can independently simulate the exact call on Gnosis. This
+    // requires a verified network price and must never switch the payer.
+    if (!paymasterAddress && gasOverrides?.requireEstimate && gasOverrides.estimateSelfFunded) {
+      return gasOverrides.estimateSelfFunded(userOp, error);
+    }
+    throw error;
+  }
   return userOp;
 }
 
@@ -431,7 +440,7 @@ async function estimateGas(userOp, bundlerClient, gasOverrides = {}) {
       }
     }
 
-    if (gasOverrides.requireEstimate) throw new Error('Could not check the setup fee. Please try again later.');
+    if (gasOverrides.requireEstimate) throw new Error('Could not check the setup fee. Please try again later.', { cause: e });
     console.warn('Gas estimation failed, using generous defaults.');
   }
 }

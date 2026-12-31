@@ -1,3 +1,5 @@
+import { ACTION_TYPES, deployerReducer, initialState } from '@/features/deployer/context/deployerReducer';
+
 /**
  * Variation Matcher
  *
@@ -51,7 +53,6 @@ function calculateVariationMatch(variation, answers) {
   }
 
   let matchCount = 0;
-  let totalConditions = Object.keys(conditions).length;
 
   for (const [questionId, condition] of Object.entries(conditions)) {
     const answer = answers[questionId];
@@ -151,33 +152,18 @@ export function findAllMatchingVariations(template, answers) {
  * @param {string} variationKey - The key of the variation to apply
  * @returns {Object} The merged defaults with variation settings
  */
-export function applyVariationSettings(template, variationKey) {
+export function applyVariationSettings(template, variationKey, existingDraft) {
   const variation = template.variations?.[variationKey];
+  if (!variation) return existingDraft || template.defaults;
 
-  if (!variation) {
-    return template.defaults;
-  }
-
-  // Deep merge variation settings into defaults
-  return {
-    ...template.defaults,
-    voting: {
-      ...template.defaults.voting,
-      ...(variation.settings?.democracyWeight !== undefined && {
-        democracyWeight: variation.settings.democracyWeight,
-      }),
-      ...(variation.settings?.participationWeight !== undefined && {
-        participationWeight: variation.settings.participationWeight,
-      }),
-    },
-    // Apply quorum to voting classes if present
-    ...(variation.settings?.quorum !== undefined && {
-      votingClasses: template.defaults.votingClasses?.map((vc) => ({
-        ...vc,
-        quorum: variation.settings.quorum,
-      })),
-    }),
-  };
+  const base = existingDraft || deployerReducer(initialState, {
+    type: ACTION_TYPES.APPLY_TEMPLATE,
+    payload: template.defaults,
+  });
+  return deployerReducer(base, {
+    type: ACTION_TYPES.APPLY_VARIATION,
+    payload: { variation, template },
+  });
 }
 
 /**
