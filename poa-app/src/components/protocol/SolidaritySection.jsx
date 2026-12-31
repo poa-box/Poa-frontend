@@ -1,158 +1,83 @@
 import React, { useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { useDisclosure } from '@chakra-ui/react';
 import { displayRawUnits } from '@/lib/graphql/protocolData';
-import { Box, Container, Heading, Text, SimpleGrid, HStack, Badge, Table, Thead, Tbody, Tr, Th, Td, Link, Button, useDisclosure } from '@chakra-ui/react';
-import { ExternalLinkIcon } from '@chakra-ui/icons';
-import { motion } from 'framer-motion';
 import { useAuth } from '@/context/authState';
+import { amount, count, NetworkTable, Records } from '@/components/protocol/Records';
+import styles from '@/components/protocol/Protocol.module.css';
+
 const DonateModal = dynamic(() => import('@/components/protocol/ProtocolDonateModal'), { ssr: false });
 
-const MotionBox = motion.create(Box);
+const measures = [
+  ['Status', ({ solidarity }) => {
+    if (solidarity?.distributionPaused == null) return 'Unavailable';
+    return solidarity.distributionPaused ? 'Paused' : 'Active';
+  }],
+  ['Balance', chain => amount(chain.solidarity?.balance, chain)],
+  ['Fees collected', chain => amount(chain.solidarity?.totalFeesCollected, chain)],
+  ['Fee rate', ({ solidarity }) => solidarity?.feePercentageBps == null ? 'Unavailable' : `${solidarity.feePercentageBps / 100}%`],
+  ['Grace period', ({ grace }) => grace?.initialGraceDays == null ? '—' : `${count(grace.initialGraceDays)} days`],
+  ['Maximum during grace period', chain => amount(chain.grace?.maxSpendDuringGrace, chain)],
+];
 
-const StatCard = ({ label, value, subtext, color = 'warmGray.800' }) => (
-  <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="lg" p={4}>
-    <Text fontSize="xs" color="warmGray.600" mb={1}>{label}</Text>
-    <Text fontSize="xl" fontWeight="bold" color={color}>{value}</Text>
-    {subtext && <Text fontSize="xs" color="warmGray.600" mt={1}>{subtext}</Text>}
-  </Box>
-);
-
-const ChainSolidarityCard = ({ chain }) => {
-  const solidarity = chain.solidarity;
-  const grace = chain.grace;
-  const events = chain.solidarityEvents || [];
+function Donation({ chain }) {
   const { isOpen, onOpen, onClose } = useDisclosure();
-  const [donationOpened, setDonationOpened] = useState(false);
-  const openDonation = () => { setDonationOpened(true); onOpen(); };
+  const [opened, setOpened] = useState(false);
+  return (
+    <>
+      <button type="button" className="pa-action" onClick={() => { setOpened(true); onOpen(); }}>
+        Donate on {chain.name}
+      </button>
+      {opened && <DonateModal isOpen={isOpen} onClose={onClose} chain={chain} />}
+    </>
+  );
+}
+
+function RecentActivity({ chain }) {
+  const unavailable = chain.historyCoverage?.solidarity?.status === 'unavailable';
+  const rows = (chain.solidarityEvents || []).slice(0, 10).map(event => [
+    event.eventAt ? new Date(Number(event.eventAt) * 1000).toLocaleDateString() : '—',
+    event.eventType === 'FeeCollected' ? 'Fee collected' : event.eventType,
+    amount(displayRawUnits(event.amount), chain),
+    event.transactionHash && (
+      <a href={`${chain.blockExplorer}/tx/${event.transactionHash}`} target="_blank" rel="noopener noreferrer"
+        aria-label={`View ${chain.name} fund activity ending in ${event.transactionHash.slice(-6)}`}>View ↗</a>
+    ),
+  ]);
+  const title = `${chain.name} · recent activity`;
+  return (
+    <details>
+      <summary>{title}</summary>
+      {unavailable && <p role="status">Recent activity is unavailable.</p>}
+      {rows.length > 0 && <Records title={title} columns={['Date', 'Type', 'Amount', 'Record']} rows={rows} />}
+      {!unavailable && !rows.length && <p>No recent activity.</p>}
+    </details>
+  );
+}
+
+export default function SolidaritySection({ chains }) {
   const { isAuthenticated, isPasskeyUser } = useAuth();
+  const networks = Object.values(chains);
+  const days = networks[0]?.grace?.initialGraceDays;
+  const commonPeriod = days != null && BigInt(days) > 0n && networks.every(chain => chain.grace?.initialGraceDays === days);
 
   return (
-    <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="xl" p={5}>
-      <HStack mb={4} justify="space-between">
-        <HStack>
-          <Heading fontSize="md" fontWeight="700" color="warmGray.800">{chain.name}</Heading>
-          <Badge
-            bg={solidarity?.distributionPaused === false ? 'green.50' : 'warmGray.100'}
-            color={solidarity?.distributionPaused === false ? 'green.700' : 'warmGray.600'}
-            fontSize="2xs"
-          >
-            {solidarity?.distributionPaused === true ? 'Paused' : solidarity?.distributionPaused === false ? 'Active' : 'Unavailable'}
-          </Badge>
-        </HStack>
+    <section className={styles.fund}>
+      <div>
+        <h2>The solidarity fund</h2>
+        <p>A small fee from sponsored actions helps new organizations cover costs {commonPeriod ? `during their first ${count(days)} days` : 'during their grace period'}. Each network manages its own balance.</p>
+        <Link className={styles.guide} href="/docs/gas-sponsor">How sponsorship works</Link>
         {isAuthenticated && !isPasskeyUser && (
-          <Button size="xs" colorScheme="green" variant="outline" onClick={openDonation}>
-            Donate
-          </Button>
+          <div className={styles.donations}>
+            {networks.map(chain => <Donation key={chain.chainId} chain={chain} />)}
+          </div>
         )}
-      </HStack>
-      {donationOpened && <DonateModal isOpen={isOpen} onClose={onClose} chain={chain} />}
-
-      <SimpleGrid columns={{ base: 2, md: 3 }} spacing={3} mb={4}>
-        <StatCard
-          label="Fund Balance"
-          value={solidarity?.balance != null ? `${solidarity.balance} ${chain.nativeCurrency}` : '—'}
-          color="green.600"
-        />
-        <StatCard
-          label="Total Fees Collected"
-          value={solidarity?.totalFeesCollected != null ? `${solidarity.totalFeesCollected} ${chain.nativeCurrency}` : '—'}
-          subtext="Cumulative from all orgs"
-          color="amethyst.600"
-        />
-        <StatCard
-          label="Total Orgs"
-          value={chain.orgStats?.totalOrgs ?? '...'}
-          subtext="Deployed organizations"
-        />
-        <StatCard
-          label="Fee Rate"
-          value={solidarity?.feePercentageBps != null ? `${(solidarity.feePercentageBps / 100).toFixed(1)}%` : '—'}
-          subtext="Collected on gas"
-        />
-        <StatCard
-          label="Grace Period"
-          value={grace?.initialGraceDays != null ? `${grace.initialGraceDays} days` : '—'}
-          subtext={grace?.maxSpendDuringGrace != null ? `Max ${grace.maxSpendDuringGrace} ${chain.nativeCurrency}` : ''}
-        />
-      </SimpleGrid>
-
-      {chain.historyCoverage?.solidarity?.status === 'unavailable' && <Text fontSize="xs" color="warmGray.600">Recent activity is unavailable.</Text>}
-      {events.length > 0 && (
-        <Box>
-          <Text fontSize="xs" fontWeight="600" color="warmGray.600" mb={2} textTransform="uppercase">
-            Recent Activity
-          </Text>
-          <Box overflowX="auto" maxH="200px" overflowY="auto">
-            <Table size="sm" variant="simple">
-              <Thead>
-                <Tr>
-                  <Th color="warmGray.600" fontSize="2xs">Type</Th>
-                  <Th color="warmGray.600" fontSize="2xs" isNumeric>Amount</Th>
-                  <Th color="warmGray.600" fontSize="2xs">Date</Th>
-                </Tr>
-              </Thead>
-              <Tbody>
-                {events.slice(0, 10).map(e => (
-                  <Tr key={e.id}>
-                    <Td>
-                      <Badge
-                        fontSize="2xs"
-                        bg={e.eventType === 'Donation' ? 'green.50' : e.eventType === 'FeeCollected' ? 'amethyst.50' : 'warmGray.50'}
-                        color={e.eventType === 'Donation' ? 'green.700' : e.eventType === 'FeeCollected' ? 'amethyst.600' : 'warmGray.600'}
-                      >
-                        {e.eventType}
-                      </Badge>
-                    </Td>
-                    <Td isNumeric fontSize="xs" fontFamily="mono">
-                      {displayRawUnits(e.amount) ?? '—'}
-                    </Td>
-                    <Td fontSize="xs" color="warmGray.600">
-                      <HStack spacing={1}>
-                        <Text>{new Date(parseInt(e.eventAt) * 1000).toLocaleDateString()}</Text>
-                        {e.transactionHash && (
-                          <Link
-                            href={`${chain.blockExplorer}/tx/${e.transactionHash}`}
-                            aria-label={`View ${chain.name} fund activity ending in ${e.transactionHash.slice(-6)}`}
-                            isExternal
-                          >
-                            <ExternalLinkIcon boxSize={3} color="warmGray.600" />
-                          </Link>
-                        )}
-                      </HStack>
-                    </Td>
-                  </Tr>
-                ))}
-              </Tbody>
-            </Table>
-          </Box>
-        </Box>
-      )}
-    </Box>
+      </div>
+      <div>
+        <NetworkTable title="The solidarity fund" chains={chains} measures={measures} />
+        {networks.map(chain => <RecentActivity key={chain.chainId} chain={chain} />)}
+      </div>
+    </section>
   );
-};
-
-const SolidaritySection = ({ chains }) => (
-  <Box as="section" py={{ base: 12, md: 16 }} bg="warmGray.50">
-    <Container maxW="6xl">
-      <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-        <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
-          Solidarity Fund
-        </Text>
-        <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={2}>
-          Shared Gas Sponsorship
-        </Heading>
-        <Text fontSize="sm" color="warmGray.600" mb={6}>
-          The solidarity fund subsidizes gas costs for new organizations during their grace period. Funded by a small fee on all sponsored transactions.
-        </Text>
-
-        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6}>
-          {Object.values(chains).map(chain => (
-            <ChainSolidarityCard key={chain.chainId} chain={chain} />
-          ))}
-        </SimpleGrid>
-      </MotionBox>
-    </Container>
-  </Box>
-);
-
-export default SolidaritySection;
+}

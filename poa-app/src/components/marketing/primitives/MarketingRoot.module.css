@@ -1,0 +1,89 @@
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/bricolagegrotesque.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Caveat;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/caveat.woff2') format('woff2');
+}
+
+.root {
+  --paper: #fffdf4;
+  --ink: #171721;
+  --steel: #414253;
+  --hair: #a6a39b;
+  --lilac: #d8d2ff;
+  --sky: #b7dff9;
+  --sun: #ffdf76;
+  --navy: #172047;
+  --plum: #271d38;
+  --leaf: #153e35;
+  --rust: #ac3016;
+  --display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --sans: 'Public Sans', system-ui, sans-serif;
+  --hand: Caveat, 'Segoe Print', cursive;
+  --mono: 'IBM Plex Mono', monospace;
+  --archivo: var(--display);
+  container-type: inline-size;
+  min-height: 100vh;
+  color: var(--ink);
+  background: var(--paper);
+  font: 400 1rem/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+
+.root:global(.pa-landing) { --masthead: var(--sun); --masthead-ink: var(--navy); }
+.root:global(.pa-about) { --masthead: var(--lilac); }
+
+.root :global(.pa-shell) {
+  width: 90%;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+.root :where(h1, h2, h3, p) { text-wrap: pretty; }
+.root :where(button, a, input, summary, select) { touch-action: manipulation; }
+.root :where(button, a, input, summary, select):focus-visible {
+  outline: 3px solid #4536bb;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px white;
+}
+
+.root :global(.pa-skip) {
+  position: absolute;
+  inset: .5rem auto auto .5rem;
+  z-index: 10;
+  transform: translateY(-180%);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+  padding: .8rem 1rem;
+  border: 2px solid;
+}
+
+.root :global(.pa-skip):focus { transform: none; }
+
+.root :global(.pa-action), .root :global(.pa-text-link) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45em;
+  min-height: 44px;
+  font: 710 clamp(16px, 1.37cqw, 23px)/1.2 var(--display);
+  letter-spacing: -.024em;
+}
+.root :global(.pa-action) {
+  color: var(--paper);
+  background: var(--masthead-ink, var(--ink));
+  border-radius: 10px;
+  padding: .83em 1.2em;
+}
+.root :global(.pa-action):hover { background: #35336b; }
+.root :global(.pa-text-link) { text-decoration: underline; text-underline-offset: .22em; }
+.root :global(.pa-text-link):hover { text-decoration-thickness: 2px; }

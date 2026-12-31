@@ -1,0 +1,204 @@
+.opening { min-height: 100vh; background: white; }
+.hero, .school { overflow: clip; }
+.hero { background: var(--sun); color: var(--navy); }
+.morning {
+  display: grid;
+  grid-template-columns: 48% 47%;
+  align-items: center;
+  gap: 5%;
+  padding: 3.55cqw 1.1cqw 5.8cqw;
+}
+.invitation h1 {
+  font: 795 min(7.4cqw, 120px)/.94 var(--display);
+  letter-spacing: -.05em;
+}
+.invitation h1 em {
+  position: relative;
+  color: var(--rust);
+  display: inline-block;
+  font: 700 1.35em/.78 var(--hand);
+  transform: rotate(-5deg);
+}
+.invitation h1 svg { width: 100%; left: 0; bottom: -.185em; position: absolute; transform: rotate(4deg); }
+.invitation p {
+  font: 485 clamp(17px, 1.48cqw, 24px)/1.44 var(--sans);
+  letter-spacing: -.01em;
+  max-width: 40ch;
+  margin-top: .85em;
+}
+.invitation .belief {
+  font: 700 clamp(22px, 2.05cqw, 34px)/1.19 var(--display);
+  letter-spacing: -.024em;
+  margin-top: 1.8em;
+  max-width: 28ch;
+}
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 2cqw;
+  margin-top: 1.5cqw;
+}
+.ctas a:first-child { font-size: clamp(16px, 1.49cqw, 23px); }
+.stand {
+  position: relative;
+  margin: 6.25cqw 1cqw 0 1.2cqw;
+  --edge: clamp(1.5px, .17cqw, 3px);
+}
+.annotation {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  left: 1%;
+  bottom: 109%;
+  transform: rotate(-6deg);
+  font: 700 clamp(21px, 2.25cqw, 39px)/1 var(--hand);
+  letter-spacing: -.03em;
+}
+.annotation svg { position: absolute; top: 102%; width: 1.3em; left: .82em; }
+.hardhat { position: absolute; right: -1%; bottom: 94%; width: 27%; height: auto; transform: rotate(-6deg); }
+.ticket {
+  position: relative;
+  transform: rotate(2deg);
+  background: #fff9e5;
+  padding: 1.7cqw 2.65cqw .6cqw;
+  border: var(--edge) solid;
+  box-shadow: .43cqw .43cqw var(--navy);
+}
+.ticket::after {
+  content: '';
+  position: absolute;
+  width: 100%;
+  height: .65cqw;
+  bottom: -.54cqw;
+  left: 0;
+  background: linear-gradient(135deg, #fff9e5 50%, transparent 51%), linear-gradient(225deg, #fff9e5 50%, transparent 51%);
+  background-size: 1cqw 100%;
+}
+.stub, .receipt dl > div, .next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.stub {
+  font: 500 clamp(13px, 1.3cqw, 23px)/1.3 var(--mono);
+  border-bottom: var(--edge) solid;
+  padding-bottom: .68em;
+}
+.task { padding-block: 1.3cqw; position: relative; }
+.task svg { position: absolute; right: 0; top: 25%; width: 34%; transform: rotate(-15deg); }
+.task span {
+  display: block;
+  width: fit-content;
+  color: var(--rust);
+  font: 700 clamp(22px, 2.2cqw, 38px)/1 var(--hand);
+  transform: rotate(-4deg);
+}
+.task h2 { font: 770 clamp(32px, 3.65cqw, 57px)/1.01 var(--display); letter-spacing: -.043em; margin-top: .18em; }
+.receipt { font: 500 clamp(16px, 1.42cqw, 23px)/1.3 var(--sans); }
+.receipt dl > div { padding-block: .61em; border-top: 1px dashed; }
+.receipt dd { font-weight: 700; text-align: right; }
+.receipt p { font-size: .9em; line-height: 1.42; min-height: 4.26em; margin: .1em 0 .42em; }
+.next {
+  font: 700 clamp(16px, 1.55cqw, 25px)/1.3 var(--display);
+  background: var(--navy);
+  color: #fff9e5;
+  width: 100%;
+  border-radius: 6px;
+  padding: .78em 1em;
+  min-height: 46px;
+}
+.next:hover { background: #303c7c; }
+.after { font: 600 clamp(14px, 1.1cqw, 20px)/1.4 var(--sans); text-align: center; margin-top: .25em; }
+.after :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.after :is(button, a):hover { text-decoration-thickness: 2px; }
+.decision { background: var(--leaf); color: #fffce8; padding: 5cqw 5%; }
+.vote {
+  display: grid;
+  grid-template-columns: minmax(0, 40fr) minmax(0, 52fr);
+  gap: 7cqw;
+  align-items: center;
+  max-width: 1440px;
+  margin: auto;
+}
+.school, .closing { background: var(--lilac); }
+.campus {
+  display: grid;
+  grid-template-columns: minmax(0, 45fr) minmax(0, 47fr);
+  gap: 6%;
+  align-items: center;
+  padding: 5.5cqw .9cqw 5.7cqw;
+}
+.campus > div:first-child > h2, .closing h2 {
+  font: 775 clamp(44px, 5.8cqw, 98px)/.99 var(--display);
+  letter-spacing: -.046em;
+}
+.campus h2 em {
+  display: inline-block;
+  font: 700 1.25em/.95 var(--hand);
+  transform: rotate(-4deg);
+  color: #4029ae;
+}
+.campus > div:first-child > p, .record > p {
+  margin-top: 1.25em;
+  max-width: 33ch;
+  font: 465 clamp(17px, 1.55cqw, 25px)/1.47 var(--sans);
+  letter-spacing: -.013em;
+}
+.record { border-top: 1.5px solid; margin-top: 2.3cqw; padding-top: 1.5cqw; max-width: 91%; }
+.record h3 { font: 735 clamp(21px, 2cqw, 37px)/1.2 var(--display); letter-spacing: -.035em; }
+.campus > div:first-child .record > p { margin: .65em 0; font-size: clamp(16px, 1.34cqw, 21px); max-width: 42ch; }
+.closing > div { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-block: clamp(40px, 6cqw, 96px); }
+.closing h2 { max-width: 16ch; font-size: clamp(40px, 4.9cqw, 82px); }
+
+@container (max-width: 1020px) {
+  .morning { grid-template-columns: 43% 53%; gap: 4%; padding: 6cqw .5cqw 7cqw; }
+  .invitation h1 { font-size: 7.17cqw; }
+  .invitation p { font-size: 16px; }
+  .invitation .belief { font-size: clamp(19px, 2.1cqw, 23px); }
+  .ctas { gap: 14px; margin-top: 2.2cqw; }
+  .ctas a:first-child { padding-inline: 12px; }
+  .ctas a, .ctas a:first-child { font-size: 15.5px; }
+  .stand { margin: 7cqw 0 0; }
+  .vote { gap: 4cqw; }
+  .campus { padding: 8cqw 0; gap: 4%; grid-template-columns: 42fr 51fr; }
+  .campus > div:first-child > h2 { font-size: 5.15cqw; }
+  .campus > div:first-child > p, .record > p { font-size: 16px; }
+  .record { max-width: none; }
+}
+@container (max-width: 760px) {
+  .morning, .campus { max-width: 540px; padding: 5cqw 0 11cqw; grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .invitation h1 { font-size: min(12cqw, 69px); line-height: 1; }
+  .invitation h1 br:nth-of-type(2) { display: none; }
+  .invitation h1 em { font-size: 1.17em; margin-left: -.09em; }
+  .invitation p { font-size: clamp(16px, 4.05cqw, 19px); margin-top: .75em; }
+  .invitation .belief { font-size: clamp(20px, 5.35cqw, 28px); margin-top: 1.1em; max-width: none; }
+  .ctas { margin-top: 17px; gap: 4cqw; }
+  .stand { margin: clamp(98px, 29cqw, 160px) 2% 0; }
+  .annotation { font-size: clamp(18px, 5.6cqw, 29px); left: 0; }
+  .annotation svg { top: 111%; width: 1.24em; }
+  .hardhat { width: 35%; }
+  .ticket { padding: 4cqw 5cqw 2cqw; }
+  .task { padding-block: 4cqw; }
+  .task span { font-size: 23px; }
+  .task h2 { font-size: clamp(27px, 8.3cqw, 42px); }
+  .receipt { font-size: clamp(14px, 4.1cqw, 18px); }
+  .receipt p { font-size: max(14px, .9em); }
+  .decision { padding-block: 34px; }
+  .vote { grid-template-columns: minmax(0, 1fr); gap: 31px; max-width: 540px; }
+  .campus { padding-block: 11cqw; gap: 21px; }
+  .campus > div:first-child > h2 { font-size: clamp(40px, 10.5cqw, 59px); }
+  .record { margin-top: 22px; padding-top: 20px; }
+  .closing > div { align-items: flex-start; flex-direction: column; }
+}
+@container (max-width: 370px) {
+  .ctas a, .ctas a:first-child { font-size: 14px; }
+  .stub { font-size: 12px; }
+}

@@ -24,8 +24,8 @@ export default function DocsRedirect({ target, title }) {
       <Head>
         <meta httpEquiv="refresh" content={`0;url=${target}`} />
       </Head>
-      <MarketingRoot>
-        <main className="pa-container" style={{ paddingTop: '80px', paddingBottom: '80px' }}>
+      <MarketingRoot className="pa-docs">
+        <main className="pa-shell" style={{ paddingTop: '80px', paddingBottom: '80px' }}>
           <h1>This guide has moved</h1>
           <p><NextLink href={target}>Continue to {title}</NextLink></p>
         </main>

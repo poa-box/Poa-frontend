@@ -1,0 +1,215 @@
+.copy ul,
+.copy ol {
+  margin: 0 0 1.4rem;
+  padding-left: 1.4rem;
+}
+.copy li {
+  margin-bottom: 0.5rem;
+  line-height: 1.66;
+}
+.copy li::marker {
+  color: #4536bb;
+}
+.copy li p {
+  margin-bottom: 0.5rem;
+}
+
+.copy a {
+  color: #39218a;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2.5px;
+  transition: color 0.15s ease;
+}
+.copy a:hover {
+  color: #4536bb;
+  text-decoration-thickness: 2px;
+}
+
+.copy blockquote {
+  margin: 1.8rem 0;
+  padding: 4px 0 4px 22px;
+  border-left: 3px solid #4536bb;
+  background: none;
+  border-radius: 0;
+  font-style: normal;
+  color: var(--steel);
+}
+.copy blockquote p {
+  color: var(--steel);
+  margin-bottom: 0.75rem;
+}
+.copy blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.copy code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  padding: 0.15em 0.4em;
+  background: #efead9;
+  border: 1px solid var(--hair);
+  border-radius: 2px;
+  color: #39218a;
+}
+.copy pre {
+  margin: 1.6rem 0;
+  padding: 18px 20px;
+  border-radius: 2px;
+  overflow-x: auto;
+  background: var(--ink);
+  border: 1px solid var(--steel);
+}
+.copy pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.9em;
+  line-height: 1.6;
+  color: var(--paper);
+}
+
+.copy hr {
+  margin: 2.4rem 0;
+  border: 0;
+  height: 1px;
+  background: var(--hair);
+}
+
+.copy img {
+  max-width: 100%;
+  height: auto;
+  margin: 2rem auto;
+  display: block;
+  border: 1px solid var(--hair);
+  border-radius: 2px;
+  box-shadow: none;
+}
+
+.copy :global(.pa-figure) {
+  width: 100%;
+  min-width: 0;
+  margin: 2.6rem 0;
+}
+.copy :global(.pa-figure) img {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.copy :global(.pa-figure-editorial) {
+  max-width: 560px;
+  margin: 2.8rem auto;
+}
+.copy :global(.pa-figure-screenshot) img {
+  border: 1px solid var(--hair);
+  border-radius: 2px;
+}
+.copy :global(.pa-figure-link) {
+  display: block;
+  text-decoration: none;
+}
+.copy :global(.pa-figure-link):focus-visible {
+  outline: 2px solid #39218a;
+  outline-offset: 5px;
+}
+.copy :global(.pa-figure-hint) {
+  display: block;
+  margin-top: 8px;
+  text-align: right;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--steel);
+}
+.copy :global(.pa-figure-link):hover :global(.pa-figure-hint) {
+  color: #39218a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.copy :global(.pa-figure) figcaption {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--steel);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .copy :global(.pa-figure) {
+    margin: 2rem auto;
+  }
+}
+
+.copy :global(.pa-table-scroll) {
+  max-width: 100%;
+  margin: 1.8rem 0;
+  overflow-x: auto;
+}
+.copy :global(.pa-table-scroll):focus-visible {
+  outline: 2px solid #39218a;
+  outline-offset: 4px;
+}
+.copy :global(.pa-table-wide) table { min-width: 600px; }
+.copy :global(.pa-table-wrap) { margin: 1.8rem 0; }
+.copy :global(.pa-table-wrap) :global(.pa-table-scroll) { margin: 0; }
+.copy :global(.pa-table-hint) {
+  display: none;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--steel);
+}
+@media (max-width: 640px) {
+  .copy :global(.pa-table-hint) { display: block; }
+}
+.copy table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  border: 1px solid var(--hair);
+  border-radius: 0;
+  font-size: 15px;
+}
+.copy th,
+.copy td {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--hair);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.copy th {
+  background: #efead9;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--steel);
+}
+
+.copy:global(.article-content) {
+  font: 400 clamp(17px, 1.48cqw, 21px)/1.68 var(--sans);
+  letter-spacing: -.008em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.copy:global(.article-content) p,
+.copy:global(.article-content) > p:first-of-type {
+  font: inherit;
+  margin: 0 0 1.15em;
+  color: inherit;
+}
+.copy :is(h1, h2, h3, h4, h5, h6) {
+  font: 780 1.4em/1.1 var(--display);
+  letter-spacing: -.04em;
+  margin: 1.6em 0 .55em;
+  scroll-margin-top: 20px;
+}
+.copy h2 { font-size: clamp(29px, 3cqw, 48px); }
+.copy > :first-child { margin-top: 0; }
+.copy iframe, .copy video, .copy embed { max-width: 100%; }
+.copy :global(.katex-display) { overflow-x: auto; overflow-y: hidden; }

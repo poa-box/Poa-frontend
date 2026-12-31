@@ -1,4 +1,3 @@
-import Head from 'next/head';
 import { getPostData, getAllPostIds, getRelatedPosts, getPostNavigation } from '@/util/posts';
 import { getDocsArticleSchema, getDocsRedirect, getDocsEntries } from '@/lib/docs.mjs';
 import DocsRedirect from '@/components/marketing/docs/DocsRedirect';
@@ -25,15 +24,7 @@ export default function DocsPost({ postData, navigationData, relatedPosts, redir
         jsonLd={getDocsArticleSchema(postData)}
       />
 
-      {/* Preload the two marketing display/body faces the first paint needs; the
-          mono arrives with the same priority for the article code + labels. */}
-      <Head>
-        <link rel="preload" href="/fonts/archivo-vf.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/fonts/public-sans-vf.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/fonts/plex-mono-500-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-      </Head>
-
-      <MarketingRoot>
+      <MarketingRoot className="pa-docs">
         <a href="#docs-article-main" className="pa-skip">
           Skip to content
         </a>
@@ -49,28 +40,6 @@ export default function DocsPost({ postData, navigationData, relatedPosts, redir
         </main>
 
         <MarketingFooter />
-
-        <style jsx>{`
-          .pa-skip {
-            position: absolute;
-            left: -9999px;
-            top: 0;
-            z-index: 100;
-            background: var(--paper);
-            color: var(--ink);
-            font-family: var(--mono);
-            font-size: 0.875rem;
-            padding: 12px 16px;
-            border: 2px solid var(--signal);
-            text-decoration: none;
-          }
-          .pa-skip:focus {
-            left: 8px;
-            top: 8px;
-            outline: none;
-            box-shadow: none;
-          }
-        `}</style>
       </MarketingRoot>
     </>
   );

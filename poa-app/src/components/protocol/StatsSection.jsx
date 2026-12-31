@@ -1,71 +1,23 @@
 import React from 'react';
-import { Box, Container, Heading, Text, SimpleGrid, VStack, HStack, Badge } from '@chakra-ui/react';
-import { motion } from 'framer-motion';
+import Link from 'next/link';
+import { count, NetworkTable } from '@/components/protocol/Records';
 
-const MotionBox = motion.create(Box);
+const measures = [
+  ['Organizations created', chain => count(chain.orgStats?.totalOrgs)],
+  ['Accounts', chain => count(chain.accountStats?.totalAccounts)],
+  ['Contracts', chain => count(chain.orgStats?.totalContracts)],
+  ['Beacon types', chain => count(chain.infrastructure?.beaconCount)],
+  ['Currency', chain => chain.nativeCurrency],
+  ['Network ID', chain => chain.chainId],
+];
 
-const ChainStatCard = ({ chain }) => {
-  const orgs = chain.orgStats?.totalOrgs ?? '—';
-  const contracts = chain.orgStats?.totalContracts ?? '—';
-  const accounts = chain.accountStats?.totalAccounts ?? '—';
-  const beacons = chain.infrastructure?.beaconCount ?? '—';
-
+export default function StatsSection({ chains, aggregated }) {
   return (
-    <Box
-      bg="white"
-      border="1px solid"
-      borderColor="warmGray.100"
-      borderRadius="xl"
-      p={6}
-      _hover={{ boxShadow: '0 4px 20px rgba(144,85,232,0.08)', borderColor: 'amethyst.200' }}
-      transition="all 0.2s"
-    >
-      <HStack mb={4}>
-        <Heading fontSize="lg" fontWeight="700" color="warmGray.800">{chain.name}</Heading>
-        <Badge bg="amethyst.50" color="amethyst.600" fontSize="2xs">{chain.nativeCurrency}</Badge>
-      </HStack>
-
-      <SimpleGrid columns={2} spacing={4}>
-        <VStack align="flex-start" spacing={0}>
-          <Text fontSize="2xl" fontWeight="bold" color="warmGray.800">{orgs}</Text>
-          <Text fontSize="xs" color="warmGray.600">Organizations</Text>
-        </VStack>
-        <VStack align="flex-start" spacing={0}>
-          <Text fontSize="2xl" fontWeight="bold" color="warmGray.800">{accounts}</Text>
-          <Text fontSize="xs" color="warmGray.600">Accounts</Text>
-        </VStack>
-        <VStack align="flex-start" spacing={0}>
-          <Text fontSize="2xl" fontWeight="bold" color="warmGray.800">{contracts}</Text>
-          <Text fontSize="xs" color="warmGray.600">Contracts</Text>
-        </VStack>
-        <VStack align="flex-start" spacing={0}>
-          <Text fontSize="2xl" fontWeight="bold" color="warmGray.800">{beacons}</Text>
-          <Text fontSize="xs" color="warmGray.600">Beacon Types</Text>
-        </VStack>
-      </SimpleGrid>
-    </Box>
+    <details>
+      <summary>Activity by network</summary>
+      <p>Each network reports its own records. Beacon types can overlap across networks, so Poa shows the highest count ({count(aggregated.totalBeacons)}) instead of adding them together.</p>
+      <NetworkTable title="Activity by network" chains={chains} measures={measures} />
+      <p><Link href="/docs/what-is-poa">Introduction to Poa</Link></p>
+    </details>
   );
-};
-
-const StatsSection = ({ chains }) => (
-  <Box as="section" py={{ base: 12, md: 16 }} bg="warmGray.50">
-    <Container maxW="6xl">
-      <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-        <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
-          Network Stats
-        </Text>
-        <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={6}>
-          Per-Chain Overview
-        </Heading>
-
-        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6}>
-          {Object.values(chains).map(chain => (
-            <ChainStatCard key={chain.chainId} chain={chain} />
-          ))}
-        </SimpleGrid>
-      </MotionBox>
-    </Container>
-  </Box>
-);
-
-export default StatsSection;
+}

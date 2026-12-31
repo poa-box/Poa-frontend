@@ -6,17 +6,20 @@ import { useRouter } from "next/router";
 import { useAccount } from "@/context/WalletContext";
 import { useConnectModal } from "@/context/WalletContext";
 import {
-  Box, Button, Container, Flex, Heading, HStack, Icon, IconButton, Image,
-  Input, InputGroup, InputLeftElement, InputRightElement, LinkBox, LinkOverlay,
-  Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader,
-  ModalOverlay, SimpleGrid, Skeleton, Text, VisuallyHidden, useDisclosure,
+  Button, Flex, Image, Modal, ModalBody, ModalCloseButton, ModalContent,
+  ModalFooter, ModalHeader, ModalOverlay, Skeleton, Text, useDisclosure,
 } from "@chakra-ui/react";
-import { FiArrowRight, FiArrowUpRight, FiMap, FiSearch, FiUsers, FiX } from "react-icons/fi";
-import Navbar from "@/components/landing/Navbar";
+import { FiArrowRight, FiMap, FiSearch, FiX } from "react-icons/fi";
+import { MarketingRoot } from "@/components/marketing/primitives";
+import MarketingNav from "@/components/marketing/chrome/MarketingNav";
+import MarketingFooter from "@/components/marketing/chrome/MarketingFooter";
+import useLandingInflows from "@/hooks/useLandingInflows";
+import styles from "@/components/explore/ExplorePage.module.css";
 import SignInModal from "@/components/passkey/SignInModal";
 import { getVisitUrlForOrg } from "@/config/hostDefaultOrg";
 import { useAuth } from '@/context/authState';
 import { useIPFScontext } from "@/context/ipfsContext";
+import { classifyIpfsImageSource } from "@/hooks/useIpfsImage";
 import { useProfileHubContext } from "@/context/profileHubContext";
 import { useTour } from "@/features/tour";
 import { useGlobalAccount } from "@/hooks/useGlobalAccount";
@@ -37,7 +40,9 @@ function OrgAvatar({ org }) {
   const { safeFetchFromIpfs, safeFetchImageFromIpfs } = useIPFScontext();
   const [imageUrl, setImageUrl] = useState(null);
   const [imageError, setImageError] = useState(false);
-  const { id: name, logoHash, logoCid } = org;
+  const { id: name, logoCid } = org;
+  // Only fall back to the metadata file if the directory has no metadata.
+  const logoHash = org.aboutInfo == null ? org.logoHash : null;
   const colorIndex = Array.from(name).reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0);
   const [background, color] = AVATAR_COLORS[colorIndex % AVATAR_COLORS.length];
 
@@ -49,8 +54,9 @@ function OrgAvatar({ org }) {
     async function loadLogo() {
       try {
         const cid = logoCid || (logoHash && (await safeFetchFromIpfs(logoHash))?.logo);
-        if (cancelled || !cid) return;
-        const url = await safeFetchImageFromIpfs(cid);
+        const source = classifyIpfsImageSource(cid);
+        if (cancelled || source.kind !== 'ipfs') return;
+        const url = await safeFetchImageFromIpfs(source.value);
         if (!cancelled && url) setImageUrl(url);
       } catch {
         // The initial remains visible when an organization's logo is unavailable.
@@ -63,118 +69,75 @@ function OrgAvatar({ org }) {
 
   return (
     <Flex
-      w="48px" h="48px" flexShrink={0} borderRadius="12px" overflow="hidden"
+      className={styles.avatar} flexShrink={0} borderRadius={imageUrl && !imageError ? "9px" : "full"} overflow="hidden"
       align="center" justify="center" bg={imageUrl && !imageError ? "white" : background}
       color={color} aria-hidden="true"
     >
       {imageUrl && !imageError ? (
         <Image src={imageUrl} alt="" w="100%" h="100%" objectFit="contain" onError={() => setImageError(true)} />
       ) : (
-        <Text fontSize="22px" fontWeight="600" textTransform="uppercase">{name.charAt(0)}</Text>
+        <Text fontSize="22px" fontWeight="600" textTransform="uppercase">{Array.from(name.trim())[0]}</Text>
       )}
     </Flex>
   );
 }
 
-function MemberCount({ count }) {
-  const members = count == null ? null : Number(count);
+function countLabel(value, label) {
+  if (!(Number.isSafeInteger(value) && value >= 0) && !(typeof value === 'string' && /^\d+$/.test(value))) return null;
+  const count = BigInt(value);
+  return `${count.toLocaleString('en-US')} ${label}${count === 1n ? '' : 's'}`;
+}
+
+function Figures({ org }) {
+  const { taskCounts, totalMembers } = org;
   return (
-    <HStack spacing={1.5} color="warmGray.600">
-      <Icon as={FiUsers} boxSize="14px" aria-hidden="true" />
-      <Text fontSize="13px">{members == null ? 'Members unavailable' : `${members.toLocaleString('en-US')} ${members === 1 ? 'member' : 'members'}`}</Text>
-    </HStack>
+    <div className={styles.figures}>
+      <div>{countLabel(totalMembers, 'member') || 'Members —'}</div>
+      <div aria-busy={taskCounts === undefined}>
+        {taskCounts === undefined ? 'Loading tasks…' : countLabel(taskCounts?.open, 'open task') || 'Open tasks unavailable'}
+        {taskCounts != null && <small>{countLabel(taskCounts.total, 'total task') || 'Total tasks unavailable'}</small>}
+      </div>
+    </div>
   );
 }
 
-function TaskCounts({ counts }) {
+function OrgRow({ org, onAbout }) {
   return (
-    <Flex gap={5} mb={4} aria-label="Task counts" aria-busy={counts === undefined}>
-      {[['open', 'Open tasks'], ['total', 'Total tasks']].map(([key, label]) => (
-        <Box key={key}>
-          <Skeleton isLoaded={counts !== undefined} minW="42px" borderRadius="4px" mb={1}>
-            <Text
-              fontSize="22px" lineHeight="1.2" fontWeight="600" letterSpacing="-0.03em"
-              color={key === 'open' && counts?.open > 0 ? 'coral.700' : 'warmGray.900'}
-            >
-              {counts == null ? (
-                <>
-                  <Box as="span" aria-hidden="true">—</Box>
-                  <VisuallyHidden>{counts === undefined ? 'Loading' : 'Unavailable'}</VisuallyHidden>
-                </>
-              ) : counts[key].toLocaleString('en-US')}
-            </Text>
-          </Skeleton>
-          <Text fontSize="12px" color="warmGray.600">{label}</Text>
-        </Box>
-      ))}
-    </Flex>
+    <article className={styles.row}>
+      <OrgAvatar org={org} />
+      <div className={styles.copy}>
+        <h2>
+          <button type="button" aria-label={`About ${org.id}`} aria-haspopup="dialog" onClick={() => onAbout(org)}>
+            {org.id}
+          </button>
+        </h2>
+        {typeof org.aboutInfo?.description === 'string' && org.aboutInfo.description && <p>{org.aboutInfo.description}</p>}
+      </div>
+      <Figures org={org} />
+      <Link prefetch={false} className={styles.visit} href={getVisitUrlForOrg(org.id)} aria-label={`Visit ${org.id}`}>
+        <FiArrowRight size={23} aria-hidden="true" />
+      </Link>
+    </article>
   );
 }
 
-function OrgCard({ org, onAbout }) {
+function PublicFigures() {
+  const [requested, setRequested] = useState(false);
+  const inflows = useLandingInflows(requested);
   return (
-    <LinkBox
-      as="article" p={6} bg="white" border="1px solid" borderColor="warmGray.200"
-      borderRadius="16px" display="flex" flexDirection="column" minW={0} role="group"
-      transition="border-color 160ms ease, box-shadow 160ms ease"
-      _hover={{ borderColor: "warmGray.300", boxShadow: "0 5px 18px rgba(31, 29, 26, 0.04)" }}
-      _focusWithin={{ borderColor: "coral.500", boxShadow: "0 0 0 2px #F0654320" }}
-    >
-      <Flex align="center" justify="space-between" mb={5}>
-        <OrgAvatar org={org} />
-        <Flex
-          w="32px" h="32px" align="center" justify="center" borderRadius="full"
-          color="warmGray.500" _groupHover={{ color: "warmGray.900", bg: "warmGray.100" }}
-          transition="background 160ms ease, color 160ms ease" aria-hidden="true"
-        >
-          <Icon as={FiArrowUpRight} boxSize={5} />
-        </Flex>
-      </Flex>
-      <Heading as="h2" fontSize="21px" fontWeight="600" letterSpacing="-0.025em" lineHeight="1.3" mb={2}>
-        <LinkOverlay as={Link} href={getVisitUrlForOrg(org.id)} overflowWrap="anywhere">
-          {org.id}
-        </LinkOverlay>
-      </Heading>
-      <Text fontSize="14px" lineHeight="1.6" color="warmGray.600" noOfLines={2} minH="45px" mb={5}>
-        {org.aboutInfo?.description}
-      </Text>
-      <Box mt="auto">
-        <TaskCounts counts={org.taskCounts} />
-      </Box>
-      <Flex pt={3} borderTop="1px solid" borderColor="warmGray.100" align="center" justify="space-between" gap={2}>
-        <MemberCount count={org.totalMembers} />
-        <Button
-          size="sm" variant="ghost" color="warmGray.600" fontSize="13px" minH="36px" px={2}
-          mr={-2} position="relative" zIndex={1} aria-label={`About ${org.id}`} onClick={() => onAbout(org)}
-          _hover={{ bg: "warmGray.100", color: "warmGray.900" }}
-        >
-          About
-        </Button>
-      </Flex>
-    </LinkBox>
-  );
-}
-
-function OrgSkeleton() {
-  return (
-    <Box p={6} bg="white" border="1px solid" borderColor="warmGray.200" borderRadius="16px" aria-hidden="true">
-      <Skeleton w="48px" h="48px" borderRadius="12px" mb={5} />
-      <Skeleton h="25px" w="65%" mb={3} />
-      <Skeleton h="13px" mb={2} />
-      <Skeleton h="13px" w="80%" mb={7} />
-      <HStack spacing={5} mb={4}>
-        {[0, 1].map(index => (
-          <Box key={index}>
-            <Skeleton h="26px" w="42px" mb={1} />
-            <Skeleton h="18px" w="60px" />
-          </Box>
-        ))}
-      </HStack>
-      <Flex borderTop="1px solid" borderColor="warmGray.100" pt={5} justify="space-between">
-        <Skeleton h="14px" w="85px" />
-        <Skeleton h="14px" w="35px" />
-      </Flex>
-    </Box>
+    <details className={styles.notes} onToggle={event => {
+      if (event.currentTarget.open) setRequested(true);
+    }}>
+      <summary>About the public figures</summary>
+      <p>Member counts reflect current membership. Total tasks include open, assigned, submitted and completed work.</p>
+      <p role="status">
+        Total inflows across Poa · {inflows.isLoading ? 'Loading…' : inflows.formattedUsd || 'Unavailable'}
+        {inflows.status === 'unavailable' && <span> · We couldn’t verify every deposit. Try again later.</span>}
+      </p>
+      {inflows.status === 'unavailable' && <button type="button" onClick={inflows.retry}>Retry inflows</button>}
+      <p>Inflows include recorded deposits for organization funds, task payments and fee sponsorship. We estimate their value in US dollars at current exchange rates.</p>
+      <Link prefetch={false} href="/protocol/">About protocol activity</Link>
+    </details>
   );
 }
 
@@ -188,7 +151,7 @@ export default function ExplorePage() {
   const { startTour } = useTour();
   const [searchTerm, setSearchTerm] = useState("");
   const searchRef = useRef(null);
-  const [selectedOrg, setSelectedOrg] = useState(null);
+  const [selection, setSelection] = useState(null);
   const [mounted, setMounted] = useState(false);
   const { isOpen, onOpen, onClose } = useDisclosure();
   // Indexed refresh runs after the dialog closes, so its owner stays mounted.
@@ -210,8 +173,11 @@ export default function ExplorePage() {
 
   const query = searchTerm.trim().toLowerCase();
   const organizations = perpetualOrganizations.filter((org) => !isHiddenOrg(org.id));
+  const selectedOrg = selection && organizations.find(org =>
+    org.chainId === selection.chainId && (org.orgId || org.id) === (selection.orgId || selection.id)
+  );
   const filteredOrganizations = organizations.filter((org) =>
-    org.id.toLowerCase().includes(query) || org.aboutInfo?.description?.toLowerCase().includes(query)
+    org.id.toLowerCase().includes(query) || (typeof org.aboutInfo?.description === 'string' && org.aboutInfo.description.toLowerCase().includes(query))
   );
 
   const totalLabel = `${organizations.length} ${organizations.length === 1 ? "organization" : "organizations"}`;
@@ -220,7 +186,7 @@ export default function ExplorePage() {
     : `${filteredOrganizations.length} available`;
 
   const openAbout = (org) => {
-    setSelectedOrg(org);
+    setSelection(org);
     onOpen();
   };
 
@@ -232,114 +198,85 @@ export default function ExplorePage() {
   return (
     <>
 
-      <Box minH="100vh" bg="#FAF9F6" color="warmGray.900">
-        <Navbar
+      <MarketingRoot className="pa-explore">
+        <MarketingNav
           mounted={mounted} isAuthHydrated={isAuthHydrated} isPasskeyUser={isPasskeyUser} isConnected={isConnected}
           isAuthenticated={isAuthenticated} accountMenuItem={getAccountMenuItem()} onSignInOpen={onSignInOpen}
         />
         {signup.isOpen && <SignupModal executeWithNotification={executeWithNotification} isOpen onClose={signup.onClose} />}
-        <SignInModal isOpen={isSignInOpen} onClose={onSignInClose} />
+        <SignInModal variant="marketing" isOpen={isSignInOpen} onClose={onSignInClose} />
 
-        <Container as="main" maxW="1160px" px={{ base: 5, md: 8 }} pt={{ base: 24, md: 28 }} pb={{ base: 12, md: 20 }}>
-          <Box as="section" aria-labelledby="organizations-heading" aria-busy={isOrgsLoading}>
-            <Flex
-              direction={{ base: "column", md: "row" }} align={{ base: "stretch", md: "center" }}
-              justify="space-between" gap={4} mb={4}
-            >
-              <Heading
-                as="h1" id="organizations-heading" fontFamily="'Archivo', sans-serif"
-                fontSize={{ base: "2xl", md: "3xl", lg: "4xl" }} fontWeight="600"
-                lineHeight="1.2" letterSpacing="-0.03em"
-              >
-                Find your people.
-              </Heading>
-              <InputGroup w={{ base: "100%", md: "320px" }}>
-                <InputLeftElement h="44px" pointerEvents="none" color="warmGray.500">
-                  <Icon as={FiSearch} boxSize="17px" />
-                </InputLeftElement>
-                <Input
-                  ref={searchRef} type="search" aria-label="Search organizations" placeholder="Search organizations"
-                  value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}
-                  h="44px" fontSize={{ base: "16px", md: "14px" }} bg="white" borderColor="warmGray.200" borderRadius="10px" pr={10}
-                  _placeholder={{ color: "warmGray.600" }}
-                  _hover={{ borderColor: "warmGray.300" }}
-                  _focusVisible={{ borderColor: "coral.500", boxShadow: "0 0 0 1px #F06543" }}
-                  sx={{ "&::-webkit-search-cancel-button": { display: "none" } }}
-                />
-                {searchTerm && (
-                  <InputRightElement h="44px">
-                    <IconButton
-                      aria-label="Clear search" icon={<FiX />} size="sm" variant="ghost" color="warmGray.600"
-                      onClick={clearSearch}
-                    />
-                  </InputRightElement>
-                )}
-              </InputGroup>
-            </Flex>
-
-            <Text role="status" fontSize="sm" color="warmGray.700" mb={3}>
-              {isOrgsLoading ? "Loading…" : resultCount}
-            </Text>
-            {!isComplete && (!isOrgsLoading || organizations.length > 0) && (
-              <HStack mb={6} spacing={3} role="status">
-                <Text fontSize="14px" color="warmGray.600">
-                  Some organizations are unavailable{unavailableChains.length > 0 ? ` on ${unavailableChains.map(id => getNetworkByChainId(id)?.name || `network ${id}`).join(', ')}` : ''}. Known organizations remain available.
-                </Text>
-                <Button size="sm" variant="outline" onClick={refetch} isLoading={isOrgsLoading}>Try again</Button>
-              </HStack>
-            )}
-            {isOrgsLoading && filteredOrganizations.length === 0 ? (
-              <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
-                {Array.from({ length: 6 }, (_, index) => <OrgSkeleton key={index} />)}
-              </SimpleGrid>
-            ) : filteredOrganizations.length ? (
-              <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
-                {filteredOrganizations.map((org) => (
-                  <OrgCard key={`${org.chainId}:${org.orgId || org.id}`} org={org} onAbout={openAbout} />
-                ))}
-              </SimpleGrid>
-            ) : (
-              <Flex direction="column" align="center" textAlign="center" py={{ base: 14, md: 20 }} px={4}>
-                <Flex w="48px" h="48px" align="center" justify="center" bg="warmGray.100" borderRadius="full" mb={5} color="warmGray.600">
-                  <Icon as={FiSearch} boxSize={5} aria-hidden="true" />
+        <main id="main" className={`pa-shell ${styles.directory}`}>
+          <div className={styles.intro}>
+            <h1>Find a group.</h1>
+            <div className={styles.search}>
+              <FiSearch size={22} aria-hidden="true" />
+              <input
+                ref={searchRef} type="search" aria-label="Search organizations" placeholder="Search organizations"
+                value={searchTerm} onChange={event => setSearchTerm(event.target.value)}
+              />
+              {searchTerm && (
+                <button type="button" aria-label="Clear search" onClick={clearSearch}><FiX size={20} /></button>
+              )}
+            </div>
+          </div>
+          <p className={styles.way}>Explore the work and rules of an organization before you join.</p>
+          <div className={styles.summary}>
+            <span role="status">{isOrgsLoading ? "Loading…" : resultCount}</span>
+            <span>Current members and tasks</span>
+          </div>
+          {!isComplete && (!isOrgsLoading || organizations.length > 0) && (
+            <div className={styles.notice} role="status">
+              <p>Some organizations are unavailable{unavailableChains.length > 0 ? ` on ${unavailableChains.map(id => getNetworkByChainId(id)?.name || 'another network').join(', ')}` : ''}.</p>
+              <Button size="sm" variant="outline" onClick={refetch} isLoading={isOrgsLoading}>Try again</Button>
+            </div>
+          )}
+          <section aria-label="Organizations" aria-busy={isOrgsLoading}>
+            {isOrgsLoading && !filteredOrganizations.length ? (
+              [0, 1, 2].map(index => (
+                <Flex key={index} gap={6} py={8} align="center" aria-hidden="true">
+                  <Skeleton boxSize="44px" borderRadius="9px" />
+                  <Skeleton h="40px" w="55%" />
                 </Flex>
-                <Heading as="h2" fontSize="20px" fontWeight="600" mb={2}>
-                  {!isComplete ? "Organizations unavailable" : query ? "No matches yet" : "No organizations yet"}
-                </Heading>
-                <Text fontSize="14px" color="warmGray.600" mb={5}>
-                  {!isComplete ? "Try again to load the remaining organizations." : query ? "Try another name or keyword." : "Check back soon."}
-                </Text>
-                {query && <Button variant="outline" size="sm" onClick={clearSearch}>Clear search</Button>}
-              </Flex>
+              ))
+            ) : filteredOrganizations.length ? (
+              filteredOrganizations.map(org => (
+                <OrgRow key={`${org.chainId}:${org.orgId || org.id}`} org={org} onAbout={openAbout} />
+              ))
+            ) : (
+              <div className={styles.empty}>
+                <h2>{!isComplete ? "Organizations unavailable" : query ? "No matches yet" : "No organizations yet"}</h2>
+                <p>{!isComplete ? "Try again to load the remaining organizations." : query ? "Try another name or keyword." : "Check back soon."}</p>
+                {query && <button type="button" onClick={clearSearch}>Clear search</button>}
+              </div>
             )}
-          </Box>
-        </Container>
-      </Box>
+          </section>
+          <PublicFigures />
+        </main>
+        <MarketingFooter />
+      </MarketingRoot>
 
-      <Modal isOpen={isOpen} onClose={onClose} size={{ base: "full", md: "lg" }} isCentered scrollBehavior="inside">
+      <Modal isOpen={isOpen && !!selectedOrg} onClose={onClose} size={{ base: "full", md: "xl" }} isCentered scrollBehavior="inside">
         <ModalOverlay bg="blackAlpha.400" />
-        <ModalContent borderRadius={{ base: 0, md: "20px" }} mx={{ base: 0, md: 5 }}>
-          <ModalHeader pt={8} px={8} pb={4}>
+        <ModalContent bg="#fffdf4" color="#171721" fontFamily="'Public Sans', sans-serif" borderRadius={{ base: 0, md: "12px" }}>
+          <ModalHeader pt={7} pr={12}>
             {selectedOrg && <OrgAvatar org={selectedOrg} />}
-            <Text mt={5} fontSize="26px" fontWeight="600" letterSpacing="-0.03em" pr={4} overflowWrap="anywhere">
+            <Text mt={4} fontFamily="'Bricolage Grotesque', sans-serif" fontSize="36px" lineHeight="1.1" letterSpacing="-0.045em" overflowWrap="anywhere">
               {selectedOrg?.id}
             </Text>
           </ModalHeader>
           <ModalCloseButton top={4} right={4} />
-          <ModalBody px={8} pb={6}>
-            {selectedOrg?.aboutInfo?.description && (
-              <Text fontSize="15px" lineHeight="1.75" color="warmGray.600" mb={6} whiteSpace="pre-wrap" overflowWrap="anywhere">
-                {selectedOrg.aboutInfo.description}
-              </Text>
+          <ModalBody className={styles.detail}>
+            {typeof selectedOrg?.aboutInfo?.description === 'string' && selectedOrg.aboutInfo.description && (
+              <Text whiteSpace="pre-wrap" overflowWrap="anywhere">{selectedOrg.aboutInfo.description}</Text>
             )}
-            <TaskCounts counts={selectedOrg && organizations.find(org =>
-              org.orgId === selectedOrg.orgId && org.chainId === selectedOrg.chainId
-            )?.taskCounts} />
-            <MemberCount count={selectedOrg?.totalMembers} />
+            {selectedOrg && <Figures org={selectedOrg} />}
+            <p>Each group sets its own requirements. Visit the organization to check its current roles and joining instructions.</p>
+            <Link prefetch={false} href="/docs/join/">Read the joining guide</Link>
           </ModalBody>
-          <ModalFooter p={8} pt={3} gap={3} flexWrap="wrap">
+          <ModalFooter py={6} gap={3} flexWrap="wrap">
             <Button
-              variant="outline" borderColor="warmGray.200" leftIcon={<FiMap />} flex={1}
+              variant="outline" borderColor="#171721" leftIcon={<FiMap />} flex={1}
               onClick={() => {
                 if (!selectedOrg?.id) return;
                 onClose();
@@ -350,7 +287,7 @@ export default function ExplorePage() {
             </Button>
             {selectedOrg && (
               <Button
-                as={Link} href={getVisitUrlForOrg(selectedOrg.id)} flex={1} bg="warmGray.900" color="white"
+                as={Link} href={getVisitUrlForOrg(selectedOrg.id)} flex={1} bg="#171721" color="white"
                 rightIcon={<FiArrowRight />} _hover={{ bg: "warmGray.800" }}
               >
                 Visit

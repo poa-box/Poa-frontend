@@ -1,91 +1,21 @@
 import React from 'react';
-import { Box, Container, Heading, Text, SimpleGrid, HStack, Badge } from '@chakra-ui/react';
-import { motion } from 'framer-motion';
+import { amount, count, NetworkTable } from '@/components/protocol/Records';
 
-const MotionBox = motion.create(Box);
+const measures = [
+  ['Actions sponsored', chain => count(chain.gasUsage?.totalUserOps)],
+  ['Fees covered', chain => amount(chain.gasUsage?.totalGasSponsored, chain)],
+  ['Pool balance', chain => amount(chain.gasUsage?.currentBalance, chain)],
+  ['Deposited', chain => amount(chain.gasUsage?.totalDeposited, chain)],
+  ['Spent from deposits', chain => amount(chain.gasUsage?.totalSpent, chain)],
+  ['Groups with pools', chain => count(chain.gasUsage?.orgCount)],
+];
 
-const StatCard = ({ label, value, subtext, color = 'warmGray.800' }) => (
-  <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="lg" p={4}>
-    <Text fontSize="xs" color="warmGray.600" mb={1}>{label}</Text>
-    <Text fontSize="xl" fontWeight="bold" color={color}>{value}</Text>
-    {subtext && <Text fontSize="xs" color="warmGray.600" mt={1}>{subtext}</Text>}
-  </Box>
-);
-
-const ChainGasCard = ({ chain }) => {
-  const gas = chain.gasUsage;
-  if (!gas || (gas.totalUserOps === '0' || gas.totalUserOps === 0)) return null;
-
+export default function GasUsageSection({ chains }) {
   return (
-    <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="xl" p={5}>
-      <HStack mb={4}>
-        <Heading fontSize="md" fontWeight="700" color="warmGray.800">{chain.name}</Heading>
-        <Badge bg="amethyst.50" color="amethyst.600" fontSize="2xs">{chain.nativeCurrency}</Badge>
-      </HStack>
-
-      <SimpleGrid columns={{ base: 2, md: 3 }} spacing={3}>
-        <StatCard
-          label="Gas Sponsored"
-          value={`${gas.totalGasSponsored ?? '—'} ${chain.nativeCurrency}`}
-          color="amethyst.600"
-        />
-        <StatCard
-          label="Transactions Sponsored"
-          value={gas.totalUserOps != null ? BigInt(gas.totalUserOps).toLocaleString() : '—'}
-          subtext="Paymaster user operations"
-        />
-        <StatCard
-          label="Pool Balance"
-          value={`${gas.currentBalance ?? '—'} ${chain.nativeCurrency}`}
-          subtext="Indexed pool balances"
-        />
-        <StatCard
-          label="Total Deposited"
-          value={`${gas.totalDeposited ?? '—'} ${chain.nativeCurrency}`}
-          subtext="Lifetime gas pool deposits"
-        />
-        <StatCard
-          label="Spent from Deposits"
-          value={`${gas.totalSpent ?? '—'} ${chain.nativeCurrency}`}
-          subtext="Org-funded gas"
-        />
-        <StatCard
-          label="Orgs with Gas Pools"
-          value={gas.orgCount ?? '—'}
-          subtext="Registered paymasters"
-        />
-      </SimpleGrid>
-    </Box>
+    <details>
+      <summary>Fees covered for members</summary>
+      <p>Groups can deposit funds to pay the fees for members’ actions. Reported balances can lag behind the funds available.</p>
+      <NetworkTable title="Fees covered for members" chains={chains} measures={measures} />
+    </details>
   );
-};
-
-const GasUsageSection = ({ chains }) => {
-  const chainsWithGas = Object.values(chains).filter(c => c.gasUsage && c.gasUsage.totalUserOps !== '0' && c.gasUsage.totalUserOps !== 0);
-  if (chainsWithGas.length === 0) return null;
-
-  return (
-    <Box as="section" py={{ base: 12, md: 16 }} bg="warmGray.50">
-      <Container maxW="6xl">
-        <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-          <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
-            Gas Usage
-          </Text>
-          <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={2}>
-            Sponsored Gas
-          </Heading>
-          <Text fontSize="sm" color="warmGray.600" mb={6}>
-            Indexed sponsorship totals for organization members. Pool balances can lag current funds; unavailable totals appear as a dash.
-          </Text>
-
-          <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6}>
-            {chainsWithGas.map(chain => (
-              <ChainGasCard key={chain.chainId} chain={chain} />
-            ))}
-          </SimpleGrid>
-        </MotionBox>
-      </Container>
-    </Box>
-  );
-};
-
-export default GasUsageSection;
+}

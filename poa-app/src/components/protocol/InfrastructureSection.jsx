@@ -1,102 +1,46 @@
 import React from 'react';
-import { Box, Container, Heading, Text, SimpleGrid, VStack, HStack, Link, useClipboard, IconButton, Badge, Tooltip } from '@chakra-ui/react';
-import { ExternalLinkIcon, CopyIcon, CheckIcon } from '@chakra-ui/icons';
-import { motion } from 'framer-motion';
+import { useClipboard } from '@chakra-ui/react';
+import { CheckIcon, CopyIcon } from '@chakra-ui/icons';
+import { NetworkTable } from '@/components/protocol/Records';
+import styles from '@/components/protocol/Protocol.module.css';
 
-const MotionBox = motion.create(Box);
-
-const AddressRow = ({ label, address, chainName, explorerUrl, version }) => {
-  const { hasCopied, onCopy } = useClipboard(address || '');
-  if (!address) return null;
-
-  const truncated = `${address.slice(0, 6)}...${address.slice(-4)}`;
-
+function Address({ label, chain, address }) {
+  const { hasCopied, onCopy } = useClipboard(address);
+  const description = `${label} address on ${chain.name}`;
   return (
-    <HStack justify="space-between" py={2} px={3} bg="warmGray.50" borderRadius="md" spacing={2}>
-      <VStack align="flex-start" spacing={0} flex={1} minW={0}>
-        <HStack spacing={2}>
-          <Text fontSize="xs" color="warmGray.600" fontWeight="500">{label}</Text>
-          {version && <Badge fontSize="2xs" bg="amethyst.50" color="amethyst.600">{version}</Badge>}
-        </HStack>
-        <Text fontSize="sm" fontFamily="mono" color="warmGray.700" isTruncated>{truncated}</Text>
-      </VStack>
-      <HStack spacing={1}>
-        <Tooltip label={hasCopied ? 'Copied!' : 'Copy address'}>
-          <IconButton
-            icon={hasCopied ? <CheckIcon /> : <CopyIcon />}
-            size="xs"
-            variant="ghost"
-            color="warmGray.600"
-            onClick={onCopy}
-            aria-label={`Copy ${label} address on ${chainName}`}
-          />
-        </Tooltip>
-        <IconButton
-          as={Link}
-          href={`${explorerUrl}/address/${address}`}
-          isExternal
-          icon={<ExternalLinkIcon />}
-          size="xs"
-          variant="ghost"
-          color="warmGray.600"
-          aria-label={`View ${label} address on ${chainName}`}
-        />
-      </HStack>
-    </HStack>
+    <div className={styles.address}>
+      <a href={`${chain.blockExplorer}/address/${address}`} target="_blank" rel="noopener noreferrer"
+        aria-label={`View ${description}`}>
+        {address.slice(0, 6)}…{address.slice(-4)} ↗
+      </a>
+      <button type="button" onClick={onCopy} aria-label={`${hasCopied ? 'Copied' : 'Copy'} ${description}`}
+        title={hasCopied ? 'Copied!' : 'Copy address'}>
+        {hasCopied ? <CheckIcon /> : <CopyIcon />}
+      </button>
+    </div>
   );
-};
+}
 
-const ChainInfraCard = ({ chain }) => {
-  const infra = chain.infrastructure;
-  if (!infra) return null;
+const components = [
+  ['PoaManager', 'id'],
+  ['OrgDeployer', 'orgDeployerProxy'],
+  ['OrgRegistry', 'orgRegistryProxy'],
+  ['PaymasterHub', 'paymasterHubProxy'],
+  ['AccountRegistry', 'globalAccountRegistryProxy'],
+  ['PasskeyFactory', 'passkeyAccountFactoryProxy'],
+];
 
-  const url = chain.blockExplorer;
-  const contracts = [
-    { label: 'PoaManager', address: infra.id },
-    { label: 'OrgDeployer', address: infra.orgDeployerProxy },
-    { label: 'OrgRegistry', address: infra.orgRegistryProxy },
-    { label: 'PaymasterHub', address: infra.paymasterHubProxy },
-    { label: 'AccountRegistry', address: infra.globalAccountRegistryProxy },
-    { label: 'PasskeyFactory', address: infra.passkeyAccountFactoryProxy },
-  ];
+const measures = components.map(([label, key]) => [label, chain => {
+  const address = chain.infrastructure?.[key];
+  return address ? <Address label={label} chain={chain} address={address} /> : '—';
+}]);
 
+export default function InfrastructureSection({ chains }) {
   return (
-    <Box bg="white" border="1px solid" borderColor="warmGray.100" borderRadius="xl" p={5}>
-      <HStack mb={4}>
-        <Heading fontSize="md" fontWeight="700" color="warmGray.800">{chain.name}</Heading>
-        <Badge bg="amethyst.50" color="amethyst.600" fontSize="2xs">Chain {chain.chainId}</Badge>
-      </HStack>
-      <VStack spacing={2} align="stretch">
-        {contracts.map(c => (
-          <AddressRow key={c.label} label={c.label} address={c.address} chainName={chain.name} explorerUrl={url} />
-        ))}
-      </VStack>
-    </Box>
+    <details>
+      <summary>Infrastructure addresses</summary>
+      <p>Inspect the public record for each part of Poa or copy its full address.</p>
+      <NetworkTable title="Infrastructure addresses" heading="Component" chains={chains} measures={measures} />
+    </details>
   );
-};
-
-const InfrastructureSection = ({ chains }) => (
-  <Box as="section" py={{ base: 12, md: 16 }} bg="white">
-    <Container maxW="6xl">
-      <MotionBox initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-        <Text fontSize="sm" fontWeight="600" color="warmGray.600" letterSpacing="0.08em" textTransform="uppercase" mb={2}>
-          Infrastructure
-        </Text>
-        <Heading fontSize={{ base: 'xl', md: '2xl' }} fontWeight="700" color="warmGray.800" mb={2}>
-          Smart Contract Addresses
-        </Heading>
-        <Text fontSize="sm" color="warmGray.600" mb={6}>
-          All contracts are verified on Blockscout and upgradeable via beacon proxy pattern.
-        </Text>
-
-        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6}>
-          {Object.values(chains).map(chain => (
-            <ChainInfraCard key={chain.chainId} chain={chain} />
-          ))}
-        </SimpleGrid>
-      </MotionBox>
-    </Container>
-  </Box>
-);
-
-export default InfrastructureSection;
+}

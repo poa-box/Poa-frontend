@@ -10,8 +10,10 @@ vi.mock('react', async original => ({ ...await original(),
 }));
 vi.mock('@chakra-ui/react', async () => (await import('@/test/mockChakra')).mockChakra(fixture.actions));
 vi.mock('@/hooks/useProtocolData', () => ({ useProtocolData: () => fixture.data }));
-vi.mock('@/components/landing/Navbar', () => ({ default: () => null }));
-vi.mock('@/components/landing/Footer', () => ({ default: () => null }));
+vi.mock('@/context/authState', () => ({ useAuth: () => ({ isAuthHydrated: true, isAuthenticated: false }) }));
+vi.mock('@/components/marketing/primitives', () => ({ MarketingRoot: ({ children }) => children }));
+vi.mock('@/components/marketing/chrome/MarketingNav', () => ({ default: () => null }));
+vi.mock('@/components/marketing/chrome/MarketingFooter', () => ({ default: () => null }));
 vi.mock('@/components/protocol/HeroSection', () => ({ default: () => null }));
 vi.mock('@/components/protocol/StatsSection', () => ({ default: props => {
   fixture.rendered = props;

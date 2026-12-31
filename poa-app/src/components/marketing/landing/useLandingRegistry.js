@@ -1,25 +1,18 @@
 import { useMemo } from "react";
 import { useProfileHubContext } from "@/context/profileHubContext";
+import { resolveOrgAlias } from "@/config/hostDefaultOrg";
 import { isHiddenOrg } from "@/util/hiddenOrgs";
 
-// Known-real orgs referenced elsewhere in the repo; preferred for the
-// featured charter card. Matched case-insensitively against the org's current
-// on-chain name (the directory stores e.g. "Kansas Blockchain"); retired names
-// are kept so a rename degrades to the next preference instead of silently
-// featuring whichever org happens to be largest.
-const PREFERRED_FEATURED = ["kansas blockchain", "kubi", "poa"];
+// Order the examples from the stories first, if present in the supported
+// directory. Other public organizations fill any gaps in directory order.
+const PREFERRED_FEATURED = ["kansas blockchain", "poa", "decentral park"];
 
-// A display name a stranger should never meet on the front door.
+// Skip blank or raw registry identifiers in this short list.
 const isPresentableName = (name) =>
   typeof name === "string" && name.trim().length > 0 && name.length <= 40;
 
-// The landing always links orgs through the internal route. Some orgs have
-// external white-label domains (getVisitUrlForOrg would prefer those), but
-// the banned-vocabulary rule is absolute INCLUDING URLs, and external
-// domains are outside our control (e.g. one contains "dao.").
-// Trailing slash matches next.config's trailingSlash:true, so the link
-// never takes a 308 on static hosting (and NextLink and plain anchors
-// produce the same URL).
+// Keep the landing examples on the public Poa overview, including groups that
+// also maintain their own sites.
 export const internalOrgUrl = (orgId) => `/home/?org=${encodeURIComponent(orgId)}`;
 
 // Live data for the landing page, from the same public registry /explore
@@ -28,24 +21,23 @@ export const internalOrgUrl = (orgId) => `/home/?org=${encodeURIComponent(orgId)
 // returns defaults, so the page renders its fallbacks with no hydration
 // mismatch and upgrades in place once the registry answers.
 export default function useLandingRegistry(enabled = true) {
-  const { perpetualOrganizations = [], isLoading = true, isComplete = false } = useProfileHubContext({ enabled }) || {};
+  const { perpetualOrganizations = [], isLoading = true, isComplete = false, refetch } = useProfileHubContext({ enabled }) || {};
 
   const orgs = useMemo(
     () => perpetualOrganizations.filter((po) => !isHiddenOrg(po.id)),
     [perpetualOrganizations]
   );
 
-  const featuredOrg = useMemo(() => {
-    if (!orgs.length) return null;
-    for (const wanted of PREFERRED_FEATURED) {
-      const hit = orgs.find((po) => po.id?.toLowerCase() === wanted);
-      if (hit) return hit;
+  const featured = useMemo(() => {
+    // The public route uses names, so never show the same destination twice.
+    const byName = new Map(PREFERRED_FEATURED.map(name => [name, null]));
+    for (const org of orgs) {
+      if (!isPresentableName(org.id)) continue;
+      const name = resolveOrgAlias(org.id).toLowerCase();
+      const previous = byName.get(name);
+      if (!previous || previous.id.toLowerCase() !== name) byName.set(name, org);
     }
-    const presentable = orgs.filter((po) => isPresentableName(po.id));
-    if (!presentable.length) return null;
-    return presentable.reduce((best, po) =>
-      (parseInt(po.totalMembers, 10) || 0) > (parseInt(best.totalMembers, 10) || 0) ? po : best
-    );
+    return Array.from(byName.values()).filter(Boolean).slice(0, 3);
   }, [orgs]);
 
   const counts = useMemo(() => {
@@ -55,5 +47,5 @@ export default function useLandingRegistry(enabled = true) {
       : memberSum <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(memberSum) : memberSum.toString() };
   }, [orgs, isComplete]);
 
-  return { isLoading, orgs, featuredOrg, counts };
+  return { isLoading, isComplete, refetch, orgs, featured, counts };
 }
