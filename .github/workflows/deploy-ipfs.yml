@@ -40,6 +40,8 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
           NEXT_PUBLIC_PIMLICO_API_KEY: ${{ secrets.NEXT_PUBLIC_PIMLICO_API_KEY }}
+          # Static export: only set a URL intended to be public in browser bundles.
+          NEXT_PUBLIC_PEER_CASHOUTRELAY_BASE_SUBGRAPH_URL: ${{ vars.NEXT_PUBLIC_PEER_CASHOUTRELAY_BASE_SUBGRAPH_URL }}
           # ZK Email claim inbox (public build-time constants, not secrets) — enables the
           # auto-fetch claim path; unset = manual .eml upload only.
           NEXT_PUBLIC_ZKEMAIL_INBOX: claim@poa.box
