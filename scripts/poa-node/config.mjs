@@ -12,7 +12,7 @@ export const profiles = Object.keys(presets)
 export function defaults(name = 'standard') {
   if (!Object.hasOwn(presets, name)) throw Error('Unknown profile: ' + name)
   return { version: 2, profile: name, follows: [], limits: { ...presets[name] },
-    frontend: { enabled: false, keep: 3 }, retention: { mode: 'retain', grace: 7 * 86400 }, metrics: '', metricsOrganizations: false }
+    frontend: { enabled: false, keep: 3 }, retention: { mode: 'retain', grace: 7 * 86400 }, metrics: '', metricsOrganizations: false, exclusions: [] }
 }
 const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max
 function exact(object, keys) {
@@ -25,7 +25,16 @@ export function validateConfig(c) {
     c = { ...defaults(c.pi ? 'pi3' : 'standard'), follows: c.follows }
   }
   if (c?.version === 2 && !Object.hasOwn(c, 'metricsOrganizations')) c = { ...c, metricsOrganizations: false }
-  exact(c, ['version', 'profile', 'follows', 'limits', 'frontend', 'retention', 'metrics', 'metricsOrganizations'])
+  if (c?.version === 2 && !Object.hasOwn(c, 'exclusions')) c = { ...c, exclusions: [] }
+  exact(c, ['version', 'profile', 'follows', 'limits', 'frontend', 'retention', 'metrics', 'metricsOrganizations', 'exclusions'])
+  if (!Array.isArray(c.exclusions) || c.exclusions.length > 10000) throw Error('Invalid exclusion list')
+  const excluded = new Set()
+  for (const e of c.exclusions) {
+    exact(e, ['cid', 'reason'])
+    if (typeof e.cid !== 'string' || asCid(e.cid) !== e.cid || !['unavailable', 'non-ipfs'].includes(e.reason) || excluded.has(e.cid))
+      throw Error('Invalid or duplicate exclusion')
+    excluded.add(e.cid)
+  }
   if (c.version !== 2 || !profiles.includes(c.profile)) throw Error('Invalid configuration version or profile')
   const l = c.limits
   exact(l, Object.keys(presets.standard))
@@ -86,3 +95,26 @@ export function setConfig(config, name, value) {
   return validateConfig(next)
 }
 export const limitsFor = c => c.limits ?? { ...defaults(c.pi ? 'pi3' : 'standard').limits }
+
+// Exclusions are local operator decisions, never inferred from transient
+// provider failure. Only an observed, currently failed reference can be added.
+export function changeExclusions(config, { cids, reason, report, remove = false }) {
+  const next = structuredClone(validateConfig(config))
+  if (!Array.isArray(cids) || !cids.length || cids.some(cid => typeof cid !== 'string' || asCid(cid) !== cid))
+    throw Error('Use exact CIDs from poa node status')
+  const requested = new Set(cids)
+  if (remove) {
+    next.exclusions = next.exclusions.filter(e => !requested.has(e.cid))
+  } else {
+    if (!['unavailable', 'non-ipfs'].includes(reason)) throw Error('Use unavailable or non-ipfs as the exclusion reason')
+    if (!report || report.inProgress || report.error || !Array.isArray(report.orgs) || report.orgs.some(o => o.error))
+      throw Error('Run a successful inventory discovery before excluding references')
+    const refs = new Set(report.orgs.flatMap(o => (o.files ?? []).map(f => f.cid)))
+    const failed = new Set((report.failed ?? []).filter(f => Number.isSafeInteger(f.attempts) && f.attempts > 0).map(f => f.cid))
+    if ([...requested].some(cid => !refs.has(cid) || !failed.has(cid)))
+      throw Error('Only current references with exhausted provider attempts may be excluded')
+    next.exclusions = next.exclusions.filter(e => !requested.has(e.cid))
+    for (const cid of requested) next.exclusions.push({ cid, reason })
+  }
+  return validateConfig(next)
+}

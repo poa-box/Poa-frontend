@@ -79,7 +79,15 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
   }
   const roots = new Set(orgs.flatMap(org => org.error ? [] : org.files.map(f => f.cid)))
   const missing = [...roots].filter(cid => !pins.has(cid))
-  const { failures, deferred, order, boundary, reserved: retryFirst } = schedule(missing, previous, started, retryNow)
+  const exclusionPolicy = new Map((config.exclusions ?? []).map(e => [e.cid, e.reason]))
+  const normal = schedule(missing.filter(cid => !exclusionPolicy.has(cid)), previous, started, retryNow)
+  const background = schedule(missing.filter(cid => exclusionPolicy.has(cid)), previous, started, retryNow)
+  // Recheck excluded CIDs with normal backoff, but never put them ahead of
+  // eligible work. New and overdue eligible roots get the entire batch first.
+  const work = normal.order.length ? normal : background
+  const { order, boundary, reserved: retryFirst } = work
+  const failures = new Map([...normal.failures, ...background.failures])
+  const deferred = normal.deferred + background.deferred
   const queue = dryRun ? [] : order.slice(0, limits.batch)
   const fallback = []
   const firstFailures = new Map()
@@ -203,24 +211,43 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
   await Promise.all(Array.from({ length: limits.workers }, worker))
   const remaining = missing.length - added
   if (signal.aborted && remaining) stopped ??= 'Sync deadline reached'
+  const exclusions = missing.filter(cid => exclusionPolicy.has(cid) && !pins.has(cid))
+    .map(cid => ({ cid, reason: exclusionPolicy.get(cid) }))
+  const excludedRoots = new Set(exclusions.map(e => e.cid))
+  const resolvedExclusions = [...exclusionPolicy.keys()].filter(cid => roots.has(cid) && pins.has(cid))
   for (const org of orgs) {
-    if (org.files) org.pinned = org.files.filter(f => pins.has(f.cid)).length
+    if (org.files) {
+      org.pinned = org.files.filter(f => pins.has(f.cid)).length
+      org.excluded = org.files.filter(f => excludedRoots.has(f.cid)).length
+      org.eligible = org.files.length - org.excluded
+      org.outstanding = org.eligible - org.pinned
+    }
   }
   const resume = order[next] ?? fallback[second]
   const retryPending = !retryFirst && next <= boundary && boundary < order.length
   return { at: new Date(clock()).toISOString(), newlyPinned, orgs, total: roots.size, remaining, added, bytes,
-    failed: [...failures.values()], deferred, stopped, resume, retryFirst: retryPending, complete: !remaining && orgs.every(org => !org.error) }
+    eligible: roots.size - exclusions.length, outstanding: remaining - exclusions.length, exclusions, resolvedExclusions,
+    failed: [...failures.values()], deferred, outstandingDeferred: normal.deferred, excludedDeferred: background.deferred,
+    stopped, resume, retryFirst: retryPending, complete: remaining === exclusions.length && orgs.every(org => !org.error) }
 }
 
 export function summary(report) {
-  const lines = report.orgs.map(org => org.name + '  ' + (org.error ?? (org.pinned + '/' + org.files.length + ' pinned')))
-  lines.push((report.total - report.remaining) + '/' + report.total + ' unique files pinned, ' +
+  const excluded = report.exclusions ?? []
+  const excludedRoots = new Set(excluded.map(e => e.cid))
+  const eligible = report.eligible ?? report.total
+  const lines = report.orgs.map(org => org.name + '  ' + (org.error ?? (org.pinned + '/' + (org.eligible ?? org.files.length) + ' eligible pinned' +
+    (org.excluded ? ' (' + org.excluded + ' excluded)' : ''))))
+  lines.push((report.total - report.remaining) + '/' + eligible + ' eligible unique files pinned, ' +
     report.added + ' new, ' + report.bytes + ' bytes downloaded and pinned.')
   if (report.stopped) lines.push(report.stopped)
-  if (report.failed.length) {
-    const retry = report.failed.map(f => f.retryAt).filter(Boolean).sort()[0]
-    lines.push(report.failed.length + ' unavailable, ' + (report.deferred ?? 0) + ' deferred.' +
+  const pending = (report.failed ?? []).filter(f => !excludedRoots.has(f.cid))
+  if (pending.length) {
+    const retry = pending.map(f => f.retryAt).filter(Boolean).sort()[0]
+    lines.push(pending.length + ' outstanding failures, ' + (report.outstandingDeferred ?? report.deferred ?? 0) + ' deferred.' +
       (retry ? ' Earliest retry window ' + retry + '.' : ' Pending retry.'))
   }
+  if (excluded.length) lines.push(excluded.length + ' excluded (non-blocking); raw coverage ' +
+    (report.total - report.remaining) + '/' + report.total + '. Excluded references remain eligible for background rechecks.')
+  lines.push(report.complete ? 'Sync complete' : 'Sync incomplete')
   return lines.join('\n')
 }

@@ -90,6 +90,9 @@ export async function collectTelemetry({ report, client, signal }) {
 
 export function metrics(report, { organizations = false } = {}) {
   const n = v => Number.isFinite(v) && v >= 0 ? v : 0
+  const excluded = new Set((report.exclusions ?? []).map(e => e.cid))
+  const pendingFailures = (report.failed ?? []).filter(f => !excluded.has(f.cid))
+  const nextRetry = failures => Math.min(...failures.map(f => Date.parse(f.retryAt)).filter(Number.isFinite)) / 1000
   const fields = {
     last_attempt_timestamp_seconds: Date.parse(report.at) / 1000,
     last_success_timestamp_seconds: Date.parse(report.lastSuccess ?? '') / 1000,
@@ -97,6 +100,11 @@ export function metrics(report, { organizations = false } = {}) {
     organizations: report.orgs?.length,
     organization_errors: report.orgs?.filter(o => o.error).length,
     referenced_files: report.total, remaining_files: report.remaining,
+    eligible_files: report.eligible ?? report.total, outstanding_files: report.outstanding ?? report.remaining,
+    excluded_files: excluded.size, outstanding_failed_files: pendingFailures.length,
+    outstanding_deferred_files: report.outstandingDeferred ?? report.deferred, excluded_deferred_files: report.excludedDeferred,
+    next_outstanding_retry_timestamp_seconds: nextRetry(pendingFailures),
+    next_excluded_retry_timestamp_seconds: nextRetry((report.failed ?? []).filter(f => excluded.has(f.cid))),
     added_files: report.added, imported_bytes: report.bytes, deferred_files: report.deferred,
     frontend_enabled: report.frontend?.enabled ? 1 : 0,
     frontend_ok: report.frontend?.ok ? 1 : 0,
@@ -117,6 +125,8 @@ export function metrics(report, { organizations = false } = {}) {
     network_received_bytes_total: report.network.received, network_sent_bytes_total: report.network.sent })
   const lines = Object.entries(fields).map(([k, v]) => 'poa_community_' + k + ' ' + n(v))
   const providerCounts = new Map()
+  const outstandingProviderCounts = new Map()
+  const excludedProviderCounts = new Map()
   for (const failure of report.failed ?? []) for (const entry of Array.isArray(failure.providers) ? failure.providers : []) {
     if (typeof entry !== 'string') continue
     const match = /^(The Graph|Pinata) (.+)$/.exec(entry)
@@ -127,8 +137,12 @@ export function metrics(report, { organizations = false } = {}) {
       reason === 'timed out' ? 'timeout' : reason === 'CID mismatch' ? 'cid_mismatch' : reason === 'failed' ? 'transport' : 'invalid_response'
     const label = `{provider="${provider}",reason="${category}"}`
     providerCounts.set(label, (providerCounts.get(label) ?? 0) + 1)
+    const group = excluded.has(failure.cid) ? excludedProviderCounts : outstandingProviderCounts
+    group.set(label, (group.get(label) ?? 0) + 1)
   }
   for (const [label, count] of providerCounts) lines.push(`poa_community_provider_failed_files${label} ${count}`)
+  for (const [label, count] of outstandingProviderCounts) lines.push(`poa_community_outstanding_provider_failed_files${label} ${count}`)
+  for (const [label, count] of excludedProviderCounts) lines.push(`poa_community_excluded_provider_failed_files${label} ${count}`)
   if (organizations) for (const org of report.orgs ?? []) {
     if (!Number.isSafeInteger(org.chainId) || !/^0x[0-9a-f]{64}$/i.test(org.id) || typeof org.name !== 'string') continue
     const escape = value => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')
@@ -136,6 +150,9 @@ export function metrics(report, { organizations = false } = {}) {
     lines.push(`poa_community_org_discovery_error${label} ${org.error ? 1 : 0}`)
     if (!org.error && Array.isArray(org.files)) {
       lines.push(`poa_community_org_referenced_files${label} ${n(org.files.length)}`, `poa_community_org_pinned_files${label} ${n(org.pinned)}`)
+      lines.push(`poa_community_org_eligible_files${label} ${n(org.eligible ?? org.files.length)}`,
+        `poa_community_org_excluded_files${label} ${n(org.excluded)}`,
+        `poa_community_org_outstanding_files${label} ${n(org.outstanding ?? org.files.length - org.pinned)}`)
       if (report.pinStorage && Number.isFinite(org.pinnedRootDagBytes)) lines.push(`poa_community_org_pinned_root_dag_bytes${label} ${n(org.pinnedRootDagBytes)}`)
     }
   }

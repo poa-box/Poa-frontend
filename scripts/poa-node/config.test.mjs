@@ -59,3 +59,22 @@ test('configured free disk reserve stops imports before any fetch', async () => 
   assert.equal(fetched, 0)
   assert.match(report.stopped, /budget/)
 })
+
+test('operator exclusions migrate empty and require a real current exhausted reference', async () => {
+  const { changeExclusions } = await import('./config.mjs')
+  const { asCid } = await import('./cid.mjs')
+  const a = asCid('0x' + '23'.repeat(32)), b = asCid('0x' + '24'.repeat(32))
+  const c = defaults()
+  delete c.exclusions
+  assert.deepEqual(validateConfig(c).exclusions, [])
+  const report = { orgs: [{ files: [{cid: a}, {cid: b}] }], failed: [{cid: a, attempts: 2}, {cid: b}] }
+  const next = changeExclusions(c, {cids: [a, a], reason: 'unavailable', report})
+  assert.deepEqual(next.exclusions, [{cid: a, reason: 'unavailable'}])
+  assert.deepEqual(changeExclusions(next, {cids: [a], remove: true}).exclusions, [])
+  assert.throws(() => changeExclusions(c, {cids: [b], reason:'unavailable', report}))
+  assert.throws(() => changeExclusions(c, {cids: [a], reason:'unavailable', report:{...report, inProgress:true}}))
+  assert.throws(() => changeExclusions(c, {cids: [a], reason:'unavailable', report:{...report, orgs:[...report.orgs,{error:'discovery'}]}}))
+  assert.throws(() => changeExclusions(c, {cids: [a], reason:'unknown', report}))
+  assert.throws(() => validateConfig({...defaults(), exclusions:[{cid:a,reason:'unavailable'},{cid:a,reason:'unavailable'}]}))
+  assert.throws(() => validateConfig({...defaults(), exclusions:[{cid:'not-a-cid',reason:'unavailable'}]}))
+})

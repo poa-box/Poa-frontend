@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { applyStorageTarget, binary, daemonEnv, initRepo, kubo, load, save, validateRepo } from './kubo.mjs'
 import { resolveOrg } from './organizations.mjs'
 import { freeBytes, key, summary, sync } from './sync.mjs'
-import { defaults, profiles, setConfig, validateConfig } from './config.mjs'
+import { changeExclusions, defaults, profiles, setConfig, validateConfig } from './config.mjs'
 import { syncFrontend } from './frontend.mjs'
 import { atomicText, metrics, retain, collectTelemetry } from './maintenance.mjs'
 
@@ -19,6 +19,8 @@ poa node follow <name or chainId:organizationId>
 poa node start                  Serve and sync at configured interval in the foreground
 poa node sync [--dry-run|--wait|--retry-now]       Refresh once against a running node
 poa node config show | set <setting> <value>
+poa node exclude <unavailable|non-ipfs> <CID> [CID ...]  Acknowledge a previously investigated miss
+poa node include <CID> [CID ...]  Return excluded references to normal work
 poa node status                 Show followed identities and last refresh
 poa node unfollow <chainId:organizationId>   Stop updates, retain existing pins`
 
@@ -80,6 +82,12 @@ async function refresh({ dryRun = false, retryNow = false, shutdown } = {}) {
         if (frontend?.newlyPinned) report.owned[frontend.cid] = { kind: 'frontend', added: Date.now() }
         report.complete = report.complete && (!frontend.enabled || frontend.ok)
         report.lastSuccess = report.complete ? report.at : previous?.lastSuccess
+        // Once verified content is pinned, a future loss must count as pending.
+        if (report.resolvedExclusions?.length) {
+          const recovered = new Set(report.resolvedExclusions)
+          config.exclusions = config.exclusions.filter(e => !recovered.has(e.cid))
+          save(configFile, config)
+        }
         save(reportFile, { ...report, inProgress: true, complete: false, lastSuccess: previous?.lastSuccess })
         Object.assign(report, await retain({ config, client, previous: report, report, frontend, signal }))
         report.diskFree = freeBytes(home)
@@ -193,6 +201,17 @@ async function main([topic, action, ...args]) {
     })
     throw Error(usage)
   }
+  if (action === 'exclude' || action === 'include') {
+    return exclusive('community-refresh', async () => {
+      const remove = action === 'include'
+      const cids = remove ? args : args.slice(1)
+      const report = existsSync(reportFile) ? load(reportFile) : undefined
+      const next = changeExclusions(readConfig(), { cids, reason: args[0], report, remove })
+      save(configFile, next)
+      console.log(remove ? 'Returned references to normal sync work.' : 'Recorded exclusions; raw coverage remains unchanged.')
+      console.log('Run poa node sync to refresh the report and metrics.')
+    })
+  }
   if ((action === 'follow' || action === 'unfollow') && args.length) {
     return exclusive('community-refresh', async () => {
       const config = readConfig()
@@ -248,8 +267,10 @@ async function main([topic, action, ...args]) {
       console.log(summary(report))
       if (report.pinStorage) console.log('Recursive pin storage:', report.pinStorage.bytes, 'bytes in', report.pinStorage.blocks, 'unique blocks')
       if (report.pinStorageError) console.log('Pin measurement:', report.pinStorageError)
+      const excluded = new Map((report.exclusions ?? []).map(e => [e.cid, e.reason]))
+      for (const [cid, reason] of excluded) console.log('Excluded ' + cid + ' (' + reason + ')')
       for (const failure of report.failed ?? []) {
-        console.log(failure.cid + ': ' + [...(failure.providers ?? []), failure.reason].join('; '))
+        console.log((excluded.has(failure.cid) ? 'Excluded retry: ' : '') + failure.cid + ': ' + [...(failure.providers ?? []), failure.reason].join('; '))
       }
       if (report.error) console.log('Last attempt failed:', report.error)
       if (report.frontend?.enabled) console.log('Frontend:', report.frontend.ok ? report.frontend.cid : report.frontend.error)

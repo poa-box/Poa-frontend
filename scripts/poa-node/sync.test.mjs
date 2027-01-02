@@ -464,3 +464,64 @@ test('an outage on the first gateway cannot spend the whole deadline on a large 
   assert(result.remaining > 0)
   assert.equal(result.stopped, 'Sync deadline reached')
 })
+
+test('excluded root is not a pin, counts once globally and is transparently counted for each organization', async () => {
+  const s = scenario()
+  s.config.exclusions = [{cid:cid(2),reason:'unavailable'}, {cid:cid(9),reason:'unavailable'}]
+  const fetched = []
+  const report = await sync({...s, fetchFile: async (c,o) => { fetched.push(c); return s.fetchFile(c,o) }})
+  assert.deepEqual(fetched,[cid(1),cid(3)])
+  assert.equal(report.total,3)
+  assert.equal(report.remaining,1)
+  assert.equal(report.eligible,2)
+  assert.equal(report.outstanding,0)
+  assert.equal(report.complete,true)
+  assert.deepEqual(report.exclusions,[{cid:cid(2),reason:'unavailable'}])
+  assert.deepEqual(report.orgs.map(o=>[o.pinned,o.eligible,o.excluded,o.outstanding]),[[1,1,1,0],[1,1,1,0]])
+  const { summary } = await import('./sync.mjs')
+  assert.match(summary(report), /2\/2 eligible unique files pinned/)
+  assert.match(summary(report), /raw coverage 2\/3/)
+  assert.match(summary(report), /Sync complete/)
+})
+test('excluded misses retry in background and recover into actual pins; other misses stay incomplete', async () => {
+  const s = scenario()
+  s.pins.add(cid(1));s.pins.add(cid(3))
+  s.config.exclusions = [{cid:cid(2),reason:'unavailable'}]
+  const miss = async () => { throw Error('unavailable') }
+  s.client.peerFile = miss
+  const previous = await sync({...s,fetchFile:miss,clock:()=>start})
+  assert.equal(previous.complete,true)
+  assert.equal(previous.failed.length,1)
+  assert.equal(previous.exclusions.length,1)
+  assert.equal(previous.outstanding,0)
+  const deferred = await sync({...s,previous,fetchFile:()=>assert.fail('excluded retry is not due'),clock:()=>start+1000})
+  assert.equal(deferred.excludedDeferred,1)
+  assert.equal(deferred.outstandingDeferred,0)
+  const recovered = await sync({...s,previous,retryNow:true,clock:()=>start+2000})
+  assert.equal(recovered.remaining,0)
+  assert.equal(recovered.eligible,3)
+  assert.deepEqual(recovered.exclusions,[])
+  assert.deepEqual(recovered.resolvedExclusions,[cid(2)])
+  assert.equal(recovered.complete,true)
+  s.pins.delete(cid(3))
+  const newMiss = await sync({...s,fetchFile:miss})
+  assert.equal(newMiss.complete,false)
+  assert.equal(newMiss.outstanding,1)
+})
+test('exclusions never hide discovery errors, and removing one restores pending work', async () => {
+  const s = scenario()
+  s.pins.add(cid(1));s.pins.add(cid(3))
+  s.config.exclusions = [{cid:cid(2),reason:'unavailable'}]
+  const miss = async () => { throw Error('unavailable') }
+  const failedDiscovery = await sync({...s,inventory:async o=>{
+    if(o.id===id(1)) throw Error('failed authority')
+    return [file(2),file(3)]
+  },fetchFile:miss})
+  assert.equal(failedDiscovery.outstanding,0)
+  assert.equal(failedDiscovery.complete,false)
+  s.config.exclusions=[]
+  const report=await sync({...s,fetchFile:miss})
+  assert.equal(report.remaining,1)
+  assert.equal(report.outstanding,1)
+  assert.equal(report.complete,false)
+})

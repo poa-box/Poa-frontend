@@ -46,7 +46,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "30s",
   "time": {
     "from": "now-6h",
@@ -66,8 +66,8 @@
   "panels": [
     {
       "id": 1,
-      "title": "Current pin coverage",
-      "description": "Unique current references pinned locally. A discovery failure can make inventory incomplete.",
+      "title": "Eligible pin coverage",
+      "description": "Pinned current references divided by eligible roots. Explicit exclusions are disclosed in the audit section below. No value when no eligible roots are discovered.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -116,7 +116,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "100 * (clamp_min(poa_community_referenced_files{instance=~\"$instance\"} - poa_community_remaining_files{instance=~\"$instance\"}, 0)) / clamp_min(poa_community_referenced_files{instance=~\"$instance\"}, 1) and poa_community_referenced_files{instance=~\"$instance\"} > 0",
+          "expr": "100 * (poa_community_eligible_files{instance=~\"$instance\"} - poa_community_outstanding_files{instance=~\"$instance\"}) / clamp_min(poa_community_eligible_files{instance=~\"$instance\"}, 1) and poa_community_eligible_files{instance=~\"$instance\"} > 0",
           "legendFormat": "{{instance}}",
           "range": false,
           "refId": "A",
@@ -205,8 +205,8 @@
     },
     {
       "id": 3,
-      "title": "Missing references",
-      "description": "Discovered unique references not recursively pinned. This includes deferred retries.",
+      "title": "Pending eligible pins",
+      "description": "Unpinned eligible references, including normal deferred retries. Excluded references are reported separately.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -250,7 +250,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "poa_community_remaining_files{instance=~\"$instance\"}",
+          "expr": "poa_community_outstanding_files{instance=~\"$instance\"}",
           "legendFormat": "{{instance}}",
           "range": false,
           "refId": "A",
@@ -282,10 +282,10 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 18,
-        "y": 0,
+        "x": 0,
+        "y": 30,
         "w": 6,
-        "h": 5
+        "h": 4
       },
       "fieldConfig": {
         "defaults": {
@@ -639,8 +639,8 @@
     },
     {
       "id": 22,
-      "title": "Coverage by organization",
-      "description": "Opt-in. Percentage of current references pinned for each followed organization.",
+      "title": "Eligible coverage by organization",
+      "description": "Opt-in. Pinned roots divided by eligible roots within each organization; exclusions are not counted as pinned.",
       "type": "bargauge",
       "datasource": {
         "type": "prometheus",
@@ -691,7 +691,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "100 * poa_community_org_pinned_files{instance=~\"$instance\"} / clamp_min(poa_community_org_referenced_files{instance=~\"$instance\"}, 1) and poa_community_org_referenced_files{instance=~\"$instance\"} > 0",
+          "expr": "100 * poa_community_org_pinned_files{instance=~\"$instance\"} / clamp_min(poa_community_org_eligible_files{instance=~\"$instance\"}, 1) and poa_community_org_eligible_files{instance=~\"$instance\"} > 0",
           "legendFormat": "{{org}} · {{chain_id}} · {{instance}}",
           "range": false,
           "instant": true,
@@ -1130,8 +1130,8 @@
     },
     {
       "id": 9,
-      "title": "Reference inventory over time",
-      "description": "Unique current reference count, pinned current references and missing roots.",
+      "title": "Eligible inventory over time",
+      "description": "Eligible roots, actually pinned roots, and pending eligible roots.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1176,8 +1176,8 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "poa_community_referenced_files{instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} · discovered",
+          "expr": "poa_community_eligible_files{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} · eligible",
           "range": true,
           "refId": "A"
         },
@@ -1198,8 +1198,8 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "poa_community_remaining_files{instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} · missing",
+          "expr": "poa_community_outstanding_files{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} · pending",
           "range": true,
           "refId": "C"
         }
@@ -1219,17 +1219,17 @@
     {
       "id": 4,
       "title": "Complete sync",
-      "description": "All eligible references and enabled frontend successfully pinned, even if discovery itself was healthy.",
+      "description": "All eligible references and enabled frontend pinned with successful discovery. Acknowledged exclusions are tracked separately.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 0,
-        "y": 30,
+        "x": 18,
+        "y": 0,
         "w": 6,
-        "h": 4
+        "h": 5
       },
       "fieldConfig": {
         "defaults": {
@@ -1441,8 +1441,8 @@
     },
     {
       "id": 26,
-      "title": "Next retry in",
-      "description": "Earliest retry for current failed references. Zero means eligible now.",
+      "title": "Next pending retry",
+      "description": "Earliest retry for outstanding eligible references; background retries for exclusions are shown in the audit section.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -1490,7 +1490,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "clamp_min(poa_community_next_retry_timestamp_seconds{instance=~\"$instance\"} - time(), 0) and poa_community_next_retry_timestamp_seconds{instance=~\"$instance\"} > 0",
+          "expr": "clamp_min(poa_community_next_outstanding_retry_timestamp_seconds{instance=~\"$instance\"} - time(), 0) and poa_community_next_outstanding_retry_timestamp_seconds{instance=~\"$instance\"} > 0",
           "legendFormat": "{{instance}}",
           "range": false,
           "instant": true,
@@ -1514,8 +1514,8 @@
     },
     {
       "id": 27,
-      "title": "Provider failure snapshot",
-      "description": "Counts currently failed references by gateway and reason. No data means no recorded provider failures (older nodes may not export reasons).",
+      "title": "Outstanding provider failures",
+      "description": "Gateway failures for eligible references only. Exclusion retry diagnostics remain available separately below.",
       "type": "bargauge",
       "datasource": {
         "type": "prometheus",
@@ -1555,7 +1555,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "poa_community_provider_failed_files{instance=~\"$instance\"}",
+          "expr": "poa_community_outstanding_provider_failed_files{instance=~\"$instance\"}",
           "legendFormat": "{{instance}} · {{provider}} · {{reason}}",
           "range": false,
           "instant": true,
@@ -1634,8 +1634,8 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "poa_community_deferred_files{instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} · deferred",
+          "expr": "poa_community_outstanding_deferred_files{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} · pending deferred",
           "range": true,
           "refId": "B"
         }
@@ -2021,6 +2021,412 @@
           "mode": "multi",
           "sort": "desc"
         }
+      }
+    },
+    {
+      "id": 30,
+      "title": "Raw pin coverage",
+      "description": "Pinned divided by ALL discovered roots, including excluded references; never adjusted.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "No data",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 80
+              },
+              {
+                "color": "green",
+                "value": 100
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "100 * (clamp_min(poa_community_referenced_files{instance=~\"$instance\"} - poa_community_remaining_files{instance=~\"$instance\"}, 0)) / clamp_min(poa_community_referenced_files{instance=~\"$instance\"}, 1) and poa_community_referenced_files{instance=~\"$instance\"} > 0",
+          "legendFormat": "{{instance}}",
+          "range": false,
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 31,
+      "title": "Excluded references",
+      "description": "Explicitly acknowledged, currently unpinned references. These are not pinned or deleted.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 55,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "No data",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "poa_community_excluded_files{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}}",
+          "range": false,
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 32,
+      "title": "Total discovered references",
+      "description": "All current unique references, including exclusions.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 55,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "No data",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "poa_community_referenced_files{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}}",
+          "range": false,
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 33,
+      "title": "Next excluded retry",
+      "description": "Background retry window for previously excluded references; no retry may be scheduled if none remain.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 55,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No retry scheduled",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1800
+              },
+              {
+                "color": "red",
+                "value": 3600
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "clamp_min(poa_community_next_excluded_retry_timestamp_seconds{instance=~\"$instance\"} - time(), 0) and poa_community_next_excluded_retry_timestamp_seconds{instance=~\"$instance\"} > 0",
+          "legendFormat": "{{instance}}",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 34,
+      "title": "Excluded retry diagnostics",
+      "description": "Last known gateway failure categories for excluded references only.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "No recorded failures",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "poa_community_excluded_provider_failed_files{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} · {{provider}} · {{reason}}",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 35,
+      "title": "Excluded references by organization",
+      "description": "Opt-in. Number of currently unpinned and acknowledged references for each organization; shared references count in each relevant organization.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 60,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Enable organization metrics",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "poa_community_org_excluded_files{instance=~\"$instance\"}",
+          "legendFormat": "{{org}} · {{chain_id}} · {{instance}}",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "valueMode": "color",
+        "namePlacement": "left"
       }
     }
   ],
