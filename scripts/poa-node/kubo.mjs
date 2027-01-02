@@ -248,14 +248,19 @@ export function kubo(home) {
       for (const root of roots) query.append('arg', root)
       const result = await rpc('dag/stat', query, undefined, 2 * MiB, { signal })
       const valid = value => Number.isSafeInteger(value) && value >= 0
-      if (!valid(result.TotalSize) || !valid(result.UniqueBlocks) || !valid(result.SharedSize) ||
-          !Array.isArray(result.DagStats) || result.DagStats.length !== roots.length) throw Error('Incomplete pin measurement')
+      if (!valid(result.UniqueBlocks) || !Array.isArray(result.DagStats) || result.DagStats.length !== roots.length) throw Error('Incomplete pin measurement summary')
       // Kubo omits zero-valued per-DAG Size (e.g. the empty raw block).
       // Require a positive block count before accepting the omitted zero.
       const byRoot = new Map(result.DagStats.map(row => [typeof row.Cid === 'string' ? row.Cid : row.Cid?.['/'],
         Object.hasOwn(row, 'Size') ? row.Size : valid(row.NumBlocks) && row.NumBlocks > 0 ? 0 : undefined]))
-      if (byRoot.size !== roots.length || roots.some(root => !valid(byRoot.get(root)))) throw Error('Incomplete pin measurement')
-      return { bytes: result.TotalSize, blocks: result.UniqueBlocks, sharedBytes: result.SharedSize, roots: roots.length, directPins, byRoot }
+      if (byRoot.size !== roots.length || roots.some(root => !valid(byRoot.get(root)))) throw Error('Incomplete pin measurement roots')
+      // Kubo's JSON representation omits zero-valued size fields. Only allow
+      // an omitted aggregate when all the other statistics establish zero.
+      const summed = [...byRoot.values()].reduce((sum, size) => sum + size, 0)
+      const bytes = Object.hasOwn(result, 'TotalSize') ? result.TotalSize : summed === 0 ? 0 : undefined
+      const sharedBytes = Object.hasOwn(result, 'SharedSize') ? result.SharedSize : bytes === summed ? 0 : undefined
+      if (!valid(summed) || !valid(bytes) || !valid(sharedBytes) || bytes > summed) throw Error('Inconsistent pin measurement sizes')
+      return { bytes, blocks: result.UniqueBlocks, sharedBytes, roots: roots.length, directPins, byRoot }
     },
     async networkStats({ signal } = {}) {
       const [peers, bw] = await Promise.all([

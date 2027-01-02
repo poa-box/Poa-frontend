@@ -78,9 +78,12 @@ export async function collectTelemetry({ report, client, signal }) {
       // This is a sum of root DAG sizes, not a cross-root deduplicated total.
       if (roots.length === org.pinned) org.pinnedRootDagBytes = roots.reduce((sum, root) => sum + byRoot.get(root), 0)
     }
-  } catch {
+  } catch (error) {
     delete report.pinStorage
-    report.pinStorageError = 'Local pin measurement unavailable or exceeded its limit'
+    // Keep a useful local diagnostic without storing untrusted RPC bodies.
+    const known = new Set(['Incomplete pin measurement summary', 'Incomplete pin measurement roots', 'Inconsistent pin measurement sizes', 'Pin measurement root limit reached', 'Oversized Kubo response', 'Kubo failed dag/stat', 'Kubo failed pin/ls'])
+    const reason = known.has(error?.message) ? error.message : ['AbortError', 'TimeoutError'].includes(error?.name) ? 'Measurement deadline or cancellation' : 'Local RPC failed'
+    report.pinStorageError = 'Local pin measurement unavailable: ' + reason
   }
   try { report.network = await client.networkStats({ signal: scoped(5000) }) } catch { /* optional */ }
 }

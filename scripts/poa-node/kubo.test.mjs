@@ -165,13 +165,14 @@ test('pin measurement uses a single offline DAG statistics request and fails clo
     assert.deepEqual(url.searchParams.getAll('arg'), roots)
     assert.equal(url.searchParams.get('progress'), 'false')
     requests++
-    res.end(JSON.stringify({ TotalSize: 6, UniqueBlocks: 2, SharedSize: 0, DagStats: roots.slice(0, partial ? 1 : 2).map((Cid,i) => i ? {Cid: {'/': Cid}, NumBlocks: 1} : {Cid, Size: 6, NumBlocks: 1}) }))
+    res.end(JSON.stringify({ TotalSize: 6, UniqueBlocks: 2, DagStats: roots.slice(0, partial ? 1 : 2).map((Cid,i) => i ? {Cid: {'/': Cid}, NumBlocks: 1} : {Cid, Size: 6, NumBlocks: 1}) }))
   })
   t.after(() => { server.close(); rmSync(home, { recursive: true, force: true }) })
   server.listen(join(home, 'ipfs-api.sock'))
   await once(server, 'listening')
   const result = await client.pinStats()
   assert.equal(result.bytes, 6)
+  assert.equal(result.sharedBytes, 0)
   assert.equal(result.byRoot.get(roots[1]), 0)
   assert.equal(result.byRoot.size, 2)
   assert.equal(requests, 1)
@@ -243,6 +244,30 @@ test('isolated Kubo profile works from empty repo through restart, including CAR
     assert.fail(log)
   }
   await start()
+  assert.equal((await client.pins()).size, 0)
+  // Reproduce a live server with a large number of small independent roots.
+  // This exercises the longer RPC request and the zero-shared-size encoding.
+  const sampleDir = join(home, 'independent-pins')
+  mkdirSync(sampleDir)
+  const samplePaths = Array.from({ length: 175 }, (_, i) => {
+    const path = join(sampleDir, String(i))
+    writeFileSync(path, `independent pin fixture ${i}`)
+    return path
+  })
+  const ipfs = (...args) => execFileSync(process.env.POA_TEST_KUBO, args, { env: daemonEnv(home, true), encoding: 'utf8' })
+  const sampleRoots = ipfs('--offline', 'add', '-q', '--progress=false', ...samplePaths).trim().split(/\s+/)
+  assert.equal(sampleRoots.length, 175)
+  const measuredSample = await client.pinStats().catch(error => {
+    const data = JSON.parse(ipfs('--offline', '--enc=json', 'dag', 'stat', '--progress=false', ...sampleRoots))
+    console.error('Independent pin DAG summary:', JSON.stringify({ ...data, DagStats: data.DagStats?.length }))
+    console.error('First DAG row:', JSON.stringify(data.DagStats?.[0]))
+    throw error
+  })
+  assert.equal(measuredSample.roots, 175)
+  assert.equal(measuredSample.blocks, 175)
+  assert.equal(measuredSample.sharedBytes, 0)
+  assert.equal(measuredSample.bytes, [...measuredSample.byRoot.values()].reduce((a,b) => a+b, 0))
+  ipfs('--offline', 'pin', 'rm', ...sampleRoots)
   assert.equal((await client.pins()).size, 0)
   assert.match(run('sync', '--retry-now'), /0\/0 unique files pinned/)
   assert.match(run('sync', '--dry-run'), /Preview/)
