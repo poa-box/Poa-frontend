@@ -483,21 +483,28 @@ test('excluded root is not a pin, counts once globally and is transparently coun
   assert.match(summary(report), /raw coverage 2\/3/)
   assert.match(summary(report), /Sync complete/)
 })
-test('excluded misses retry in background and recover into actual pins; other misses stay incomplete', async () => {
+test('exclusions stop all retrieval including manual retry-now, retain diagnostics, and clear if independently pinned', async () => {
   const s = scenario()
   s.pins.add(cid(1));s.pins.add(cid(3))
-  s.config.exclusions = [{cid:cid(2),reason:'unavailable'}]
   const miss = async () => { throw Error('unavailable') }
   s.client.peerFile = miss
-  const previous = await sync({...s,fetchFile:miss,clock:()=>start})
-  assert.equal(previous.complete,true)
-  assert.equal(previous.failed.length,1)
-  assert.equal(previous.exclusions.length,1)
-  assert.equal(previous.outstanding,0)
-  const deferred = await sync({...s,previous,fetchFile:()=>assert.fail('excluded retry is not due'),clock:()=>start+1000})
-  assert.equal(deferred.excludedDeferred,1)
-  assert.equal(deferred.outstandingDeferred,0)
-  const recovered = await sync({...s,previous,retryNow:true,clock:()=>start+2000})
+  const initial = await sync({...s,fetchFile:miss,clock:()=>start})
+  assert.equal(initial.complete,false)
+  assert.equal(initial.failed[0].attempts,1)
+  s.config.exclusions = [{cid:cid(2),reason:'unavailable'}]
+  for (const retryNow of [false,true]) {
+    const report = await sync({...s,previous:initial,retryNow,clock:()=>start+48*hour,
+      fetchFile:()=>assert.fail('excluded root must never be fetched')})
+    assert.equal(report.complete,true)
+    assert.equal(report.failed.length,1)
+    assert.equal(report.failed[0].attempts,1)
+    assert.equal(report.failed[0].retryAt,undefined)
+    assert.equal(report.exclusions.length,1)
+    assert.equal(report.outstanding,0)
+    assert.equal(report.deferred,0)
+  }
+  s.pins.add(cid(2))
+  const recovered = await sync({...s,previous:initial,fetchFile:()=>assert.fail('already pinned')})
   assert.equal(recovered.remaining,0)
   assert.equal(recovered.eligible,3)
   assert.deepEqual(recovered.exclusions,[])
@@ -507,6 +514,20 @@ test('excluded misses retry in background and recover into actual pins; other mi
   const newMiss = await sync({...s,fetchFile:miss})
   assert.equal(newMiss.complete,false)
   assert.equal(newMiss.outstanding,1)
+})
+test('manual include makes a suspended reference immediately eligible for verified retrieval', async () => {
+  const s = scenario()
+  s.pins.add(cid(1));s.pins.add(cid(3))
+  const miss = async () => { throw Error('absent') }
+  s.client.peerFile = miss
+  const initial = await sync({...s,fetchFile:miss,clock:()=>start})
+  s.config.exclusions = [{cid:cid(2),reason:'unavailable'}]
+  const excluded = await sync({...s,previous:initial,clock:()=>start+1000,fetchFile:()=>assert.fail('excluded')})
+  s.config.exclusions = []
+  const included = await sync({...s,previous:excluded,clock:()=>start+2000})
+  assert.equal(included.added,1)
+  assert.equal(included.complete,true)
+  assert.equal(included.exclusions.length,0)
 })
 test('exclusions never hide discovery errors, and removing one restores pending work', async () => {
   const s = scenario()

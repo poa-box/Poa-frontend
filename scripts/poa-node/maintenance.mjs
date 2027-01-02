@@ -102,9 +102,8 @@ export function metrics(report, { organizations = false } = {}) {
     referenced_files: report.total, remaining_files: report.remaining,
     eligible_files: report.eligible ?? report.total, outstanding_files: report.outstanding ?? report.remaining,
     excluded_files: excluded.size, outstanding_failed_files: pendingFailures.length,
-    outstanding_deferred_files: report.outstandingDeferred ?? report.deferred, excluded_deferred_files: report.excludedDeferred,
+    outstanding_deferred_files: report.outstandingDeferred ?? report.deferred,
     next_outstanding_retry_timestamp_seconds: nextRetry(pendingFailures),
-    next_excluded_retry_timestamp_seconds: nextRetry((report.failed ?? []).filter(f => excluded.has(f.cid))),
     added_files: report.added, imported_bytes: report.bytes, deferred_files: report.deferred,
     frontend_enabled: report.frontend?.enabled ? 1 : 0,
     frontend_ok: report.frontend?.ok ? 1 : 0,
@@ -113,7 +112,7 @@ export function metrics(report, { organizations = false } = {}) {
     repo_bytes: report.repoBytes, disk_free_bytes: report.diskFree,
     storage_target_bytes: report.storageTarget, sync_interval_seconds: report.syncInterval,
     sync_error: report.error ? 1 : 0, discovery_ok: !report.error && !report.orgs?.some(o => o.error) ? 1 : 0,
-    failed_files: report.failed?.length, next_retry_timestamp_seconds: Math.min(...(report.failed ?? []).map(f => Date.parse(f.retryAt)).filter(Number.isFinite)) / 1000,
+    failed_files: report.failed?.length, next_retry_timestamp_seconds: nextRetry(pendingFailures),
     pin_measurement_ok: report.pinStorage ? 1 : 0,
   }
   if (report.pinStorage) Object.assign(fields, {

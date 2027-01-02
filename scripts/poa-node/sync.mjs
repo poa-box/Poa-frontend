@@ -80,14 +80,18 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
   const roots = new Set(orgs.flatMap(org => org.error ? [] : org.files.map(f => f.cid)))
   const missing = [...roots].filter(cid => !pins.has(cid))
   const exclusionPolicy = new Map((config.exclusions ?? []).map(e => [e.cid, e.reason]))
-  const normal = schedule(missing.filter(cid => !exclusionPolicy.has(cid)), previous, started, retryNow)
-  const background = schedule(missing.filter(cid => exclusionPolicy.has(cid)), previous, started, retryNow)
-  // Recheck excluded CIDs with normal backoff, but never put them ahead of
-  // eligible work. New and overdue eligible roots get the entire batch first.
-  const work = normal.order.length ? normal : background
-  const { order, boundary, reserved: retryFirst } = work
-  const failures = new Map([...normal.failures, ...background.failures])
-  const deferred = normal.deferred + background.deferred
+  const excludedMissing = new Set(missing.filter(cid => exclusionPolicy.has(cid)))
+  const normal = schedule(missing.filter(cid => !excludedMissing.has(cid)), previous, started, retryNow)
+  const { failures, deferred, order, boundary, reserved: retryFirst } = normal
+  // An explicit exclusion is not a retry policy. Retain the historical
+  // diagnostic only, with no due time, including on --retry-now.
+  for (const prior of Array.isArray(previous?.failed) ? previous.failed : []) {
+    if (!excludedMissing.has(prior?.cid) || failures.has(prior.cid)) continue
+    const providers = diagnostics(prior.providers)
+    failures.set(prior.cid, { cid: prior.cid, reason: prior.reason,
+      ...(providers.length ? { providers } : {}),
+      ...(Number.isSafeInteger(prior.attempts) && prior.attempts > 0 ? { attempts: prior.attempts } : {}) })
+  }
   const queue = dryRun ? [] : order.slice(0, limits.batch)
   const fallback = []
   const firstFailures = new Map()
@@ -227,7 +231,7 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
   const retryPending = !retryFirst && next <= boundary && boundary < order.length
   return { at: new Date(clock()).toISOString(), newlyPinned, orgs, total: roots.size, remaining, added, bytes,
     eligible: roots.size - exclusions.length, outstanding: remaining - exclusions.length, exclusions, resolvedExclusions,
-    failed: [...failures.values()], deferred, outstandingDeferred: normal.deferred, excludedDeferred: background.deferred,
+    failed: [...failures.values()], deferred, outstandingDeferred: normal.deferred,
     stopped, resume, retryFirst: retryPending, complete: remaining === exclusions.length && orgs.every(org => !org.error) }
 }
 
@@ -247,7 +251,7 @@ export function summary(report) {
       (retry ? ' Earliest retry window ' + retry + '.' : ' Pending retry.'))
   }
   if (excluded.length) lines.push(excluded.length + ' excluded (non-blocking); raw coverage ' +
-    (report.total - report.remaining) + '/' + report.total + '. Excluded references remain eligible for background rechecks.')
+    (report.total - report.remaining) + '/' + report.total + '. Excluded references are not retried.')
   lines.push(report.complete ? 'Sync complete' : 'Sync incomplete')
   return lines.join('\n')
 }

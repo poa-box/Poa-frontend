@@ -270,7 +270,7 @@ async function main([topic, action, ...args]) {
       const excluded = new Map((report.exclusions ?? []).map(e => [e.cid, e.reason]))
       for (const [cid, reason] of excluded) console.log('Excluded ' + cid + ' (' + reason + ')')
       for (const failure of report.failed ?? []) {
-        console.log((excluded.has(failure.cid) ? 'Excluded retry: ' : '') + failure.cid + ': ' + [...(failure.providers ?? []), failure.reason].join('; '))
+        console.log((excluded.has(failure.cid) ? 'Excluded historical failure: ' : '') + failure.cid + ': ' + [...(failure.providers ?? []), failure.reason].join('; '))
       }
       if (report.error) console.log('Last attempt failed:', report.error)
       if (report.frontend?.enabled) console.log('Frontend:', report.frontend.ok ? report.frontend.cid : report.frontend.error)

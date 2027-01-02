@@ -46,7 +46,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "refresh": "30s",
   "time": {
     "from": "now-6h",
@@ -1442,7 +1442,7 @@
     {
       "id": 26,
       "title": "Next pending retry",
-      "description": "Earliest retry for outstanding eligible references; background retries for exclusions are shown in the audit section.",
+      "description": "Earliest scheduled retry for outstanding eligible references only. Exclusions are never automatically retried.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -1515,7 +1515,7 @@
     {
       "id": 27,
       "title": "Outstanding provider failures",
-      "description": "Gateway failures for eligible references only. Exclusion retry diagnostics remain available separately below.",
+      "description": "Gateway failures for eligible references only. Excluded historical diagnostics remain available separately below.",
       "type": "bargauge",
       "datasource": {
         "type": "prometheus",
@@ -2035,7 +2035,7 @@
       "gridPos": {
         "x": 0,
         "y": 55,
-        "w": 6,
+        "w": 8,
         "h": 5
       },
       "fieldConfig": {
@@ -2107,9 +2107,9 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 6,
+        "x": 8,
         "y": 55,
-        "w": 6,
+        "w": 8,
         "h": 5
       },
       "fieldConfig": {
@@ -2172,9 +2172,9 @@
         "uid": "${DS_PROMETHEUS}"
       },
       "gridPos": {
-        "x": 12,
+        "x": 16,
         "y": 55,
-        "w": 6,
+        "w": 8,
         "h": 5
       },
       "fieldConfig": {
@@ -2228,82 +2228,9 @@
       }
     },
     {
-      "id": 33,
-      "title": "Next excluded retry",
-      "description": "Background retry window for previously excluded references; no retry may be scheduled if none remain.",
-      "type": "stat",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 55,
-        "w": 6,
-        "h": 5
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "noValue": "No retry scheduled",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "blue"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 1800
-              },
-              {
-                "color": "red",
-                "value": 3600
-              }
-            ]
-          },
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "clamp_min(poa_community_next_excluded_retry_timestamp_seconds{instance=~\"$instance\"} - time(), 0) and poa_community_next_excluded_retry_timestamp_seconds{instance=~\"$instance\"} > 0",
-          "legendFormat": "{{instance}}",
-          "range": false,
-          "instant": true,
-          "refId": "A"
-        }
-      ],
-      "options": {
-        "reduceOptions": {
-          "values": false,
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": ""
-        },
-        "orientation": "auto",
-        "textMode": "value_and_name",
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto"
-      }
-    },
-    {
       "id": 34,
-      "title": "Excluded retry diagnostics",
-      "description": "Last known gateway failure categories for excluded references only.",
+      "title": "Excluded historical failures",
+      "description": "Recorded gateway failure categories from before exclusion. These references are not automatically retried.",
       "type": "bargauge",
       "datasource": {
         "type": "prometheus",
