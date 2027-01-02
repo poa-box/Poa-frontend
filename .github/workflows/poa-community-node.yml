@@ -1,0 +1,42 @@
+name: Community node (Linux amd64 and arm64)
+on:
+  pull_request:
+    paths:
+      - 'scripts/poa-node/**'
+      - 'cloudflare-worker/**'
+      - '.github/workflows/poa-community-node.yml'
+permissions:
+  contents: read
+jobs:
+  node:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            profile: server
+          - runner: ubuntu-24.04-arm
+            profile: pi3
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated distribution
+        run: |
+          scratch=$(mktemp -d /tmp/poa-ci.XXXXXX)
+          echo "POA_TEST_HOME=$scratch" >> "$GITHUB_ENV"
+          HOME="$scratch" sh scripts/poa-node/install.sh --profile "${{ matrix.profile }}"
+          HOME="$scratch" "$scratch/.local/bin/poa" node config show
+      - name: Run all tests, including real Kubo
+        working-directory: scripts/poa-node
+        run: |
+          export POA_TEST_KUBO="$POA_TEST_HOME/.poa/bin/ipfs"
+          export POA_TEST_PROFILE="${{ matrix.profile }}"
+          "$POA_TEST_HOME/.poa/bin/node" --test *.test.mjs ../../cloudflare-worker/release-manifest.test.mjs
+      - name: Verify packed files
+        working-directory: scripts/poa-node
+        run: npm pack --dry-run --ignore-scripts
+      - name: Verify service
+        run: |
+          test -x "$POA_TEST_HOME/.local/bin/poa"
+          grep -Fx 'ExecStart=%h/.local/bin/poa node start' scripts/poa-node/poa-node.service

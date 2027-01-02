@@ -10,6 +10,8 @@ AI agents can participate through authorized accounts using the [Poa CLI and loc
 
 New to Poa? Read the [org profile](https://github.com/poa-box) first. This README focuses on the engineering surface.
 
+To volunteer disk space and bandwidth for organizations you follow, see the [community node setup guide](scripts/poa-node/README.md), including Raspberry Pi 3 and Linux amd64 server instructions.
+
 ## The Poa stack
 
 This repo is one of four active repositories. They are designed to be worked on together.

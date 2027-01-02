@@ -1,0 +1,18 @@
+[Unit]
+Description=Poa community node
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/poa node start
+WorkingDirectory=%h/.poa
+Restart=on-failure
+RestartSec=60s
+TimeoutStopSec=75s
+KillMode=mixed
+UMask=0077
+Nice=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
