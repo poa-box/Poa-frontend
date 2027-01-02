@@ -250,9 +250,10 @@ export function kubo(home) {
       const valid = value => Number.isSafeInteger(value) && value >= 0
       if (!valid(result.TotalSize) || !valid(result.UniqueBlocks) || !valid(result.SharedSize) ||
           !Array.isArray(result.DagStats) || result.DagStats.length !== roots.length) throw Error('Incomplete pin measurement')
-      // The RPC schema describes Cid as a string, but Kubo's Go CID type
-      // can serialize as a DAG-JSON link object.
-      const byRoot = new Map(result.DagStats.map(row => [typeof row.Cid === 'string' ? row.Cid : row.Cid?.['/'], row.Size]))
+      // Kubo omits zero-valued per-DAG Size (e.g. the empty raw block).
+      // Require a positive block count before accepting the omitted zero.
+      const byRoot = new Map(result.DagStats.map(row => [typeof row.Cid === 'string' ? row.Cid : row.Cid?.['/'],
+        Object.hasOwn(row, 'Size') ? row.Size : valid(row.NumBlocks) && row.NumBlocks > 0 ? 0 : undefined]))
       if (byRoot.size !== roots.length || roots.some(root => !valid(byRoot.get(root)))) throw Error('Incomplete pin measurement')
       return { bytes: result.TotalSize, blocks: result.UniqueBlocks, sharedBytes: result.SharedSize, roots: roots.length, directPins, byRoot }
     },
