@@ -4,7 +4,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%h/.poa/bin/node --max-old-space-size=96 %h/.poa/community/cli.mjs node start
+ExecStart=%h/.local/bin/poa node start
 WorkingDirectory=%h/.poa
 Restart=on-failure
 RestartSec=60s

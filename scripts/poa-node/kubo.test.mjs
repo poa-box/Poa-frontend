@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { daemonEnv, kubo, load, save } from './kubo.mjs'
 import { sync } from './sync.mjs'
+import { fixture } from './car-fixture.mjs'
+import { verifyCar } from './frontend.mjs'
 
 // Kubo 0.43.2 offline add of n copies of 0x14, unixfs-v0-2015 defaults.
 const vectors = [
@@ -148,7 +150,7 @@ test('peer fallback accepts only one canonical root block and stops a pending re
   assert.equal(calls, count)
 })
 
-test('isolated Pi profile works from empty repo through restart', {
+test('isolated Kubo profile works from empty repo through restart, including CAR import and named pin ownership', {
   skip: !process.env.POA_TEST_KUBO && 'Set POA_TEST_KUBO to an absolute Kubo binary path',
   timeout: 90000,
 }, async t => {
@@ -168,12 +170,18 @@ test('isolated Pi profile works from empty repo through restart', {
   mkdirSync(join(home, 'bin'))
   symlinkSync(process.env.POA_TEST_KUBO, join(home, 'bin/ipfs'))
   const run = (...args) => execFileSync(process.execPath, [cli, 'node', ...args], { env, encoding: 'utf8' })
-  run('init', '--profile', 'pi3')
-  run('init', '--profile', 'pi3')
+  const profile = process.env.POA_TEST_PROFILE || 'pi3'
+  run('init', '--profile', profile)
+  run('init', '--profile', profile)
   const path = join(home, 'ipfs/config')
   const cfg = load(path)
-  assert.equal(cfg.Provide.DHT.MaxWorkers, 2)
-  assert.equal(cfg.Swarm.ConnMgr.HighWater, 24)
+  if (profile === 'pi3') {
+    assert.equal(cfg.Provide.DHT.MaxWorkers, 2)
+    assert.equal(cfg.Swarm.ConnMgr.HighWater, 24)
+  }
+  assert.equal(JSON.parse(run('config', 'show')).profile, profile)
+  run('config', 'set', 'sync.interval', '15m')
+  assert.equal(JSON.parse(run('config', 'show')).limits.interval, 900)
   assert.equal(cfg.Gateway.NoFetch, true)
   assert.equal(cfg.Addresses.API, '/unix' + home + '/ipfs-api.sock')
   assert.equal(daemonEnv(home, true).GOMEMLIMIT, '160MiB')
@@ -189,12 +197,13 @@ test('isolated Pi profile works from empty repo through restart', {
     { env: daemonEnv(home, true), input: bytes, encoding: 'utf8' }).trim()
   const client = kubo(home)
   const start = async () => {
+    const prior = existsSync(join(home, 'community-status.json')) ? load(join(home, 'community-status.json')).at : null
     child = spawn(process.execPath, [cli, 'node', 'start'], { env })
     child.stdout.on('data', chunk => { log += chunk })
     child.stderr.on('data', chunk => { log += chunk })
     for (let i = 0; i < 100; i++) {
       if (child.exitCode !== null) assert.fail(log)
-      if (existsSync(join(home, 'community-status.json'))) {
+      if (existsSync(join(home, 'community-status.json')) && !load(join(home, 'community-status.json')).inProgress && load(join(home, 'community-status.json')).at !== prior) {
         try { await client.ready(); return } catch {}
       }
       await delay(150)
@@ -228,11 +237,23 @@ test('isolated Pi profile works from empty repo through restart', {
     await client.pin(root, data)
     assert.deepEqual(await client.peerFile(root), data)
   }
+  const release = fixture()
+  const car = join(home, 'fixture.car')
+  writeFileSync(car, release.car)
+  await verifyCar(car, release.cid)
+  await client.importRelease(release.cid, car, release.car.length)
+  assert.equal((await client.namedPins())[release.cid]?.Name, 'poa-frontend')
+  assert.equal((await client.namedPins())[smallCid]?.Name, 'poa-community')
+  assert.equal(await client.removeOwned(release.cid, 'wrong'), false)
+  expectedPins.add(release.cid)
   await stop()
   assert(!existsSync(join(home, 'ipfs/api')))
   await start()
   assert.deepEqual(await client.pins(), expectedPins)
   assert(run('status').includes('Kubo online, ' + expectedPins.size + ' recursive pins'))
+  assert.equal(await client.removeOwned(release.cid, 'poa-frontend'), true)
+  expectedPins.delete(release.cid)
+  assert.deepEqual(await client.pins(), expectedPins)
   await stop()
   cfg.Gateway.NoFetch = false
   save(path, cfg)

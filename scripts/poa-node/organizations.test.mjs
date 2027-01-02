@@ -34,18 +34,15 @@ function directory(gnosis, arbitrum = []) {
   };
 }
 
-test('short names map to the current organizations and never to the unmigrated Argus', async () => {
-  const gnosis = [org(1, 'Argus', null), org(2, 'Decentral Park'), org(3, 'Kansas Blockchain'), org(4, 'Argus II')];
-  const fetchImpl = directory(gnosis, [org(5, 'Poa')]);
+test('arbitrary exact names resolve without hardcoded aliases', async () => {
+  const fetchImpl = directory([org(1, 'Unmigrated', null), org(2, 'Future Collective'), org(3, 'DCP')], [org(5, 'Poa')]);
   for (const [input, name, number] of [
-    ['Poa', 'Poa', 5], [' poa ', 'Poa', 5], ['DCP', 'Decentral Park', 2], ['decentral-park', 'Decentral Park', 2],
-    ['KUBI', 'Kansas Blockchain', 3], ['argus-ii', 'Argus II', 4], ['Argus 2', 'Argus II', 4], ['argus2', 'Argus II', 4],
+    [' poa ', 'Poa', 5], ['future-collective', 'Future Collective', 2], ['DCP', 'DCP', 3],
   ]) {
     const chainId = number === 5 ? 42161 : 100;
     assert.deepEqual(await resolveOrg(input, { fetchImpl }), { id: id(number), name, chainId, endpoint: CHAIN_ENDPOINTS[chainId] });
   }
-  await assert.rejects(resolveOrg('argus', { fetchImpl }), /No supported/);
-  await assert.rejects(resolveOrg('argus-ii', { fetchImpl: directory([org(1, 'Argus')]) }), /No supported/);
+  for (const name of ['unmigrated', 'kubi', 'argus 2', 'argus2']) await assert.rejects(resolveOrg(name, { fetchImpl }), /No supported/);
 });
 
 test('authority requires a real address, strict binding and positive integer cutover', () => {

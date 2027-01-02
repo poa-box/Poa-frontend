@@ -55,7 +55,7 @@ export async function graph(endpoint, query, variables = {}, fetchImpl = globalT
 }
 
 // Mirrors isSupportedOrganization in poa-app/src/lib/supportedOrganizations.js.
-// Aliases are only name lookups. Every organization must have indexed authority.
+// Every organization must have indexed authority.
 export function isSupportedOrganization(row) {
   const authority = row?.membershipAuthority;
   return typeof authority?.id === 'string'
@@ -66,14 +66,6 @@ export function isSupportedOrganization(row) {
     && /^\d+$/.test(String(authority.cutoverAt))
     && BigInt(authority.cutoverAt) > 0n;
 }
-
-const aliases = new Map([
-  ['kubi', 'kansas blockchain'],
-  ['dcp', 'decentral park'],
-  ['argus 2', 'argus ii'],
-  ['argus2', 'argus ii'],
-  ['argusii', 'argus ii'],
-]);
 
 function normalize(name) {
   if (typeof name !== 'string' || /[\p{Cc}\p{Bidi_Control}]/u.test(name)) return '';
@@ -106,7 +98,7 @@ export async function checkOrg(org, { fetchImpl = globalThis.fetch } = {}) {
 async function findByName(chainId, name, fetchImpl) {
   const matches = [];
   let after = '0x';
-  for (;;) {
+  for (let page = 0; page < 400; page++) {
     const { organizations } = await graph(CHAIN_ENDPOINTS[chainId], DIRECTORY, { after }, fetchImpl);
     if (!Array.isArray(organizations)) throw new Error('Missing organization directory');
     for (const row of organizations) {
@@ -116,6 +108,7 @@ async function findByName(chainId, name, fetchImpl) {
     }
     if (organizations.length < PAGE_SIZE) return matches;
   }
+  throw new Error('Organization directory exceeded lookup limit');
 }
 
 export async function resolveOrg(name, { fetchImpl = globalThis.fetch } = {}) {
@@ -125,7 +118,7 @@ export async function resolveOrg(name, { fetchImpl = globalThis.fetch } = {}) {
   if (explicit) return checkOrg({ chainId: Number(explicit[1]), id: explicit[2] }, { fetchImpl });
 
   // A failed chain could conceal another match. Only resolve after both succeed.
-  const target = aliases.get(input) ?? input;
+  const target = input;
   const matches = (await Promise.all(Object.keys(CHAIN_ENDPOINTS).map(
     chainId => findByName(Number(chainId), target, fetchImpl),
   ))).flat();

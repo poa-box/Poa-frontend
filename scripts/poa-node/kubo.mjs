@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { request } from 'node:http'
 import { asCid } from './cid.mjs'
@@ -20,7 +20,7 @@ export function profile(pi) {
 }
 
 export function daemonEnv(home, pi) {
-  const { memory, cores } = profile(pi)
+  const { memory, cores } = typeof pi === 'object' ? pi : profile(pi)
   return { ...process.env, IPFS_PATH: join(home, 'ipfs'), GOMEMLIMIT: memory,
     GOMAXPROCS: String(cores), GOLOG_LOG_LEVEL: 'error', DO_NOT_TRACK: '1', IPFS_TELEMETRY: 'off' }
 }
@@ -28,6 +28,17 @@ export function daemonEnv(home, pi) {
 export function binary(home) {
   const local = join(home, 'bin', 'ipfs')
   return existsSync(local) ? local : 'ipfs'
+}
+
+export function applyStorageTarget(home, bytes) {
+  const path = join(home, 'ipfs/config')
+  const config = load(path)
+  // Kubo's own GC watermark is a target, not an enforced quota.
+  const value = String(bytes) + 'B'
+  if (config.Datastore.StorageMax !== value) {
+    config.Datastore.StorageMax = value
+    save(path, config)
+  }
 }
 
 export function validateRepo(home) {
@@ -142,8 +153,8 @@ function rawImageCid(bytes) {
 // Reuse the local socket. No extra Go process or temporary file per CID.
 export function kubo(home) {
   const socketPath = join(home, 'ipfs-api.sock')
-  async function rpc(method, params = {}, bytes, max = 2 * MiB, { expected, signal } = {}) {
-    const timeout = AbortSignal.timeout(35000)
+  async function rpc(method, params = {}, bytes, max = 2 * MiB, { expected, signal, upload } = {}) {
+    const timeout = AbortSignal.timeout(upload ? 240000 : 35000)
     return new Promise((resolve, reject) => {
       const req = request({ method: 'POST', socketPath, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         path: '/api/v0/' + method + '?' + new URLSearchParams(params),
@@ -165,19 +176,30 @@ export function kubo(home) {
           if (res.statusCode !== 200 || res.trailers['x-stream-error']) return reject(Error('Kubo failed ' + method))
           if (expected) return n === expected.length ? resolve() : reject(Error('Read-back failed'))
           const body = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, n)
-          try { resolve(method === 'block/get' ? body : JSON.parse(body)) } catch (err) { reject(err) }
+          try {
+            if (method === 'dag/import') return resolve(body.toString('utf8').trim().split(/\n/).filter(Boolean).map(line => JSON.parse(line)))
+            resolve(method === 'block/get' ? body : JSON.parse(body))
+          } catch (err) { reject(err) }
         })
       })
       req.on('error', reject)
-      if (!bytes) return req.end()
+      if (!bytes && !upload) return req.end()
       const boundary = randomUUID()
       const header = Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="data"\r\nContent-Type: application/octet-stream\r\n\r\n')
       const footer = Buffer.from('\r\n--' + boundary + '--\r\n')
       req.setHeader('Content-Type', 'multipart/form-data; boundary=' + boundary)
-      req.setHeader('Content-Length', header.length + bytes.length + footer.length)
+      req.setHeader('Content-Length', header.length + (upload?.size ?? bytes.length) + footer.length)
       req.write(header)
-      req.write(bytes)
-      req.end(footer)
+      if (upload) {
+        const stream = createReadStream(upload.path)
+        stream.on('error', err => req.destroy(err))
+        req.on('close', () => stream.destroy())
+        stream.on('end', () => req.end(footer))
+        stream.pipe(req, { end: false })
+      } else {
+        req.write(bytes)
+        req.end(footer)
+      }
     })
   }
   async function add(cid, bytes, onlyHash, { signal } = {}) {
@@ -193,7 +215,26 @@ export function kubo(home) {
     }, bytes, undefined, { signal })
     return result.Hash === cid
   }
+  const namedPins = async () => (await rpc('pin/ls', { type: 'recursive', stream: false, names: true }, undefined, 8 * MiB)).Keys ?? {}
   return {
+    namedPins,
+    directPins: async () => new Set(Object.keys((await rpc('pin/ls', { type: 'direct', stream: false }, undefined, 8 * MiB)).Keys ?? {})),
+    async removeOwned(cid, name, { signal } = {}) {
+      const current = (await namedPins())[cid]
+      if (current?.Type !== 'recursive' || current?.Name !== name) return false
+      const { Pins } = await rpc('pin/rm', { arg: cid, recursive: true }, undefined, undefined, { signal })
+      return Pins?.includes(cid) === true
+    },
+    async importRelease(cid, path, size, { signal } = {}) {
+      // CAR verified locally before this call; all reachable blocks are included.
+      // Pin roots in the import operation itself, under Kubo's GC lock.
+      const results = await rpc('dag/import', { 'pin-roots': true, silent: false, 'fast-provide-root': false, 'fast-provide-dag': false }, undefined, 2 * MiB, { signal, upload: { path, size } })
+      if (results.some(result => result.Root?.PinErrorMsg)) throw Error('Kubo could not pin release root')
+      const pins = await namedPins()
+      if (!pins[cid]) throw Error('Kubo did not confirm release pin')
+      // Name the newly installed root. Retention checks the name before removal.
+      await rpc('pin/add', { arg: cid, recursive: true, name: 'poa-frontend' }, undefined, undefined, { signal })
+    },
     stats: () => rpc('repo/stat', { 'size-only': true }),
     pins: async () => new Set(Object.keys((await rpc('pin/ls', { type: 'recursive', stream: false }, undefined, 8 * MiB)).Keys ?? {})),
     async ready() {
@@ -212,12 +253,12 @@ export function kubo(home) {
       return raw ? block : singleChunkBytes(block)
     },
     verify: (cid, bytes, options) => add(cid, bytes, true, options),
-    async pin(cid, bytes) {
-      if (!await add(cid, bytes, false)) throw Error('Wrong local CID')
-      await rpc('cat', { arg: cid, length: bytes.length + 1 }, undefined, bytes.length, { expected: bytes })
+    async pin(cid, bytes, { signal } = {}) {
+      if (!await add(cid, bytes, false, { signal })) throw Error('Wrong local CID')
+      await rpc('cat', { arg: cid, length: bytes.length + 1 }, undefined, bytes.length, { expected: bytes, signal })
       // Only commit a pin after read-back. An interruption leaves at most
       // unpinned blocks for GC and the next sync will retry the file.
-      const { Pins } = await rpc('pin/add', { arg: cid, recursive: true, name: 'poa-community' })
+      const { Pins } = await rpc('pin/add', { arg: cid, recursive: true, name: 'poa-community' }, undefined, undefined, { signal })
       if (!Pins?.includes(cid)) throw Error('Kubo did not confirm the pin')
     },
   }

@@ -7,14 +7,18 @@ import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { binary, daemonEnv, initRepo, kubo, load, profile, save, validateRepo } from './kubo.mjs'
+import { applyStorageTarget, binary, daemonEnv, initRepo, kubo, load, save, validateRepo } from './kubo.mjs'
 import { resolveOrg } from './organizations.mjs'
 import { freeBytes, key, summary, sync } from './sync.mjs'
+import { defaults, profiles, setConfig, validateConfig } from './config.mjs'
+import { syncFrontend } from './frontend.mjs'
+import { atomicText, metrics, retain } from './maintenance.mjs'
 
-const usage = `poa node init [--profile pi3]
+const usage = `poa node init [--profile pi3|standard|server]
 poa node follow <name or chainId:organizationId>
-poa node start                  Serve and sync hourly in the foreground
+poa node start                  Serve and sync at configured interval in the foreground
 poa node sync [--dry-run|--wait|--retry-now]       Refresh once against a running node
+poa node config show | set <setting> <value>
 poa node status                 Show followed identities and last refresh
 poa node unfollow <chainId:organizationId>   Stop updates, retain existing pins`
 
@@ -22,11 +26,7 @@ const home = resolve(process.env.POA_HOME || join(homedir(), '.poa'))
 const configFile = join(home, 'community.json')
 const reportFile = join(home, 'community-status.json')
 const client = kubo(home)
-const readConfig = () => {
-  const config = load(configFile)
-  if (config.version !== 1 || typeof config.pi !== 'boolean' || !Array.isArray(config.follows)) throw Error('Invalid community node configuration')
-  return config
-}
+const readConfig = () => validateConfig(load(configFile))
 
 async function exclusive(name, fn) {
   if (process.platform === 'linux') {
@@ -58,20 +58,58 @@ async function exclusive(name, fn) {
 async function refresh({ dryRun = false, retryNow = false, shutdown } = {}) {
   return exclusive('community-refresh', async () => {
     const config = readConfig()
-    await client.ready()
     const previous = existsSync(reportFile) ? load(reportFile) : undefined
-    const signal = shutdown && AbortSignal.any([shutdown, AbortSignal.timeout(12 * 60 * 1000)])
-    const report = await sync({ config, client, previous, dryRun, retryNow, signal, free: () => freeBytes(home) })
+    const deadline = AbortSignal.timeout(config.limits.deadline * 1000)
+    const signal = shutdown ? AbortSignal.any([shutdown, deadline]) : deadline
+    let report
+    try {
+      await client.ready()
+      // Release sync runs first, giving large website updates a chance even
+      // while many organization files are waiting. It has a separate budget.
+      const frontend = dryRun ? undefined : await syncFrontend({ config, client, home, signal, free: () => freeBytes(home) })
+      report = await sync({ config, client, previous, dryRun, retryNow, signal, free: () => freeBytes(home) })
+      if (dryRun) {
+        const preview = await retain({ config, client, previous, report, signal, dryRun: true })
+        if (preview.removed.length) console.log('Would unpin after grace period:', preview.removed.join(', '))
+      } else {
+        report.frontend = frontend
+        // Record progress before performing optional retention so a crash
+        // cannot cause the next run to misidentify owned pins.
+        report.owned = { ...previous?.owned }
+        for (const cid of report.newlyPinned) report.owned[cid] = { kind: 'org', added: Date.now() }
+        if (frontend?.newlyPinned) report.owned[frontend.cid] = { kind: 'frontend', added: Date.now() }
+        report.complete = report.complete && (!frontend.enabled || frontend.ok)
+        report.lastSuccess = report.complete ? report.at : previous?.lastSuccess
+        save(reportFile, { ...report, inProgress: true, complete: false, lastSuccess: previous?.lastSuccess })
+        Object.assign(report, await retain({ config, client, previous: report, report, frontend, signal }))
+        report.diskFree = freeBytes(home)
+        report.repoBytes = (await client.stats()).RepoSize
+      }
+    } catch (error) {
+      if (dryRun) throw error
+      report = { ...(report ?? previous ?? { orgs: [], total: 0, remaining: 0, added: 0, bytes: 0, failed: [] }),
+        at: new Date().toISOString(), complete: false, error: error.message,
+        lastSuccess: previous?.lastSuccess }
+    }
+    if (!dryRun) {
+      delete report.inProgress
+      save(reportFile, report)
+      if (config.metrics) {
+        try { atomicText(config.metrics, metrics(report)) }
+        catch (error) { console.error('Metrics export:', error.message) }
+      }
+    }
     shutdown?.throwIfAborted()
-    if (!dryRun) save(reportFile, report)
     console.log(report.at, dryRun ? 'Preview' : 'Sync')
     console.log(summary(report))
+    if (report.frontend?.enabled) console.log('Frontend:', report.frontend.ok ? report.frontend.cid : report.frontend.error)
+    if (report.error) console.error(report.error)
     return report
   })
 }
 
 async function run() {
-  const { pi } = readConfig()
+  const config = readConfig()
   const abort = new AbortController()
   let daemon
   let failure
@@ -84,9 +122,10 @@ async function run() {
   process.once('SIGTERM', stop)
   try {
     if (process.env.POA_EXTERNAL_KUBO !== '1') {
+      applyStorageTarget(home, config.limits.storageMax)
       // Put Kubo in its own process group so terminal Ctrl+C reaches it only once.
       daemon = spawn(binary(home), ['daemon', '--enable-gc', '--migrate=false'],
-        { env: daemonEnv(home, pi), detached: true, stdio: ['ignore', 'inherit', 'inherit'] })
+        { env: daemonEnv(home, config.limits), detached: true, stdio: ['ignore', 'inherit', 'inherit'] })
       daemon.once('error', err => { failure = err; abort.abort() })
       daemon.once('exit', () => {
         if (!abort.signal.aborted) failure = Error('Kubo exited unexpectedly')
@@ -101,8 +140,13 @@ async function run() {
     }
     while (!abort.signal.aborted) {
       try { await refresh({ shutdown: abort.signal }) } catch (err) { if (!abort.signal.aborted) console.error(err.message) }
-      await delay(profile(pi).interval * 1000, null, { signal: abort.signal })
-        .catch(err => { if (err.name !== 'AbortError') throw err })
+      const finished = Date.now()
+      while (!abort.signal.aborted) {
+        const remaining = finished + readConfig().limits.interval * 1000 - Date.now()
+        if (remaining <= 0) break
+        await delay(Math.min(remaining, 10000), null, { signal: abort.signal })
+          .catch(err => { if (err.name !== 'AbortError') throw err })
+      }
     }
     if (failure) throw failure
   } finally { stop() }
@@ -118,21 +162,32 @@ async function main([topic, action, ...args]) {
     throw Error('Use a private, short POA_HOME directory owned by you. Run poa node init first.')
   }
   if (action === 'init') {
-    if (args.length && (args.length !== 2 || args[0] !== '--profile' || args[1] !== 'pi3')) throw Error(usage)
+    if (args.length && (args.length !== 2 || args[0] !== '--profile' || !profiles.includes(args[1]))) throw Error(usage)
     return exclusive('community-refresh', async () => {
-      const pi = args[1] === 'pi3'
+      const name = args[1] ?? 'standard'
       if (existsSync(configFile)) {
         validateRepo(home)
-        if (args.length && readConfig().pi !== pi) throw Error('Profile is chosen at initialization')
+        if (args.length && readConfig().profile !== name) throw Error('Profile is chosen at initialization')
       } else {
-        initRepo(home, pi)
-        save(configFile, { version: 1, pi, follows: [] })
+        initRepo(home, name === 'pi3')
+        const config = defaults(name)
+        applyStorageTarget(home, config.limits.storageMax)
+        save(configFile, config)
       }
       console.log('Community node ready in ' + home)
     })
   }
   if (!existsSync(configFile)) throw Error('Run poa node init first')
   validateRepo(home)
+  if (action === 'config') {
+    if (args.length === 1 && args[0] === 'show') return console.log(JSON.stringify(readConfig(), null, 2))
+    if (args.length === 3 && args[0] === 'set') return exclusive('community-refresh', async () => {
+      const next = setConfig(readConfig(), args[1], args[2])
+      save(configFile, next)
+      console.log('Saved', args[1], '— restart service for Kubo memory, CPU or storage target changes.')
+    })
+    throw Error(usage)
+  }
   if ((action === 'follow' || action === 'unfollow') && args.length) {
     return exclusive('community-refresh', async () => {
       const config = readConfig()
@@ -140,7 +195,7 @@ async function main([topic, action, ...args]) {
         const { id, chainId, name } = await resolveOrg(args.join(' '))
         const org = { id, chainId, name }
         if (!config.follows.some(f => key(f) === key(org))) {
-          if (config.follows.length >= 32) throw Error('Follow limit reached')
+          if (config.follows.length >= config.limits.followLimit) throw Error('Follow limit reached')
           config.follows.push(org)
           save(configFile, config)
         }
@@ -163,7 +218,7 @@ async function main([topic, action, ...args]) {
     }
     const dry = args[0] === '--dry-run'
     const report = await refresh({ dryRun: dry, retryNow: args[0] === '--retry-now' })
-    if (report.orgs.some(org => org.error) || (!dry && !report.complete)) process.exitCode = 2
+    if (report.error || report.orgs.some(org => org.error) || (!dry && !report.complete)) process.exitCode = 2
     return
   }
   if (args.length) throw Error(usage)
@@ -176,7 +231,7 @@ async function main([topic, action, ...args]) {
   }
   if (action === 'status') {
     const config = readConfig()
-    console.log('Profile', config.pi ? 'pi3' : 'standard')
+    console.log('Profile', config.profile)
     for (const org of config.follows) console.log(org.name, key(org))
     try {
       await client.ready()
@@ -186,6 +241,8 @@ async function main([topic, action, ...args]) {
       const report = load(reportFile)
       console.log('Last sync', report.at)
       console.log(summary(report))
+      if (report.error) console.log('Last attempt failed:', report.error)
+      if (report.frontend?.enabled) console.log('Frontend:', report.frontend.ok ? report.frontend.cid : report.frontend.error)
     }
     return
   }

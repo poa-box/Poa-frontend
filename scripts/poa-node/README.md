@@ -1,93 +1,129 @@
 # Poa community node
 
-Keep a local copy of an organization's public files and serve them to IPFS peers. Each volunteer chooses which organizations to follow. No wallet, signing key, API key or paid pinning account is needed. This is a standalone CLI. If you already use the separate Poa governance CLI, use an explicit path for the community CLI so the two commands don't conflict.
+Volunteer disk space and bandwidth for any supported Poa organization and optionally the deployed Poa frontend. Each device independently verifies public references and serves content over IPFS. No wallet, signing key, paid account or secrets are required. This standalone CLI is separate from the governance CLI.
 
-## Raspberry Pi 3 on Ethernet
+## Install (Linux ARM64 or AMD64)
 
-Use a fresh 64-bit Raspberry Pi OS installation with wired Internet and several GiB free. Run as your regular user. From the root of a source checkout, install the node and follow four organizations with
+Use 64-bit Raspberry Pi OS or Ubuntu/Debian Linux (including Intel Mac minis running Ubuntu). Run as an ordinary user with wired Internet and sufficient disk space. The installer checks architecture and verifies pinned Node 22.23.2 and Kubo 0.43.2 downloads against publisher checksums before installing; it refuses to overwrite existing installations and doesn't install globally.
 
-```sh
-sh scripts/poa-node/install-pi3.sh poa dcp argus-ii kubi
-```
-
-If you downloaded the release archive, use this installation command sequence instead.
+From a checkout:
 
 ```sh
-tar -xzf poa-community-node-0.3.0.tgz
-cd package
-sh install-pi3.sh poa dcp argus-ii kubi
+# Raspberry Pi 3:
+sh scripts/poa-node/install.sh --profile pi3
+# Intel Mac mini / larger Linux host:
+sh scripts/poa-node/install.sh --profile server
+# Other Linux machines, balanced defaults:
+sh scripts/poa-node/install.sh --profile standard
 ```
 
-After either installation, start the node in the foreground.
+The legacy `install-pi3.sh` entry point remains available and defaults to the Pi profile. A complete ARM64 release bundle may use `--bundled-kubo` for the older pinned Poa fork; the default uses official Kubo. A packed npm archive includes both installer entry points. From its extracted package directory, use `sh install.sh --profile ...`. Dependencies: curl, xz, tar, sha256sum, sha512sum, awk, install. On other platforms, manually install Node 22+ and Kubo 0.43.2 and run `node scripts/poa-node/cli.mjs node init --profile standard`. No Linux service installer is provided for macOS itself.
+
+Each installation generates its own private identity and repository in `~/.poa`. Do not clone Kubo configurations across nodes. `POA_HOME` can select a short, private directory for manual installations, but the included user service uses the default location. Never expose Kubo's private Unix control socket or local no-fetch gateway. The default IPFS repository is never taken over.
+
+## Choose organizations and settings
+
+Use the actual registered organization name, not a project-specific alias. Name matching is case-insensitive, normalizes whitespace/hyphens, and accepts arbitrary eligible organizations. If several match, the CLI lists exact chain/ID choices. Names can change; subsequent refreshes check the saved identity. Example:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
-poa node start
+poa node follow "Poa"
+poa node follow "Kansas Blockchain"
+poa node follow "Decentral Park"
+poa node follow "Argus II"
+poa node config show
 ```
 
-The installer requires curl, xz, tar, sha256sum and install. It downloads the pinned ARM64 builds of [Node 22.23.2](https://nodejs.org/dist/v22.23.2/) and [Kubo 0.43.2](https://github.com/ipfs/kubo/releases/tag/v0.43.2), checks both SHA-256 digests, then installs inside your home directory. It refuses to overwrite an existing installation. Omit the four names to start with no follows. Each device generates its own identity. Never copy another node's Kubo configuration.
+These are examples only; there is no built-in list or project-specific alias. Follow entries using the exact indexed name if it differs, or a verified `chainId:organizationId`.
 
-The complete Poa bundle also includes a Linux ARM64 build of the [Poa Kubo fork](https://github.com/hudsonhrh/kubo/tree/perf/poa-0.43.2). To opt in on a fresh Pi, run `sh install-pi3.sh --bundled-kubo poa dcp argus-ii kubi` from the bundle's `pi3` folder. This uses the adjacent `kubo-linux-arm64` binary after checking its SHA-256 digest. The fork adds garbage collection and Go client changes to Kubo 0.43.2. It requires separate maintenance when upstream releases fixes. The standalone archive and the default command use the official release.
-
-The foreground process refreshes immediately, then hourly. To keep the Pi serving after logout or reboot, stop the foreground process with Ctrl+C and enable the installed user service. The last command may require administrator approval on the Pi.
+For a 32 GB, 1 TB Linux server hosting additional services, the following is an example rather than a universal default:
 
 ```sh
+poa node config set sync.interval 15m
+poa node config set storage.max 50GB
+poa node config set storage.minFree 50GiB
+poa node config set resources.memory 512MiB
+poa node config set resources.cores 4
+poa node config set sync.workers 4
+poa node config set frontend.enabled true
+poa node config set frontend.keep 3
+```
+
+Settings persist in `community.json`; old version 1 configs migrate in memory transparently and are saved in the new schema on the first edit. A profile is selected on initialization. Configuration changes validate together before being saved. Live sync settings are used on the next refresh, and interval changes are re-read within 10 seconds while waiting. Restart the service for Kubo memory, CPU and storage target changes.
+
+| Setting | Pi 3 | Standard | Server |
+|---|---:|---:|---:|
+| `sync.interval` | 1h | 1h | 1h |
+| `sync.workers` | 1 | 3 | 4 |
+| `resources.memory` (Go soft memory target) | 160MiB | 256MiB | 512MiB |
+| `resources.cores` (Go scheduler parallelism) | 2 | 2 | 4 |
+| `sync.batch` (roots/refresh) | 128 | 512 | 512 |
+| `sync.budget` (new import bytes/refresh) | 64MiB | 256MiB | 256MiB |
+| `sync.maxFile` (UnixFS) | 8MiB | 8MiB | 32MiB |
+| `sync.deadline` | 12m | 12m | 12m |
+| `storage.max` (Kubo GC target) | 2GB | 2GB | 50GB |
+| `storage.minFree` | 1GiB | 1GiB | 10GiB |
+| `organizations.max` | 32 | 32 | 32 |
+| `frontend.maxBytes` (separate CAR limit) | 128MiB | 256MiB | 512MiB |
+| Node heap (installer launcher) | 96MiB | 256MiB | 768MiB |
+
+Sizes: MB/GB (decimal), MiB/GiB (binary); durations: s/m/h/d. Raw files remain capped at 1 MiB. UnixFS max is 64 MiB (Pi 3 limited to 8 MiB and one worker). The node checks at most 10,000 public inventory references per refresh. New imports stop before 90% of the configured/live repo storage target or free-space reserve. These are **soft targets**, not hard quotas, CPU limits, RSS limits or network bandwidth caps. Failed requests, transient blocks, Kubo GC, peer uploads, announcements and other processes consume additional resources. Use an OS/network policy for hard limits if needed. Full paginated authority/inventory reconciliation remains intentional; do not use stale data after a failed lookup.
+
+## Start and maintain
+
+```sh
+# First run in foreground (Ctrl+C stops cleanly)
+poa node start
+
+# Or enable the installed user service (after stopping foreground):
 systemctl --user daemon-reload
 systemctl --user enable --now poa-node.service
 loginctl enable-linger "$USER"
+systemctl --user status poa-node.service
+journalctl --user -u poa-node.service -f
 ```
 
-Use `systemctl --user status poa-node.service` to inspect it and `systemctl --user disable --now poa-node.service` to stop it. The service keeps the repository and subscriptions on disk. A router or firewall can limit incoming peer connections. The node uses a random TCP swarm port. Never expose the local gateway or control socket to the Internet.
+Linger may require administrator approval; it allows the user service to start after boot, even without an SSH session. Use `systemctl --user restart poa-node.service` after Kubo startup settings change, and `systemctl --user disable --now poa-node.service` to stop automatic operation. The repository and follows remain on disk.
 
-## Other Linux and macOS hosts
+- `poa node status`: followed identities, connectivity, pins and last refresh.
+- `poa node sync --dry-run`: check current public inventory and preview eligible organization retention; no downloads, state edits or pruning. Does not download the website or preview frontend rotation.
+- `poa node sync`: refresh immediately against running Kubo; `--wait` allows startup time. Partial/incomplete refresh exits 2.
+- `poa node sync --retry-now`: bypass the 1h/2h/4h per-file retry backoff once. Newly referenced roots get priority without permanently starving retries.
+- `poa node unfollow <chainId:organizationId>`: stop updates. By default existing pins stay.
+- `poa node config set retention.mode current`: opt in to removing service-owned organization pins absent from every current follow after `retention.grace` (default 7d, configurable 1–365d). No pruning during failed authority discovery or interrupted scans. Unknown or renamed pins are preserved. Never use this mode if you intend to keep historical files indefinitely.
 
-Install Node 22 and Kubo 0.43.2. From this repository, run `npm install --global ./scripts/poa-node` if you want the standalone executable and have no other `poa` command. To avoid installing globally, replace `poa` with `node scripts/poa-node/cli.mjs` below.
+Pins are identified by the persisted ownership ledger plus Kubo pin names. Existing pins, including previous-version pins without a ledger, are never assumed owned. Rename a pin to a different name before relying on it as a separately managed pin (`ipfs pin add --name=manual <CID>` against the dedicated repo); don't manage pins concurrently with refresh/retention. A crash may leave an extra retained pin, which is preferable to accidentally deleting data. Unpinning only removes protection; GC reclaims unreferenced blocks later.
+
+## Frontend releases
+
+Set `frontend.enabled true` to follow the deployed website. The production Worker serves `https://poa.box/.well-known/poa-release.json` from its actual deployed SITE_CID, with no cache. This endpoint will become live only after a deployment containing the Worker change. The node checks this endpoint each refresh and skips an already pinned release.
+
+A new site is fetched as a CARv1 from a fixed trustless IPFS gateway; the manifest cannot inject a gateway URL. The node streams the archive to a private temporary file, checks its byte/disk budget and deadline, verifies the single expected root, SHA-256 content hashes of all blocks, supported UnixFS/raw codecs and full reachable DAG (no missing or unrelated blocks), then imports and recursively pins through the private Kubo socket. No unrestricted directory traversal is triggered on unverified network input. A gateway may not have the site or may be unavailable; the last known good release stays pinned and the next refresh retries. The configured maximum (and disk reserve) may need adjustment if the site grows. Current plus two prior *successfully acquired* releases are retained by default; only confirmed owned named pins are candidates for rotation, and a failed refresh never removes them. Historical releases never obtained by this node are not fabricated or fetched from untrusted sources.
+
+## Monitoring
+
+`community-status.json` tracks last attempt, completion, last successful refresh, organization inventory, retry data, release pin status, owned pins, disk and repo use. Errors are recorded even if the sync fails before inventory processing. For Prometheus Node Exporter's textfile collector, provision a dedicated collector directory writable by the node user and readable by the exporter, and configure the exporter to watch that directory. Then set:
 
 ```sh
-poa node init
-poa node follow poa
-poa node follow dcp
-poa node follow argus-ii
-poa node follow kubi
-poa node start
+poa node config set metrics.path /absolute/collector/directory/poa-community.prom
 ```
 
-Use `poa node init --profile pi3` on a small fresh host. Profile selection is fixed at initialization. By default the node creates a private repository at `~/.poa/ipfs`. Set `POA_HOME` to a short absolute path in a private directory for a separate installation. An existing conventional `~/.ipfs` is never used. The earlier Poa snapshot can be adopted only if its inventory, private socket, local gateway and pinned-only advertising settings are present.
+The node atomically publishes numeric `poa_community_*` metrics (last attempt/success timestamps, completion, file counts, retries, repo/disk bytes, frontend status, ownership). No org names or private data are emitted. Set the value to an empty string to disable the export. No additional HTTP server or public admin port is opened. Grafana can graph these metrics via the existing Prometheus data source; alert on failed/overdue sync and low disk space.
 
-## Manage your subscriptions
+## Safety and data coverage
 
-- `poa node status` prints identities, current daemon connectivity and the last refresh results. The total pin count includes any earlier snapshot.
-- `poa node follow "Kansas Blockchain"` and `poa node follow kubi` identify the same organization. DCP means Decentral Park. Argus 2 resolves to Argus II. The legacy Argus is excluded by its authority status. The CLI supports other eligible organizations too. When names collide, use the exact chain and ID the CLI prints.
-- `poa node sync --dry-run` compares live public references to the local pin list without downloading files or changing the retry schedule. `poa node sync` refreshes immediately. Both require the running daemon. A launch scheduler can use `sync --wait` to wait up to a minute for startup. A partial refresh exits with code 2. Successful pins remain available.
-- If providers cannot supply a file, the node waits one hour before retrying, then two hours, then four hours between attempts. It checks the schedule at each refresh. Newly listed files get priority and the node still checks all organizations every hour. Use `poa node sync --retry-now` to bypass the wait for one pass. The current public inventory, verification and resource limits still apply.
-- `poa node unfollow <chainId:organizationId>` stops future updates. Existing pins remain on disk, including files shared across organizations. Review stored files before manually removing any pins.
+Only public fields enumerated in the Poa supported-organization inventory are eligible: organization metadata, logos, project folders/projects, original task descriptions, proposals, polls, active learning modules, roles and role images. Excludes member profiles, email, submissions, messages and embedded arbitrary URLs. Each refresh verifies indexed membership authority and a consistent per-chain block, isolates failed organizations, and deduplicates roots across follows. Up to four consecutive follows share a query; standard/server checks can overlap two chains. Pi checks serially.
 
-## What gets shared
+Files are retrieved from bounded fixed gateways (The Graph and Pinata) and verified by CID and local Kubo read-back before pinning. The peer fallback only reads single canonical root blocks, not arbitrary linked DAGs. CID integrity does not establish that content is benign. Peers can request public data, and requests reveal root IDs to providers. Kubo advertises pinned content, not arbitrary locally cached blocks. Keep the home directory private and leave the gateway local-only.
 
-Each follow saves the chain and organization ID. Each pass verifies indexed membership authority and reads a consistent snapshot from Poa's public Arbitrum and Gnosis indexes. The inventory covers explicit public file references for organization metadata, logos, project folders, projects, original task descriptions, proposals, polls, active learning modules, roles and role images. It excludes member profiles, email, submissions, messages and arbitrary links inside content. It never follows embedded URLs, follows a redirect to a different organization, or falls back to a prior inventory after an authority check fails.
+## Development and verification
 
-Up to four consecutive follows on one chain share a lookup. Standard nodes can check two independent chains concurrently. The Pi checks one at a time. Oversized queries and responses split into smaller requests. A failed shared request can leave that group unrefreshed until the next scan. An invalid authority or file row excludes only its own organization.
-
-The node does not clone the blockchain, the index database, or every upload. It does not install the separate Poa website and email verification snapshot. Index availability, public gateways and source data determine coverage. A public reference can point to unavailable or untrusted bytes. A matching CID proves the bytes match the reference. Treat the contents as untrusted.
-
-The node asks The Graph and Pinata for files missing from its pin list. A bounded peer fallback handles raw images and single-block files. Requests reveal the identifiers to providers and the node advertises pins on the public IPFS network. Peers can request public content. Kubo may temporarily cache requested blocks, even if rejected. Pinning requires a matching UnixFS or raw identifier and byte-for-byte local read-back. Kubo advertises pinned content, binds its no-fetch gateway to 127.0.0.1 port 8180 and uses a private Unix control socket. Keep the home directory private.
-
-| Resource | Standard | Pi 3 |
-| --- | ---: | ---: |
-| Concurrent file requests | 3 | 1 |
-| Kubo Go memory target | 256 MiB | 160 MiB |
-| File attempts per refresh | 512 | 128 |
-| New file bytes per refresh, up to | 256 MiB | 64 MiB |
-| Connection manager low / high | 20 / 40 | 12 / 24 |
-
-Memory and connection targets are soft. The Pi profile also uses two announcement workers with four provider connections each, batches announcements, and limits the Node heap to 96 MiB in its launcher. See [Kubo provider configuration](https://github.com/ipfs/kubo/blob/v0.43.2/docs/config.md#providedhtmaxworkers). Downloads stay in memory until validated. Only active pins, Kubo's working data and a small status file need persistent storage. Actual network traffic includes failed requests, public peer traffic and announcements. Outgoing bandwidth is uncapped.
-
-Both profiles use 8 MiB per UnixFS file, 1 MiB per raw image, up to 32 follows, 10,000 file references per pass, and a 12-minute sync deadline. New imports stop before reaching the 90% watermark of Kubo's 2 GB storage target or the 1 GiB free disk reserve. These checks cannot limit other processes or automatically reclaim pinned data. See `community.json` for follows and `community-status.json` for the most recent public inventory, missing files and retry cursor.
-
-## Development
-
-Run from the repository root with Node 22. The runtime has no external npm dependencies. The network map is exported from the frontend's installed `@poa-box/core/chains` for the two supported production networks. Run `node scripts/poa-node/export-chains.mjs` after network changes. The integration test uses an isolated local-only Kubo repository and checks shutdown, restart, content verification and storage.
+The runtime has no external npm dependencies. The exported network mapping comes from the frontend's installed `@poa-box/core/chains`; after chain changes run `node scripts/poa-node/export-chains.mjs`. Run isolated tests with Node 22:
 
 ```sh
-POA_TEST_KUBO="$(command -v ipfs)" node --test scripts/poa-node/*.test.mjs
+cd scripts/poa-node
+POA_TEST_KUBO="$(command -v ipfs)" node --test *.test.mjs ../../cloudflare-worker/release-manifest.test.mjs
+npm pack --dry-run
 ```
+
+The PR workflow runs the actual per-user installer and isolated Kubo suite on native Linux amd64/server and arm64/Pi-profile runners, including service startup/restart, CID verification, CAR import and named pin retention. Native runner tests verify architectures, not Raspberry Pi 3 performance, thermals, or Intel Mac firmware behavior. Physical-device smoke tests remain required before declaring production readiness.

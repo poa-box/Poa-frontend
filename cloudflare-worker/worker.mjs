@@ -1,4 +1,5 @@
 import { canonicalDocPath, getDocsEntries, getDocsRedirect } from '../poa-app/src/lib/docs.mjs';
+import { releaseResponse } from './release-manifest.mjs';
 import { PUBLIC_INDEXABLE_ROUTES, SITE_URL } from '../poa-app/src/lib/seo.mjs';
 
 const PINATA_GATEWAY = 'https://ipfs.poa.earth';
@@ -84,6 +85,11 @@ export default {
 
     // Get CID from environment variable (set by CI/CD)
     const cid = env.SITE_CID;
+    // This manifest describes the deployed Worker configuration, not a
+    // candidate upload or an unmerged GitHub commit. No gateway lookup needed.
+    if (url.hostname === 'poa.box' && url.pathname === '/.well-known/poa-release.json') {
+      return releaseResponse(request.method, cid);
+    }
     if (!cid) {
       return new Response('SITE_CID not configured', { status: 500 });
     }

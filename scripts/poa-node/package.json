@@ -1,11 +1,32 @@
 {
   "name": "poa-community-node",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "bin": { "poa": "./cli.mjs" },
-  "engines": { "node": ">=22.0.0" },
-  "files": ["chains.mjs", "cli.mjs", "kubo.mjs", "inventory.mjs", "sync.mjs", "cid.mjs", "retrieve.mjs", "organizations.mjs", "poa-node.service", "install-pi3.sh"],
-  "scripts": { "test": "node --test *.test.mjs" }
+  "bin": {
+    "poa": "./cli.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "files": [
+    "chains.mjs",
+    "cli.mjs",
+    "kubo.mjs",
+    "inventory.mjs",
+    "sync.mjs",
+    "cid.mjs",
+    "retrieve.mjs",
+    "organizations.mjs",
+    "poa-node.service",
+    "install-pi3.sh",
+    "config.mjs",
+    "maintenance.mjs",
+    "frontend.mjs",
+    "install.sh"
+  ],
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  }
 }

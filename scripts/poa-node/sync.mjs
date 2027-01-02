@@ -2,7 +2,8 @@ import { statfsSync } from 'node:fs'
 import { asCid } from './cid.mjs'
 import { discoverFollows } from './inventory.mjs'
 import { retrieve } from './retrieve.mjs'
-import { MiB, profile } from './kubo.mjs'
+import { MiB } from './kubo.mjs'
+import { limitsFor } from './config.mjs'
 
 export const key = org => org.chainId + ':' + org.id
 
@@ -11,14 +12,13 @@ export function freeBytes(home) {
   return bavail * bsize
 }
 
-const maxFile = 8 * MiB
 const overhead = 128 * 1024
 const hour = 60 * 60 * 1000
 const retryDelays = [hour, 2 * hour, 4 * hour]
 
-function headroom({ RepoSize, StorageMax }) {
+function headroom({ RepoSize, StorageMax }, target) {
   if (![RepoSize, StorageMax].every(n => Number.isSafeInteger(n) && n >= 0)) throw Error('Invalid Kubo capacity')
-  return Math.floor(StorageMax * 0.9) - RepoSize
+  return Math.floor(Math.min(target ?? StorageMax, StorageMax) * 0.9) - RepoSize
 }
 
 // Only the current, authorized, unpinned inventory can supply work. Previous
@@ -50,13 +50,16 @@ function schedule(missing, previous, started, retryNow) {
 }
 
 export async function sync({ config, client, free, previous, dryRun = false, inventory, fetchFile = retrieve,
-  retryNow = false, clock = Date.now, limits = profile(config.pi), signal = AbortSignal.timeout(12 * 60 * 1000) }) {
+  retryNow = false, clock = Date.now, limits = config.limits ?? { ...limitsFor(config), storageMax: undefined }, signal = AbortSignal.timeout(12 * 60 * 1000) }) {
   const started = clock()
+  const maxFile = limits.maxFile ?? 8 * MiB
+  const reserve = limits.minFree ?? 1024 * MiB
   const pins = await client.pins()
-  let ceiling = headroom(await client.stats())
+  const direct = client.directPins ? await client.directPins() : new Set()
+  let ceiling = headroom(await client.stats(), limits.storageMax)
   const orgs = []
   let entries = 0
-  for await (const { org, files, error } of discoverFollows(config.follows, { inventory, signal, parallelChains: !config.pi })) {
+  for await (const { org, files, error } of discoverFollows(config.follows, { inventory, signal, parallelChains: config.profile ? config.profile !== 'pi3' : !config.pi })) {
     try {
       if (error) throw error
       if (entries + files.length > 10000 || files.some(f => !f.cid || asCid(f.cid) !== f.cid)) throw Error('Invalid inventory')
@@ -74,6 +77,7 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
   const fallback = []
   let second = 0
   let added = 0
+  const newlyPinned = []
   let bytes = 0
   let chargedBytes = 0
   let chargedFiles = 0
@@ -86,7 +90,7 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
       // Reserve enough for the largest next file before starting its request.
       const demand = chargedBytes + (active + 1) * maxFile
       if (demand > limits.budget || demand + (chargedFiles + active + 1) * overhead > ceiling ||
-          free() < 1024 * MiB + (active + 1) * (maxFile + overhead)) {
+          free() < reserve + (active + 1) * (maxFile + overhead)) {
         if (!active) stopped = 'Storage or per-sync budget reached'
         break
       }
@@ -142,11 +146,11 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
         }
         if (!Buffer.isBuffer(data) || data !== verified) throw Error('Unverified file')
         signal.throwIfAborted()
-        if (free() < 1024 * MiB + active * (maxFile + overhead)) throw Error('Disk reserve reached')
+        if (free() < reserve + active * (maxFile + overhead)) throw Error('Disk reserve reached')
         // Keep the full reservation until pin settles. A failed read-back or
         // pin confirmation may still leave the imported blocks in Kubo.
         try {
-          await client.pin(cid, data)
+          await client.pin(cid, data, { signal })
         } finally {
           chargedBytes += data.length
           chargedFiles++
@@ -154,6 +158,7 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
         bytes += data.length
         added++
         pins.add(cid)
+        if (!direct.has(cid)) newlyPinned.push(cid)
         failures.delete(cid)
       } catch (error) {
         const failure = { cid, reason: error.message }
@@ -173,7 +178,7 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
         if (triedPeer && !signal.aborted && (next < queue.length || second < fallback.length)) {
           const charged = chargedBytes + chargedFiles * overhead
           try {
-            ceiling = Math.min(ceiling, charged + headroom(await client.stats()))
+            ceiling = Math.min(ceiling, charged + headroom(await client.stats(), limits.storageMax))
           } catch {
             stopped = 'Could not refresh Kubo capacity'
           }
@@ -191,7 +196,7 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
   }
   const resume = order[next] ?? fallback[second]
   const retryPending = !retryFirst && next <= boundary && boundary < order.length
-  return { at: new Date(clock()).toISOString(), orgs, total: roots.size, remaining, added, bytes,
+  return { at: new Date(clock()).toISOString(), newlyPinned, orgs, total: roots.size, remaining, added, bytes,
     failed: [...failures.values()], deferred, stopped, resume, retryFirst: retryPending, complete: !remaining && orgs.every(org => !org.error) }
 }
 
