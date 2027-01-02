@@ -243,14 +243,16 @@ export function kubo(home) {
       const direct = (await rpc('pin/ls', { type: 'direct', stream: false, offline: true }, undefined, 8 * MiB, { signal })).Keys ?? {}
       const directPins = Object.keys(direct).length
       if (roots.length > maxRoots) throw Error('Pin measurement root limit reached')
-      if (!roots.length) return { bytes: 0, blocks: 0, roots: 0, directPins, byRoot: new Map() }
+      if (!roots.length) return { bytes: 0, blocks: 0, sharedBytes: 0, roots: 0, directPins, byRoot: new Map() }
       const query = new URLSearchParams({ progress: 'false', offline: 'true' })
       for (const root of roots) query.append('arg', root)
       const result = await rpc('dag/stat', query, undefined, 2 * MiB, { signal })
       const valid = value => Number.isSafeInteger(value) && value >= 0
       if (!valid(result.TotalSize) || !valid(result.UniqueBlocks) || !valid(result.SharedSize) ||
           !Array.isArray(result.DagStats) || result.DagStats.length !== roots.length) throw Error('Incomplete pin measurement')
-      const byRoot = new Map(result.DagStats.map(row => [row.Cid, row.Size]))
+      // The RPC schema describes Cid as a string, but Kubo's Go CID type
+      // can serialize as a DAG-JSON link object.
+      const byRoot = new Map(result.DagStats.map(row => [typeof row.Cid === 'string' ? row.Cid : row.Cid?.['/'], row.Size]))
       if (byRoot.size !== roots.length || roots.some(root => !valid(byRoot.get(root)))) throw Error('Incomplete pin measurement')
       return { bytes: result.TotalSize, blocks: result.UniqueBlocks, sharedBytes: result.SharedSize, roots: roots.length, directPins, byRoot }
     },

@@ -165,7 +165,7 @@ test('pin measurement uses a single offline DAG statistics request and fails clo
     assert.deepEqual(url.searchParams.getAll('arg'), roots)
     assert.equal(url.searchParams.get('progress'), 'false')
     requests++
-    res.end(JSON.stringify({ TotalSize: 10, UniqueBlocks: 2, SharedSize: 2, DagStats: roots.slice(0, partial ? 1 : 2).map(Cid => ({Cid, Size: 6})) }))
+    res.end(JSON.stringify({ TotalSize: 10, UniqueBlocks: 2, SharedSize: 2, DagStats: roots.slice(0, partial ? 1 : 2).map((Cid,i) => ({Cid: i ? {'/': Cid} : Cid, Size: 6})) }))
   })
   t.after(() => { server.close(); rmSync(home, { recursive: true, force: true }) })
   server.listen(join(home, 'ipfs-api.sock'))
@@ -277,13 +277,20 @@ test('isolated Kubo profile works from empty repo through restart, including CAR
   assert.equal((await client.namedPins())[smallCid]?.Name, 'poa-community')
   assert.equal(await client.removeOwned(release.cid, 'wrong'), false)
   expectedPins.add(release.cid)
-  const storage = await client.pinStats()
+  const storage = await client.pinStats().catch(error => {
+    // All content is synthetic fixture data; print Kubo's result for CI diagnostics.
+    console.error(execFileSync(process.env.POA_TEST_KUBO, ['--offline', '--enc=json', 'dag', 'stat', '--progress=false', ...expectedPins], { env: daemonEnv(home, true), encoding: 'utf8' }))
+    throw error
+  })
   assert.equal(storage.roots, expectedPins.size)
   assert.equal(storage.directPins, 0)
   assert(storage.bytes > 0 && storage.blocks >= storage.roots)
   const cliStats = execFileSync(process.env.POA_TEST_KUBO, ['--offline', 'dag', 'stat', '--progress=false', ...expectedPins], { env: daemonEnv(home, true), encoding: 'utf8' })
   assert.equal(storage.bytes, Number(/Total Size: (\d+)/.exec(cliStats)[1]))
   assert.equal(storage.blocks, Number(/Unique Blocks: (\d+)/.exec(cliStats)[1]))
+  const network = await client.networkStats()
+  assert.equal(network.peers, 0)
+  assert(Number.isSafeInteger(network.received) && Number.isSafeInteger(network.sent))
   assert.deepEqual(await client.pins(), expectedPins)
   await stop()
   assert(!existsSync(join(home, 'ipfs/api')))
