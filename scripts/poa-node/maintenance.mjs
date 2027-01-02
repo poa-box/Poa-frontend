@@ -88,6 +88,33 @@ export async function collectTelemetry({ report, client, signal }) {
   try { report.network = await client.networkStats({ signal: scoped(5000) }) } catch { /* optional */ }
 }
 
+// Export only the operational settings, not the full config (paths, org IDs,
+// and excluded CID lists are deliberately not part of this public snapshot).
+// The schedule uses the actual automatic refresh completion time; a manual
+// refresh or a config change must not reset that anchor.
+export function applyConfiguration(report, config, { automatic = false, previous = report, now = Date.now() } = {}) {
+  const l = config.limits
+  const anchor = automatic ? now : previous?.automaticFinishedAtMs
+  report.storageTarget = l.storageMax
+  report.syncInterval = l.interval
+  report.configuration = {
+    profile: { pi3: 1, standard: 2, server: 3 }[config.profile],
+    workers: l.workers, cores: l.cores, memoryBytes: Number(l.memory.slice(0, -3)) * 1024 * 1024,
+    batch: l.batch, budgetBytes: l.budget, maxFileBytes: l.maxFile, deadlineSeconds: l.deadline,
+    minFreeBytes: l.minFree, maxOrganizations: l.followLimit, frontendLimitBytes: l.frontendLimit,
+    frontendKeep: config.frontend.keep, retentionMode: config.retention.mode === 'current' ? 1 : 0,
+    retentionGraceSeconds: config.retention.grace, organizationMetrics: config.metricsOrganizations ? 1 : 0,
+  }
+  if (Number.isSafeInteger(anchor) && anchor > 0 && Number.isSafeInteger(anchor + l.interval * 1000)) {
+    report.automaticFinishedAtMs = anchor
+    report.nextAutomaticRefetchAtMs = anchor + l.interval * 1000
+  } else {
+    delete report.automaticFinishedAtMs
+    delete report.nextAutomaticRefetchAtMs
+  }
+  return report
+}
+
 export function metrics(report, { organizations = false } = {}) {
   const n = v => Number.isFinite(v) && v >= 0 ? v : 0
   const excluded = new Set((report.exclusions ?? []).map(e => e.cid))
@@ -114,6 +141,22 @@ export function metrics(report, { organizations = false } = {}) {
     sync_error: report.error ? 1 : 0, discovery_ok: !report.error && !report.orgs?.some(o => o.error) ? 1 : 0,
     failed_files: report.failed?.length, next_retry_timestamp_seconds: nextRetry(pendingFailures),
     pin_measurement_ok: report.pinStorage ? 1 : 0,
+  }
+  if (Number.isSafeInteger(report.nextAutomaticRefetchAtMs) && report.nextAutomaticRefetchAtMs > 0) {
+    fields.next_automatic_refetch_timestamp_seconds = report.nextAutomaticRefetchAtMs / 1000
+    fields.last_automatic_finish_timestamp_seconds = report.automaticFinishedAtMs / 1000
+  }
+  if (report.configuration) {
+    const c = report.configuration
+    Object.assign(fields, {
+      config_profile: c.profile, config_sync_workers: c.workers, config_cpu_cores: c.cores,
+      config_memory_target_bytes: c.memoryBytes, config_batch_files: c.batch,
+      config_download_budget_bytes: c.budgetBytes, config_max_file_bytes: c.maxFileBytes,
+      config_sync_deadline_seconds: c.deadlineSeconds, config_min_free_bytes: c.minFreeBytes,
+      config_max_organizations: c.maxOrganizations, config_frontend_limit_bytes: c.frontendLimitBytes,
+      config_frontend_keep: c.frontendKeep, config_retention_mode: c.retentionMode,
+      config_retention_grace_seconds: c.retentionGraceSeconds, config_organization_metrics: c.organizationMetrics,
+    })
   }
   if (report.pinStorage) Object.assign(fields, {
     pinned_block_bytes: report.pinStorage.bytes, pinned_unique_blocks: report.pinStorage.blocks,

@@ -12,7 +12,7 @@ import { resolveOrg } from './organizations.mjs'
 import { freeBytes, key, summary, sync } from './sync.mjs'
 import { changeExclusions, defaults, profiles, setConfig, validateConfig } from './config.mjs'
 import { syncFrontend } from './frontend.mjs'
-import { atomicText, metrics, retain, collectTelemetry } from './maintenance.mjs'
+import { applyConfiguration, atomicText, metrics, retain, collectTelemetry } from './maintenance.mjs'
 
 const usage = `poa node init [--profile pi3|standard|server]
 poa node follow <name or chainId:organizationId>
@@ -57,7 +57,15 @@ async function exclusive(name, fn) {
   try { return await fn() } finally { unlinkSync(path) }
 }
 
-async function refresh({ dryRun = false, retryNow = false, shutdown } = {}) {
+function publishReport(report, config) {
+  save(reportFile, report)
+  if (config.metrics) {
+    try { atomicText(config.metrics, metrics(report, { organizations: config.metricsOrganizations })) }
+    catch (error) { console.error('Metrics export:', error.message) }
+  }
+}
+
+async function refresh({ dryRun = false, retryNow = false, shutdown, automatic = false } = {}) {
   return exclusive('community-refresh', async () => {
     const config = readConfig()
     const previous = existsSync(reportFile) ? load(reportFile) : undefined
@@ -88,6 +96,7 @@ async function refresh({ dryRun = false, retryNow = false, shutdown } = {}) {
           config.exclusions = config.exclusions.filter(e => !recovered.has(e.cid))
           save(configFile, config)
         }
+        applyConfiguration(report, config, { previous })
         save(reportFile, { ...report, inProgress: true, complete: false, lastSuccess: previous?.lastSuccess })
         Object.assign(report, await retain({ config, client, previous: report, report, frontend, signal }))
         report.diskFree = freeBytes(home)
@@ -104,13 +113,8 @@ async function refresh({ dryRun = false, retryNow = false, shutdown } = {}) {
     }
     if (!dryRun) {
       delete report.inProgress
-      report.storageTarget = config.limits.storageMax
-      report.syncInterval = config.limits.interval
-      save(reportFile, report)
-      if (config.metrics) {
-        try { atomicText(config.metrics, metrics(report, { organizations: config.metricsOrganizations })) }
-        catch (error) { console.error('Metrics export:', error.message) }
-      }
+      applyConfiguration(report, config, { automatic, previous })
+      publishReport(report, config)
     }
     shutdown?.throwIfAborted()
     console.log(report.at, dryRun ? 'Preview' : 'Sync')
@@ -152,8 +156,17 @@ async function run() {
       }
     }
     while (!abort.signal.aborted) {
-      try { await refresh({ shutdown: abort.signal }) } catch (err) { if (!abort.signal.aborted) console.error(err.message) }
-      const finished = Date.now()
+      let report
+      try { report = await refresh({ shutdown: abort.signal, automatic: true }) }
+      catch (err) {
+        if (abort.signal.aborted) break
+        console.error(err.message)
+        // A concurrent manual refresh may own the lock. Do not reset the
+        // published automatic schedule or silently skip a whole interval.
+        await delay(10000, null, { signal: abort.signal }).catch(err => { if (err.name !== 'AbortError') throw err })
+        continue
+      }
+      const finished = report.automaticFinishedAtMs
       while (!abort.signal.aborted) {
         const remaining = finished + readConfig().limits.interval * 1000 - Date.now()
         if (remaining <= 0) break
@@ -195,8 +208,22 @@ async function main([topic, action, ...args]) {
   if (action === 'config') {
     if (args.length === 1 && args[0] === 'show') return console.log(JSON.stringify(readConfig(), null, 2))
     if (args.length === 3 && args[0] === 'set') return exclusive('community-refresh', async () => {
-      const next = setConfig(readConfig(), args[1], args[2])
+      const current = readConfig()
+      const next = setConfig(current, args[1], args[2])
       save(configFile, next)
+      // Refresh visible configuration and recalculate the existing timer
+      // immediately when settings are changed, without faking a sync.
+      // If the metrics path has moved, the next real refresh handles it.
+      if (existsSync(reportFile)) {
+        try {
+          const report = load(reportFile)
+          if (!report.inProgress) {
+            applyConfiguration(report, next)
+            if (current.metrics === next.metrics) publishReport(report, next)
+            else save(reportFile, report)
+          }
+        } catch (error) { console.error('Configuration metrics:', error.message) }
+      }
       console.log('Saved', args[1], '— restart service for Kubo memory, CPU or storage target changes.')
     })
     throw Error(usage)
@@ -264,6 +291,9 @@ async function main([topic, action, ...args]) {
     if (existsSync(reportFile)) {
       const report = load(reportFile)
       console.log('Last sync', report.at)
+      console.log('Refetch interval:', config.limits.interval, 'seconds')
+      if (Number.isSafeInteger(report.automaticFinishedAtMs) && report.automaticFinishedAtMs > 0)
+        console.log('Next planned automatic refetch:', new Date(report.automaticFinishedAtMs + config.limits.interval * 1000).toISOString())
       console.log(summary(report))
       if (report.pinStorage) console.log('Recursive pin storage:', report.pinStorage.bytes, 'bytes in', report.pinStorage.blocks, 'unique blocks')
       if (report.pinStorageError) console.log('Pin measurement:', report.pinStorageError)
