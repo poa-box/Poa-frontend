@@ -34,7 +34,7 @@ for path in "$home" "$HOME/.local/bin/poa" "$HOME/.config/systemd/user/poa-node.
     echo "Already present, leaving it untouched — $path" >&2; exit 1
   fi
 done
-for tool in tar xz curl sha256sum sha512sum install awk; do command -v "$tool" >/dev/null; done
+for tool in tar xz curl sha256sum install awk; do command -v "$tool" >/dev/null; done
 tmp=$(mktemp -d "$HOME/.poa-installer.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
@@ -49,15 +49,28 @@ else
     download "$asset" "https://github.com/ipfs/kubo/releases/download/v0.43.2/$asset"
     echo "5a9115f2d2ce64c60c3a9d0743c3e47d723bcd9b0fff76af730eab0b49c0be62  $asset" | sha256sum -c -
   else
-    # Pinned release, publisher's official SHA-512 sidecar. Never accept
-    # missing, malformed or multiple digests, or skip verification.
-    base="https://dist.ipfs.tech/kubo/v0.43.2/$asset"
+    # The dist.ipfs.tech host is not reachable from every network.
+    # Obtain the publisher's SHA-256 release-asset digest from GitHub's
+    # official release metadata; validate the unique name and fixed URL.
+    command -v python3 >/dev/null
+    base="https://github.com/ipfs/kubo/releases/download/v0.43.2/$asset"
+    download release.json https://api.github.com/repos/ipfs/kubo/releases/tags/v0.43.2
+    digest=$(python3 - "$asset" "$base" <<'PYTHON'
+import json, re, sys
+with open("release.json", encoding="utf-8") as f:
+    release = json.load(f)
+assets = [a for a in release["assets"] if a.get("name") == sys.argv[1]]
+if release.get("tag_name") != "v0.43.2" or len(assets) != 1:
+    sys.exit("Unexpected Kubo release metadata")
+asset = assets[0]
+digest = asset.get("digest") or ""
+if asset.get("browser_download_url") != sys.argv[2] or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+    sys.exit("Missing or invalid official Kubo asset digest")
+print(digest.split(":", 1)[1])
+PYTHON
+)
     download "$asset" "$base"
-    download checksum "$base.sha512"
-    digest=$(awk 'NR==1 {print $1} END {if (NR != 1) exit 1}' checksum)
-    [ "${#digest}" = 128 ] || exit 1
-    case "$digest" in *[!0-9a-fA-F]*) exit 1;; esac
-    printf '%s  %s\n' "$digest" "$asset" | sha512sum -c -
+    printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -
   fi
   tar -xzf "$asset" kubo/ipfs
 fi

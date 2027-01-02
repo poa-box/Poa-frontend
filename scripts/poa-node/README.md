@@ -17,7 +17,7 @@ sh scripts/poa-node/install.sh --profile server
 sh scripts/poa-node/install.sh --profile standard
 ```
 
-The legacy `install-pi3.sh` entry point remains available and defaults to the Pi profile. A complete ARM64 release bundle may use `--bundled-kubo` for the older pinned Poa fork; the default uses official Kubo. A packed npm archive includes both installer entry points. From its extracted package directory, use `sh install.sh --profile ...`. Dependencies: curl, xz, tar, sha256sum, sha512sum, awk, install. On other platforms, manually install Node 22+ and Kubo 0.43.2 and run `node scripts/poa-node/cli.mjs node init --profile standard`. No Linux service installer is provided for macOS itself.
+The legacy `install-pi3.sh` entry point remains available and defaults to the Pi profile. A complete ARM64 release bundle may use `--bundled-kubo` for the older pinned Poa fork; the default uses official Kubo. A packed npm archive includes both installer entry points. From its extracted package directory, use `sh install.sh --profile ...`. Dependencies: curl, xz, tar, sha256sum, awk, install, and Python 3 on AMD64 (for parsing official release-asset checksum metadata). On other platforms, manually install Node 22+ and Kubo 0.43.2 and run `node scripts/poa-node/cli.mjs node init --profile standard`. No Linux service installer is provided for macOS itself.
 
 Each installation generates its own private identity and repository in `~/.poa`. Do not clone Kubo configurations across nodes. `POA_HOME` can select a short, private directory for manual installations, but the included user service uses the default location. Never expose Kubo's private Unix control socket or local no-fetch gateway. The default IPFS repository is never taken over.
 

@@ -19,7 +19,7 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\\n' "$url" >> "$TEST_LOG"
 case "$out" in
-  checksum) printf '%0128d\\n' 0 > "$out";;
+  release.json) printf '{"tag_name":"v0.43.2","assets":[{"name":"kubo_v0.43.2_linux-amd64.tar.gz","browser_download_url":"https://github.com/ipfs/kubo/releases/download/v0.43.2/kubo_v0.43.2_linux-amd64.tar.gz","digest":"sha256:%064d"}]}\\n' 0 > "$out";;
   sums) printf '%064d  node-v22.23.2-linux-x64.tar.xz\\n' 0 > "$out";;
   *) : > "$out";;
 esac`)
@@ -47,7 +47,7 @@ for (const [arch, profile, nodeArch, kuboArch, heap] of [['x86_64','server','x64
   })
 }
 test('installer fails on checksum mismatch and unsupported architecture without creating repo', t => {
-  for (const [arch, fail] of [['x86_64','sha512sum'],['aarch64','sha256sum'],['armv7l','']]) {
+  for (const [arch, fail] of [['x86_64','sha256sum'],['aarch64','sha256sum'],['armv7l','']]) {
     const s = simulation(t,arch,fail)
     assert.notEqual(s.run().status,0)
     assert.equal(existsSync(join(s.home,'.poa')),false)
