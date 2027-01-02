@@ -12,7 +12,7 @@ import { resolveOrg } from './organizations.mjs'
 import { freeBytes, key, summary, sync } from './sync.mjs'
 import { defaults, profiles, setConfig, validateConfig } from './config.mjs'
 import { syncFrontend } from './frontend.mjs'
-import { atomicText, metrics, retain } from './maintenance.mjs'
+import { atomicText, metrics, retain, collectTelemetry } from './maintenance.mjs'
 
 const usage = `poa node init [--profile pi3|standard|server]
 poa node follow <name or chainId:organizationId>
@@ -84,18 +84,23 @@ async function refresh({ dryRun = false, retryNow = false, shutdown } = {}) {
         Object.assign(report, await retain({ config, client, previous: report, report, frontend, signal }))
         report.diskFree = freeBytes(home)
         report.repoBytes = (await client.stats()).RepoSize
+        if (config.metrics) await collectTelemetry({ report, client, signal })
       }
     } catch (error) {
       if (dryRun) throw error
       report = { ...(report ?? previous ?? { orgs: [], total: 0, remaining: 0, added: 0, bytes: 0, failed: [] }),
         at: new Date().toISOString(), complete: false, error: error.message,
         lastSuccess: previous?.lastSuccess }
+      delete report.pinStorage
+      delete report.network
     }
     if (!dryRun) {
       delete report.inProgress
+      report.storageTarget = config.limits.storageMax
+      report.syncInterval = config.limits.interval
       save(reportFile, report)
       if (config.metrics) {
-        try { atomicText(config.metrics, metrics(report)) }
+        try { atomicText(config.metrics, metrics(report, { organizations: config.metricsOrganizations })) }
         catch (error) { console.error('Metrics export:', error.message) }
       }
     }
@@ -241,6 +246,11 @@ async function main([topic, action, ...args]) {
       const report = load(reportFile)
       console.log('Last sync', report.at)
       console.log(summary(report))
+      if (report.pinStorage) console.log('Recursive pin storage:', report.pinStorage.bytes, 'bytes in', report.pinStorage.blocks, 'unique blocks')
+      if (report.pinStorageError) console.log('Pin measurement:', report.pinStorageError)
+      for (const failure of report.failed ?? []) {
+        console.log(failure.cid + ': ' + [...(failure.providers ?? []), failure.reason].join('; '))
+      }
       if (report.error) console.log('Last attempt failed:', report.error)
       if (report.frontend?.enabled) console.log('Frontend:', report.frontend.ok ? report.frontend.cid : report.frontend.error)
     }

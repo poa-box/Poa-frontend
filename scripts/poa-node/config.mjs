@@ -12,7 +12,7 @@ export const profiles = Object.keys(presets)
 export function defaults(name = 'standard') {
   if (!Object.hasOwn(presets, name)) throw Error('Unknown profile: ' + name)
   return { version: 2, profile: name, follows: [], limits: { ...presets[name] },
-    frontend: { enabled: false, keep: 3 }, retention: { mode: 'retain', grace: 7 * 86400 }, metrics: '' }
+    frontend: { enabled: false, keep: 3 }, retention: { mode: 'retain', grace: 7 * 86400 }, metrics: '', metricsOrganizations: false }
 }
 const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max
 function exact(object, keys) {
@@ -24,7 +24,8 @@ export function validateConfig(c) {
     exact(c, ['version', 'pi', 'follows'])
     c = { ...defaults(c.pi ? 'pi3' : 'standard'), follows: c.follows }
   }
-  exact(c, ['version', 'profile', 'follows', 'limits', 'frontend', 'retention', 'metrics'])
+  if (c?.version === 2 && !Object.hasOwn(c, 'metricsOrganizations')) c = { ...c, metricsOrganizations: false }
+  exact(c, ['version', 'profile', 'follows', 'limits', 'frontend', 'retention', 'metrics', 'metricsOrganizations'])
   if (c.version !== 2 || !profiles.includes(c.profile)) throw Error('Invalid configuration version or profile')
   const l = c.limits
   exact(l, Object.keys(presets.standard))
@@ -51,7 +52,7 @@ export function validateConfig(c) {
   exact(c.retention, ['mode', 'grace'])
   if (typeof c.frontend.enabled !== 'boolean' || !integer(c.frontend.keep, 1, 20) ||
       !['retain', 'current'].includes(c.retention.mode) || !integer(c.retention.grace, 86400, 365 * 86400) ||
-      typeof c.metrics !== 'string' || (c.metrics && (!/^\/[A-Za-z0-9_./-]+\.prom$/.test(c.metrics) || c.metrics.split('/').includes('..'))))
+      typeof c.metricsOrganizations !== 'boolean' || typeof c.metrics !== 'string' || (c.metrics && (!/^\/[A-Za-z0-9_./-]+\.prom$/.test(c.metrics) || c.metrics.split('/').includes('..'))))
     throw Error('Invalid frontend, retention or metrics settings')
   return c
 }
@@ -75,7 +76,7 @@ const settings = {
   'organizations.max': ['limits', 'followLimit', number], 'frontend.enabled': ['frontend', 'enabled', bool],
   'frontend.keep': ['frontend', 'keep', number], 'frontend.maxBytes': ['limits', 'frontendLimit', size],
   'retention.mode': ['retention', 'mode', s => s], 'retention.grace': ['retention', 'grace', duration],
-  'metrics.path': [null, 'metrics', s => s],
+  'metrics.path': [null, 'metrics', s => s], 'metrics.organizations': [null, 'metricsOrganizations', bool],
 }
 export function setConfig(config, name, value) {
   if (!Object.hasOwn(settings, name)) throw Error('Unknown setting. Options: ' + Object.keys(settings).join(', '))

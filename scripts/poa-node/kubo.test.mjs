@@ -150,6 +150,36 @@ test('peer fallback accepts only one canonical root block and stops a pending re
   assert.equal(calls, count)
 })
 
+test('pin measurement uses a single offline DAG statistics request and fails closed on partial results', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'p'))
+  const client = kubo(home)
+  const roots = [vectors[0][1], vectors[1][1]]
+  let partial = false
+  let requests = 0
+  const server = createServer((req, res) => {
+    req.resume()
+    const url = new URL(req.url, 'http://localhost')
+    assert.equal(url.searchParams.get('offline'), 'true')
+    if (url.pathname.endsWith('/pin/ls')) return res.end(JSON.stringify({ Keys: url.searchParams.get('type') === 'direct' ? {} : Object.fromEntries(roots.map(r => [r, {Type:'recursive'}])) }))
+    assert.equal(url.pathname, '/api/v0/dag/stat')
+    assert.deepEqual(url.searchParams.getAll('arg'), roots)
+    assert.equal(url.searchParams.get('progress'), 'false')
+    requests++
+    res.end(JSON.stringify({ TotalSize: 10, UniqueBlocks: 2, SharedSize: 2, DagStats: roots.slice(0, partial ? 1 : 2).map(Cid => ({Cid, Size: 6})) }))
+  })
+  t.after(() => { server.close(); rmSync(home, { recursive: true, force: true }) })
+  server.listen(join(home, 'ipfs-api.sock'))
+  await once(server, 'listening')
+  const result = await client.pinStats()
+  assert.equal(result.bytes, 10)
+  assert.equal(result.byRoot.size, 2)
+  assert.equal(requests, 1)
+  await assert.rejects(client.pinStats({maxRoots: 1}), /root limit/)
+  assert.equal(requests, 1)
+  partial = true
+  await assert.rejects(client.pinStats(), /Incomplete/)
+})
+
 test('isolated Kubo profile works from empty repo through restart, including CAR import and named pin ownership', {
   skip: !process.env.POA_TEST_KUBO && 'Set POA_TEST_KUBO to an absolute Kubo binary path',
   timeout: 90000,
@@ -181,6 +211,7 @@ test('isolated Kubo profile works from empty repo through restart, including CAR
   }
   assert.equal(JSON.parse(run('config', 'show')).profile, profile)
   run('config', 'set', 'sync.interval', '15m')
+  run('config', 'set', 'metrics.path', join(home, 'metrics.prom'))
   assert.equal(JSON.parse(run('config', 'show')).limits.interval, 900)
   assert.equal(cfg.Gateway.NoFetch, true)
   assert.equal(cfg.Addresses.API, '/unix' + home + '/ipfs-api.sock')
@@ -246,10 +277,19 @@ test('isolated Kubo profile works from empty repo through restart, including CAR
   assert.equal((await client.namedPins())[smallCid]?.Name, 'poa-community')
   assert.equal(await client.removeOwned(release.cid, 'wrong'), false)
   expectedPins.add(release.cid)
+  const storage = await client.pinStats()
+  assert.equal(storage.roots, expectedPins.size)
+  assert.equal(storage.directPins, 0)
+  assert(storage.bytes > 0 && storage.blocks >= storage.roots)
+  const cliStats = execFileSync(process.env.POA_TEST_KUBO, ['--offline', 'dag', 'stat', '--progress=false', ...expectedPins], { env: daemonEnv(home, true), encoding: 'utf8' })
+  assert.equal(storage.bytes, Number(/Total Size: (\d+)/.exec(cliStats)[1]))
+  assert.equal(storage.blocks, Number(/Unique Blocks: (\d+)/.exec(cliStats)[1]))
+  assert.deepEqual(await client.pins(), expectedPins)
   await stop()
   assert(!existsSync(join(home, 'ipfs/api')))
   await start()
   assert.deepEqual(await client.pins(), expectedPins)
+  assert.equal(load(join(home, 'community-status.json')).pinStorage.bytes, storage.bytes)
   assert(run('status').includes('Kubo online, ' + expectedPins.size + ' recursive pins'))
   assert.equal(await client.removeOwned(release.cid, 'poa-frontend'), true)
   expectedPins.delete(release.cid)

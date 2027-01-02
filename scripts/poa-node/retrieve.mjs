@@ -15,7 +15,8 @@ async function readBytes(response, limit, signal) {
   signal.addEventListener('abort', cancel, { once: true });
   try {
     signal.throwIfAborted();
-    if (response.redirected || response.status !== 200 || !reader) {
+    if (response.status !== 200) throw new RejectedResponse('HTTP ' + response.status);
+    if (response.redirected || !reader) {
       throw new RejectedResponse('unexpected HTTP response');
     }
     const length = response.headers.get('content-length');
@@ -104,5 +105,7 @@ export async function retrieve(cid, { limit = 8 * MiB, verify, fetchImpl = globa
       failures.push(name + ' ' + reason);
     }
   }
-  throw new Error('No verified file received (' + failures.join(', ') + ')');
+  const error = new Error('No verified file received (' + failures.join(', ') + ')');
+  error.providerFailures = failures;
+  throw error;
 }

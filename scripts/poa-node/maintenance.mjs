@@ -61,7 +61,31 @@ export async function retain({ config, client, previous, report, frontend, signa
   return { owned: ledger, removed }
 }
 
-export function metrics(report) {
+// Telemetry failures must never make a successful sync incomplete. This is a
+// local-only snapshot, capped by both the RPC limit and the refresh deadline.
+export async function collectTelemetry({ report, client, signal }) {
+  delete report.pinStorage
+  delete report.pinStorageError
+  delete report.network
+  for (const org of report.orgs ?? []) delete org.pinnedRootDagBytes
+  const scoped = ms => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
+  try {
+    const { byRoot, ...storage } = await client.pinStats({ signal: scoped(20000) })
+    report.pinStorage = { ...storage, at: new Date().toISOString() }
+    for (const org of report.orgs ?? []) {
+      if (org.error || !Array.isArray(org.files)) continue
+      const roots = [...new Set(org.files.map(f => f.cid))].filter(cid => byRoot.has(cid))
+      // This is a sum of root DAG sizes, not a cross-root deduplicated total.
+      if (roots.length === org.pinned) org.pinnedRootDagBytes = roots.reduce((sum, root) => sum + byRoot.get(root), 0)
+    }
+  } catch {
+    delete report.pinStorage
+    report.pinStorageError = 'Local pin measurement unavailable or exceeded its limit'
+  }
+  try { report.network = await client.networkStats({ signal: scoped(5000) }) } catch { /* optional */ }
+}
+
+export function metrics(report, { organizations = false } = {}) {
   const n = v => Number.isFinite(v) && v >= 0 ? v : 0
   const fields = {
     last_attempt_timestamp_seconds: Date.parse(report.at) / 1000,
@@ -76,6 +100,41 @@ export function metrics(report) {
     frontend_imported_bytes: report.frontend?.bytes,
     owned_pins: Object.keys(report.owned ?? {}).length,
     repo_bytes: report.repoBytes, disk_free_bytes: report.diskFree,
+    storage_target_bytes: report.storageTarget, sync_interval_seconds: report.syncInterval,
+    sync_error: report.error ? 1 : 0, discovery_ok: !report.error && !report.orgs?.some(o => o.error) ? 1 : 0,
+    failed_files: report.failed?.length, next_retry_timestamp_seconds: Math.min(...(report.failed ?? []).map(f => Date.parse(f.retryAt)).filter(Number.isFinite)) / 1000,
+    pin_measurement_ok: report.pinStorage ? 1 : 0,
   }
-  return Object.entries(fields).map(([k, v]) => 'poa_community_' + k + ' ' + n(v)).join('\n') + '\n'
+  if (report.pinStorage) Object.assign(fields, {
+    pinned_block_bytes: report.pinStorage.bytes, pinned_unique_blocks: report.pinStorage.blocks,
+    pinned_shared_bytes: report.pinStorage.sharedBytes, recursive_pins: report.pinStorage.roots,
+    direct_pins: report.pinStorage.directPins, pin_measurement_timestamp_seconds: Date.parse(report.pinStorage.at) / 1000,
+  })
+  if (report.network) Object.assign(fields, { connected_peers: report.network.peers,
+    network_received_bytes_total: report.network.received, network_sent_bytes_total: report.network.sent })
+  const lines = Object.entries(fields).map(([k, v]) => 'poa_community_' + k + ' ' + n(v))
+  const providerCounts = new Map()
+  for (const failure of report.failed ?? []) for (const entry of Array.isArray(failure.providers) ? failure.providers : []) {
+    if (typeof entry !== 'string') continue
+    const match = /^(The Graph|Pinata) (.+)$/.exec(entry)
+    if (!match) continue
+    const [, name, reason] = match
+    const provider = name === 'The Graph' ? 'graph' : 'pinata'
+    const category = reason === 'HTTP 404' ? 'not_found' : reason === 'HTTP 429' ? 'rate_limited' : /^HTTP [1-5][0-9]{2}$/.test(reason) ? 'http_error' :
+      reason === 'timed out' ? 'timeout' : reason === 'CID mismatch' ? 'cid_mismatch' : reason === 'failed' ? 'transport' : 'invalid_response'
+    const label = `{provider="${provider}",reason="${category}"}`
+    providerCounts.set(label, (providerCounts.get(label) ?? 0) + 1)
+  }
+  for (const [label, count] of providerCounts) lines.push(`poa_community_provider_failed_files${label} ${count}`)
+  if (organizations) for (const org of report.orgs ?? []) {
+    if (!Number.isSafeInteger(org.chainId) || !/^0x[0-9a-f]{64}$/i.test(org.id) || typeof org.name !== 'string') continue
+    const escape = value => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')
+    const label = `{chain_id="${org.chainId}",org_id="${org.id}",org="${escape(org.name)}"}`
+    lines.push(`poa_community_org_discovery_error${label} ${org.error ? 1 : 0}`)
+    if (!org.error && Array.isArray(org.files)) {
+      lines.push(`poa_community_org_referenced_files${label} ${n(org.files.length)}`, `poa_community_org_pinned_files${label} ${n(org.pinned)}`)
+      if (report.pinStorage && Number.isFinite(org.pinnedRootDagBytes)) lines.push(`poa_community_org_pinned_root_dag_bytes${label} ${n(org.pinnedRootDagBytes)}`)
+    }
+  }
+  return lines.join('\n') + '\n'
 }

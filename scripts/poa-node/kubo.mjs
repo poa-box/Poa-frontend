@@ -236,6 +236,32 @@ export function kubo(home) {
       await rpc('pin/add', { arg: cid, recursive: true, name: 'poa-frontend' }, undefined, undefined, { signal })
     },
     stats: () => rpc('repo/stat', { 'size-only': true }),
+    // Measure the union of recursively pinned DAGs, not their summed sizes.
+    // A bounded, offline request must never fetch missing blocks or pin data.
+    async pinStats({ signal, maxRoots = 4096 } = {}) {
+      const roots = Object.keys((await rpc('pin/ls', { type: 'recursive', stream: false, offline: true }, undefined, 8 * MiB, { signal })).Keys ?? {})
+      const direct = (await rpc('pin/ls', { type: 'direct', stream: false, offline: true }, undefined, 8 * MiB, { signal })).Keys ?? {}
+      const directPins = Object.keys(direct).length
+      if (roots.length > maxRoots) throw Error('Pin measurement root limit reached')
+      if (!roots.length) return { bytes: 0, blocks: 0, roots: 0, directPins, byRoot: new Map() }
+      const query = new URLSearchParams({ progress: 'false', offline: 'true' })
+      for (const root of roots) query.append('arg', root)
+      const result = await rpc('dag/stat', query, undefined, 2 * MiB, { signal })
+      const valid = value => Number.isSafeInteger(value) && value >= 0
+      if (!valid(result.TotalSize) || !valid(result.UniqueBlocks) || !valid(result.SharedSize) ||
+          !Array.isArray(result.DagStats) || result.DagStats.length !== roots.length) throw Error('Incomplete pin measurement')
+      const byRoot = new Map(result.DagStats.map(row => [row.Cid, row.Size]))
+      if (byRoot.size !== roots.length || roots.some(root => !valid(byRoot.get(root)))) throw Error('Incomplete pin measurement')
+      return { bytes: result.TotalSize, blocks: result.UniqueBlocks, sharedBytes: result.SharedSize, roots: roots.length, directPins, byRoot }
+    },
+    async networkStats({ signal } = {}) {
+      const [peers, bw] = await Promise.all([
+        rpc('swarm/peers', {}, undefined, 2 * MiB, { signal }),
+        rpc('stats/bw', { poll: false }, undefined, undefined, { signal }),
+      ])
+      if (!Array.isArray(peers.Peers ?? []) || ![bw.TotalIn, bw.TotalOut].every(n => Number.isSafeInteger(n) && n >= 0)) throw Error('Invalid network measurement')
+      return { peers: (peers.Peers ?? []).length, received: bw.TotalIn, sent: bw.TotalOut }
+    },
     pins: async () => new Set(Object.keys((await rpc('pin/ls', { type: 'recursive', stream: false }, undefined, 8 * MiB)).Keys ?? {})),
     async ready() {
       if (!statSync(socketPath).isSocket()) throw Error('Missing Kubo socket')

@@ -15,6 +15,11 @@ export function freeBytes(home) {
 const overhead = 128 * 1024
 const hour = 60 * 60 * 1000
 const retryDelays = [hour, 2 * hour, 4 * hour]
+// Only fixed provider names and bounded, locally generated reasons enter the
+// report. Never record gateway response bodies or arbitrary remote messages.
+function diagnostics(value) {
+  return Array.isArray(value) ? value.filter(v => typeof v === 'string' && /^(The Graph|Pinata) (HTTP [1-5][0-9]{2}|timed out|failed|CID mismatch|unexpected HTTP response|invalid or excessive content length|file exceeds byte limit|content length mismatch)$/.test(v)).slice(0, 2) : []
+}
 
 function headroom({ RepoSize, StorageMax }, target) {
   if (![RepoSize, StorageMax].every(n => Number.isSafeInteger(n) && n >= 0)) throw Error('Invalid Kubo capacity')
@@ -35,7 +40,9 @@ function schedule(missing, previous, started, retryNow) {
     // Ignore invalid timestamps and clock jumps beyond the maximum delay.
     const valid = Number.isSafeInteger(attempts) && attempts > 0 && Number.isFinite(retry) &&
       retry <= started + retryDelays.at(-1)
-    failures.set(cid, valid ? { cid, reason, attempts, retryAt } : { cid, reason })
+    const providers = diagnostics(prior.providers)
+    const record = { cid, reason, ...(providers.length ? { providers } : {}) }
+    failures.set(cid, valid ? { ...record, attempts, retryAt } : record)
     if (!retryNow && valid && retry > started) deferred++
     else due.push(cid)
   }
@@ -75,6 +82,7 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
   const { failures, deferred, order, boundary, reserved: retryFirst } = schedule(missing, previous, started, retryNow)
   const queue = dryRun ? [] : order.slice(0, limits.batch)
   const fallback = []
+  const firstFailures = new Map()
   let second = 0
   let added = 0
   const newlyPinned = []
@@ -106,6 +114,8 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
       let unavailable = false
       let triedPeer = false
       let verifierError
+      let providers = firstFailures.get(cid) ?? []
+      firstFailures.delete(cid)
       active++
       try {
         let verified
@@ -132,7 +142,9 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
         } catch (gatewayError) {
           if (verifierError) throw verifierError
           if (signal.aborted) throw gatewayError
+          providers = diagnostics([...providers, ...diagnostics(gatewayError.providerFailures)])
           if (stage === 'first') {
+            firstFailures.set(cid, providers)
             fallback.push(cid)
             continue
           }
@@ -161,7 +173,7 @@ export async function sync({ config, client, free, previous, dryRun = false, inv
         if (!direct.has(cid)) newlyPinned.push(cid)
         failures.delete(cid)
       } catch (error) {
-        const failure = { cid, reason: error.message }
+        const failure = { cid, reason: error.message, ...(providers.length && !verifierError ? { providers } : {}) }
         // Back off only after exhausting providers, never for local storage
         // errors, interrupted transfers, or verification and pin failures.
         if (unavailable && !verifierError && !signal.aborted) {

@@ -15,6 +15,13 @@ test('legacy profiles migrate without changing schedules, limits or identities',
     assert.equal(c.retention.mode, 'retain')
   }
 })
+test('existing v2 settings migrate with organization metrics disabled unless opted in', () => {
+  const c = defaults('server')
+  delete c.metricsOrganizations
+  assert.equal(validateConfig(c).metricsOrganizations, false)
+  assert.equal(setConfig(c, 'metrics.organizations', 'true').metricsOrganizations, true)
+  assert.throws(() => setConfig(c, 'metrics.organizations', 'yes'))
+})
 test('server settings, 15-minute interval, storage and daemon resource environment', () => {
   let c = defaults('server')
   for (const [k, v] of [

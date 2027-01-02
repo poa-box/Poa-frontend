@@ -163,6 +163,15 @@ test('cancels excess, partial, redirected and error bodies without invoking the 
   }
 });
 
+test('preserves HTTP status while excluding response body from failure diagnostics', async () => {
+  await assert.rejects(retrieve(cid, {
+    fetchImpl: async url => new Response('private error body', { status: url === graph ? 404 : 429 }), verify,
+  }), error => {
+    assert.deepEqual(error.providerFailures, ['The Graph HTTP 404', 'Pinata HTTP 429'])
+    assert.doesNotMatch(error.message, /private/)
+    return true
+  })
+})
 test('reports both mismatches without exposing raw errors or unverified bytes', async () => {
   await assert.rejects(retrieve(cid, { fetchImpl: async () => new Response('bad'), verify }),
     /The Graph CID mismatch, Pinata CID mismatch/);

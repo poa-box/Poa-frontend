@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { defaults } from './config.mjs'
 import { asCid } from './cid.mjs'
-import { retain, metrics } from './maintenance.mjs'
+import { retain, metrics, collectTelemetry } from './maintenance.mjs'
 const cid = i => asCid('0x' + i.toString(16).padStart(64, '0'))
 const now = 2000000000000
 test('retention preserves shared, unknown, renamed and recently absent content; fails closed on incomplete authority', async () => {
@@ -40,4 +40,25 @@ test('metrics are numeric and do not export organization names or raw errors', (
   const result = metrics({at:new Date(now).toISOString(), complete:false, orgs:[{name:'SECRET',error:'SECRET'}],error:'SECRET'})
   assert.match(result, /poa_community_organization_errors 1/)
   assert.doesNotMatch(result, /SECRET|NaN/)
+})
+test('storage snapshot deduplicates across roots and opt-in organization metrics escape labels', async () => {
+  const report = { complete: true, orgs: [{ name: 'Org "A"\\B', chainId: 100, id: '0x' + '12'.repeat(32), files: [{cid: cid(1)}, {cid: cid(2)}], pinned: 2 }],
+    failed: [{ cid: cid(3), reason: 'SECRET', providers: ['The Graph HTTP 404', 'Pinata timed out'], retryAt: new Date(now).toISOString() }] }
+  const client = { pinStats: async () => ({bytes: 120, blocks: 3, roots: 2, directPins: 0, sharedBytes: 30, byRoot: new Map([[cid(1), 80], [cid(2), 70]])}),
+    networkStats: async () => ({peers: 3, received: 123, sent: 456}) }
+  await collectTelemetry({ report, client })
+  assert.equal(report.orgs[0].pinnedRootDagBytes, 150)
+  const anonymous = metrics(report)
+  assert.match(anonymous, /poa_community_pinned_block_bytes 120/)
+  assert.match(anonymous, /poa_community_pinned_unique_blocks 3/)
+  assert.match(anonymous, /poa_community_provider_failed_files\{provider="graph",reason="not_found"\} 1/)
+  assert.match(anonymous, /poa_community_provider_failed_files\{provider="pinata",reason="timeout"\} 1/)
+  assert.doesNotMatch(anonymous, /Org |SECRET|org_id=/)
+  const named = metrics(report, {organizations:true})
+  assert.ok(named.includes('org="Org \\"A\\"\\\\B"} 150'))
+  assert.match(named, /poa_community_connected_peers 3/)
+  await collectTelemetry({ report, client: { pinStats: async () => { throw Error('SECRET') }, networkStats: async () => { throw Error('SECRET') } } })
+  assert.equal(report.complete, true)
+  assert.match(metrics(report), /poa_community_pin_measurement_ok 0/)
+  assert.doesNotMatch(metrics(report), /pinned_block_bytes|pinned_root_dag_bytes|SECRET/)
 })

@@ -39,6 +39,24 @@ test('decode only exact protocol digests and supported file CIDs', () => {
     assert.equal(asCid(bad), null)
   }
 })
+test('preserves sanitized failures from both gateways even after Kubo fails, including during backoff', async () => {
+  const s = scenario()
+  s.client.peerFile = async () => { throw Error('Kubo failed block/get') }
+  s.fetchFile = async (_, {stage}) => {
+    const error = Error('unavailable')
+    error.providerFailures = stage === 'first' ? ['The Graph HTTP 404', 'private response'] : ['Pinata timed out']
+    throw error
+  }
+  const report = await sync(s)
+  assert.equal(report.failed.length, 3)
+  for (const f of report.failed) {
+    assert.deepEqual(f.providers, ['The Graph HTTP 404', 'Pinata timed out'])
+    assert.equal(f.reason, 'Kubo failed block/get')
+  }
+  const next = await sync({ ...s, previous: report })
+  assert.deepEqual(next.failed, report.failed)
+  assert.equal(next.deferred, 3)
+})
 
 test('one pin for a shared file, no second download, base pins retained', async () => {
   const s = scenario()
